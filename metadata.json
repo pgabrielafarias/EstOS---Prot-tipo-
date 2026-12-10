@@ -1,0 +1,6 @@
+{
+  "name": "EstOS — CRM e Gestão de Contratos Jurídico",
+  "description": "Protótipo navegável e interativo do módulo CRM e Gestão de Contratos (Jurídico) do sistema corporativo EstOS (EBCO, Techscan e Seabox).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

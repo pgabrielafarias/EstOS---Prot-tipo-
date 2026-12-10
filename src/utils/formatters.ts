@@ -1,0 +1,61 @@
+import { GroupCompany } from '../types/estos';
+
+export const REFERENCE_TODAY = '2026-12-09';
+
+export function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(value);
+}
+
+export function formatDateBR(isoDate?: string): string {
+  if (!isoDate) return '—';
+  const clean = isoDate.slice(0, 10);
+  const parts = clean.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function formatDateTimeBR(isoDateTime?: string): string {
+  if (!isoDateTime) return '—';
+  if (isoDateTime.includes(' ')) {
+    const [d, t] = isoDateTime.split(' ');
+    return `${formatDateBR(d)} ${t}`;
+  }
+  return formatDateBR(isoDateTime);
+}
+
+export function daysUntil(targetDate: string, fromDate: string = REFERENCE_TODAY): number {
+  const start = new Date(fromDate + 'T00:00:00');
+  const end = new Date(targetDate.slice(0, 10) + 'T00:00:00');
+  const diffMs = end.getTime() - start.getTime();
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
+export function calculateProposalItemsTotal(
+  itens: Array<{ quantidade: number; valorUnitario: number; descontoPercentual: number }>,
+  descontoGeralPercentual = 0
+): number {
+  const subtotal = itens.reduce((acc, item) => {
+    const bruto = item.quantidade * item.valorUnitario;
+    const liquido = bruto * (1 - (item.descontoPercentual || 0) / 100);
+    return acc + liquido;
+  }, 0);
+  return subtotal * (1 - (descontoGeralPercentual || 0) / 100);
+}
+
+export const GROUP_COMPANIES: Record<GroupCompany, { razaoSocial: string; cnpj: string }> = {
+  EBCO: {
+    razaoSocial: 'EBCO Engenharia e Sistemas Corporativos Ltda.',
+    cnpj: '12.480.320/0001-45',
+  },
+  Techscan: {
+    razaoSocial: 'Techscan Inspeção e Segurança Industrial S.A.',
+    cnpj: '27.914.650/0001-18',
+  },
+  Seabox: {
+    razaoSocial: 'Seabox Soluções Portuárias e Logística Ltda.',
+    cnpj: '34.112.890/0001-92',
+  },
+};

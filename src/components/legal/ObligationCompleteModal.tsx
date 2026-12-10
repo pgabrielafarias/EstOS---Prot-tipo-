@@ -1,0 +1,243 @@
+import React, { useEffect, useState } from 'react';
+import { FileCheck2, ShieldAlert } from 'lucide-react';
+import { useEstOS } from '../../context/EstOSContext';
+import { ContractObligation } from '../../types/estos';
+import { REFERENCE_TODAY } from '../../utils/formatters';
+import { Modal } from '../ui/Modal';
+
+interface ObligationCompleteModalProps {
+  open: boolean;
+  onClose: () => void;
+  obligation: ContractObligation | null;
+}
+
+export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = ({
+  open,
+  onClose,
+  obligation,
+}) => {
+  const { completeObligation, contracts } = useEstOS();
+  const [observacao, setObservacao] = useState('');
+  const [documento, setDocumento] = useState('');
+  const [tipo, setTipo] = useState('Apólice de Seguro');
+  const [numero, setNumero] = useState('');
+  const [emissao, setEmissao] = useState(REFERENCE_TODAY);
+  const [validadeMeses, setValidadeMeses] = useState(12);
+  const [vencimento, setVencimento] = useState('2027-12-09');
+  const [arquivoNome, setArquivoNome] = useState('');
+  const [necessitaBaixa, setNecessitaBaixa] = useState(true);
+  const [error, setError] = useState('');
+
+  const contract = obligation ? contracts.find((c) => c.id === obligation.contratoId) : null;
+
+  useEffect(() => {
+    if (!open || !obligation) return;
+    setError('');
+    setObservacao('');
+    const docType = obligation.tipoDocumentoExigido || 'Apólice de Seguro';
+    setTipo(docType);
+    setDocumento(
+      docType === 'ART'
+        ? `ART Técnica — ${contract?.numero || ''}`
+        : docType === 'Apólice de Seguro'
+        ? `Apólice de Seguro Garantia — ${contract?.numero || ''}`
+        : `${docType} — ${contract?.numero || ''}`
+    );
+    setNumero(
+      docType === 'ART' ? 'ART-2026-99412' : docType === 'Apólice de Seguro' ? 'AP-2026-77410' : 'DOC-2026-501'
+    );
+    setEmissao(REFERENCE_TODAY);
+    setValidadeMeses(12);
+    setVencimento('2027-12-09');
+    setArquivoNome(
+      docType === 'ART'
+        ? `ART_${contract?.numero || 'contrato'}.pdf`
+        : `${docType.replace(/\s+/g, '_')}_${contract?.numero || 'contrato'}.pdf`
+    );
+    setNecessitaBaixa(docType === 'Apólice de Seguro' || docType === 'ART');
+  }, [open, obligation, contract]);
+
+  if (!obligation) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (obligation.exigeDocumento) {
+      if (!documento.trim() || !numero.trim() || !arquivoNome.trim()) {
+        setError('Preencha o nome do documento, número de registro e o arquivo anexo simulado.');
+        return;
+      }
+    }
+
+    completeObligation(obligation.id, {
+      observacao: observacao.trim() || undefined,
+      docData: obligation.exigeDocumento
+        ? {
+            documento: documento.trim(),
+            tipo,
+            numero: numero.trim(),
+            emissao,
+            validadeMeses: Number(validadeMeses) || 12,
+            vencimento,
+            arquivoNome: arquivoNome.trim(),
+            necessitaBaixaNoEncerramento: necessitaBaixa,
+          }
+        : undefined,
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Executar e Concluir Obrigação"
+      subtitle={`${contract?.numero || ''} · ${obligation.descricao}`}
+      size="lg"
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="complete-obligation-form"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+          >
+            <FileCheck2 className="w-4 h-4" />
+            <span>
+              {obligation.exigeDocumento
+                ? 'Concluir obrigação e gerar Documento Controlado'
+                : 'Concluir obrigação'}
+            </span>
+          </button>
+        </>
+      }
+    >
+      <form id="complete-obligation-form" onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md">
+            {error}
+          </div>
+        )}
+
+        {obligation.exigeDocumento && (
+          <div className="p-4 bg-blue-50 border border-blue-200 rounded-md space-y-3">
+            <div className="flex items-start gap-2 text-xs text-[#14366B]">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">
+                  Esta obrigação exige emissão/obtenção de documento ({obligation.tipoDocumentoExigido}).
+                </p>
+                <p className="mt-0.5 text-slate-600">
+                  Ao concluir a tarefa, o EstOS criará automaticamente um registro em{' '}
+                  <strong>Documentos Controlados</strong> vinculado ao contrato e a esta obrigação, mantendo ciclo de vida próprio (alertas, renovação e eventual baixa no encerramento).
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <label className="block md:col-span-2">
+                <span className="text-xs font-medium text-slate-700">Título do documento controlado *</span>
+                <input
+                  type="text"
+                  value={documento}
+                  onChange={(e) => setDocumento(e.target.value)}
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  required
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-slate-700">Tipo documental</span>
+                <select
+                  value={tipo}
+                  onChange={(e) => setTipo(e.target.value)}
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                >
+                  <option value="Apólice de Seguro">Apólice de Seguro</option>
+                  <option value="ART">ART</option>
+                  <option value="Licença Técnica">Licença Técnica</option>
+                  <option value="Garantia Contratual">Garantia Contratual</option>
+                  <option value="Certidão / Alvará">Certidão / Alvará</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-slate-700">Número do documento *</span>
+                <input
+                  type="text"
+                  value={numero}
+                  onChange={(e) => setNumero(e.target.value)}
+                  className="mt-1 w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded"
+                  required
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-slate-700">Data de emissão</span>
+                <input
+                  type="date"
+                  value={emissao}
+                  onChange={(e) => setEmissao(e.target.value)}
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-700">Validade (meses)</span>
+                  <input
+                    type="number"
+                    value={validadeMeses}
+                    onChange={(e) => setValidadeMeses(Number(e.target.value) || 12)}
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-700">Vencimento</span>
+                  <input
+                    type="date"
+                    value={vencimento}
+                    onChange={(e) => setVencimento(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  />
+                </label>
+              </div>
+              <label className="block md:col-span-2">
+                <span className="text-xs font-medium text-slate-700">
+                  Arquivo anexo (simulação local) *
+                </span>
+                <input
+                  type="text"
+                  value={arquivoNome}
+                  onChange={(e) => setArquivoNome(e.target.value)}
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  required
+                />
+              </label>
+              <label className="md:col-span-2 inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={necessitaBaixa}
+                  onChange={(e) => setNecessitaBaixa(e.target.checked)}
+                />
+                <span>Sinalizar que este documento pode exigir baixa/cancelamento no encerramento do contrato</span>
+              </label>
+            </div>
+          </div>
+        )}
+
+        <label className="block">
+          <span className="text-xs font-medium text-slate-700">Observação da execução</span>
+          <textarea
+            rows={2}
+            value={observacao}
+            onChange={(e) => setObservacao(e.target.value)}
+            placeholder="Registre detalhes da conclusão da obrigação..."
+            className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </label>
+      </form>
+    </Modal>
+  );
+};

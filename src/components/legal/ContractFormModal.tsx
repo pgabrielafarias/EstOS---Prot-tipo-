@@ -1,0 +1,964 @@
+import React, { useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { useEstOS } from '../../context/EstOSContext';
+import {
+  CommercialItem,
+  Contract,
+  ContractPartyType,
+  ContractStatus,
+  GroupCompany,
+  ItemCategory,
+  LegalRepresentative,
+} from '../../types/estos';
+import {
+  calculateProposalItemsTotal,
+  formatCurrency,
+  GROUP_COMPANIES,
+  REFERENCE_TODAY,
+} from '../../utils/formatters';
+import { Modal } from '../ui/Modal';
+
+interface ContractFormModalProps {
+  open: boolean;
+  onClose: () => void;
+  defaultPartyType: ContractPartyType;
+  editingContract?: Contract | null;
+  presetProposalId?: string | null;
+  presetContinuityOriginId?: string | null;
+}
+
+export const ContractFormModal: React.FC<ContractFormModalProps> = ({
+  open,
+  onClose,
+  defaultPartyType,
+  editingContract,
+  presetProposalId,
+  presetContinuityOriginId,
+}) => {
+  const {
+    clients,
+    suppliers,
+    proposals,
+    contracts,
+    equipments,
+    users,
+    saveContract,
+    openContract,
+  } = useEstOS();
+
+  const approvedProposals = proposals.filter((p) => p.situacao === 'Aprovada');
+
+  const [tipoParte, setTipoParte] = useState<ContractPartyType>(defaultPartyType);
+  const [numero, setNumero] = useState('');
+  const [tipoContrato, setTipoContrato] = useState('Fornecimento de Equipamento e Serviços');
+  const [propostaOrigemId, setPropostaOrigemId] = useState('');
+  const [clienteId, setClienteId] = useState('');
+  const [fornecedorId, setFornecedorId] = useState('');
+  const [empresaGrupo, setEmpresaGrupo] = useState<GroupCompany>('Techscan');
+  const [responsavelJuridico, setResponsavelJuridico] = useState('Renata Moura');
+  const [gestorOperacional, setGestorOperacional] = useState('Eng. Marcos Vieira');
+  const [situacao, setSituacao] = useState<ContractStatus>('Em elaboração');
+
+  // Partes e representantes
+  const [contratanteNome, setContratanteNome] = useState('');
+  const [contratanteCnpj, setContratanteCnpj] = useState('');
+  const [contratadaNome, setContratadaNome] = useState('');
+  const [contratadaCnpj, setContratadaCnpj] = useState('');
+  const [repContratanteNome, setRepContratanteNome] = useState('');
+  const [repContratanteCargo, setRepContratanteCargo] = useState('Diretor de Operações');
+  const [repContratadaNome, setRepContratadaNome] = useState('Renata Moura');
+  const [repContratadaCargo, setRepContratadaCargo] = useState('Procuradora Jurídica');
+
+  // Objeto & Comercial
+  const [titulo, setTitulo] = useState('');
+  const [descricaoFormal, setDescricaoFormal] = useState('');
+  const [escopoContratado, setEscopoContratado] = useState('');
+  const [valorTotal, setValorTotal] = useState(0);
+  const [principaisCondicoesPagamento, setPrincipaisCondicoesPagamento] = useState('');
+  const [informacoesComerciaisResumo, setInformacoesComerciaisResumo] = useState('');
+  const [itens, setItens] = useState<CommercialItem[]>([]);
+
+  // Vigência & Renovação & Reajuste
+  const [dataInicio, setDataInicio] = useState(REFERENCE_TODAY);
+  const [dataTermino, setDataTermino] = useState('2027-12-08');
+  const [prazoMeses, setPrazoMeses] = useState(12);
+  const [dataEficacia, setDataEficacia] = useState(REFERENCE_TODAY);
+  const [renovacaoPermitida, setRenovacaoPermitida] = useState(true);
+  const [modalidadeRenovacao, setModalidadeRenovacao] = useState<Contract['modalidadeRenovacao']>(
+    'Mediante aditivo expresso'
+  );
+  const [prazoAntecedenciaDias, setPrazoAntecedenciaDias] = useState(60);
+  const [indiceReajuste, setIndiceReajuste] = useState('IPCA');
+  const [periodicidadeReajuste, setPeriodicidadeReajuste] =
+    useState<Contract['periodicidadeReajuste']>('Anual');
+  const [dataBaseReajuste, setDataBaseReajuste] = useState('2027-12-09');
+
+  // Rescisão & Penalidades
+  const [condicoesRescisao, setCondicoesRescisao] = useState(
+    'Rescisão mediante aviso prévio de 30 dias e quitação proporcional.'
+  );
+  const [motivosRescisao, setMotivosRescisao] = useState(
+    'Inadimplemento superior a 30 dias ou descumprimento grave de cláusulas.'
+  );
+  const [procedimentosRescisao, setProcedimentosRescisao] = useState(
+    'Notificação formal por escrito com prazo de 15 dias para saneamento.'
+  );
+  const [multasPenalidades, setMultasPenalidades] = useState(
+    'Multa moratória de 0,3% ao dia limitada a 10% do contrato.'
+  );
+  const [condicoesAplicacaoPenalidades, setCondicoesAplicacaoPenalidades] = useState(
+    'Aplicável após notificação prévia e direito de defesa em 5 dias úteis.'
+  );
+
+  const [error, setError] = useState('');
+
+  const applyApprovedProposal = (propId: string) => {
+    const prop = approvedProposals.find((p) => p.id === propId);
+    if (!prop) return;
+    const cli = clients.find((c) => c.id === prop.clienteId);
+    const group = GROUP_COMPANIES[prop.empresaFornecedora];
+    const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
+    const primaryContact = cli?.contatos.find((c) => c.principal) || cli?.contatos[0];
+
+    setPropostaOrigemId(prop.id);
+    setClienteId(prop.clienteId);
+    setEmpresaGrupo(prop.empresaFornecedora);
+    setContratanteNome(cli?.razaoSocial || '');
+    setContratanteCnpj(cli?.cnpj || '');
+    setContratadaNome(group.razaoSocial);
+    setContratadaCnpj(group.cnpj);
+    setRepContratanteNome(primaryContact?.nome || '');
+    setRepContratanteCargo(primaryContact?.cargo || 'Representante Legal');
+    setTitulo(prop.titulo);
+    setDescricaoFormal(prop.descricaoSolucao);
+    setEscopoContratado(
+      `${prop.itens.length} item(ns) conforme proposta aprovada ${prop.numero} (${prop.versao}).`
+    );
+    setValorTotal(total);
+    setPrincipaisCondicoesPagamento(`${prop.condicoesPagamento} (${prop.parcelas})`);
+    setInformacoesComerciaisResumo(
+      `Entrega: ${prop.prazosEntrega} · Garantias: ${prop.garantias}${
+        prop.condicoesEspecificas ? ` · ${prop.condicoesEspecificas}` : ''
+      }`
+    );
+    setItens(prop.itens);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    if (editingContract) {
+      setTipoParte(editingContract.tipoParte);
+      setNumero(editingContract.numero);
+      setTipoContrato(editingContract.tipoContrato);
+      setPropostaOrigemId(editingContract.propostaOrigemId || '');
+      setClienteId(editingContract.clienteId || '');
+      setFornecedorId(editingContract.fornecedorId || '');
+      setEmpresaGrupo(editingContract.empresaGrupo);
+      setResponsavelJuridico(editingContract.responsavelJuridico);
+      setGestorOperacional(editingContract.gestorOperacional);
+      setSituacao(editingContract.situacao);
+      setContratanteNome(editingContract.contratanteNome);
+      setContratanteCnpj(editingContract.contratanteCnpj);
+      setContratadaNome(editingContract.contratadaNome);
+      setContratadaCnpj(editingContract.contratadaCnpj);
+      setRepContratanteNome(editingContract.representantesContratante[0]?.nome || '');
+      setRepContratanteCargo(editingContract.representantesContratante[0]?.cargo || '');
+      setRepContratadaNome(editingContract.representantesContratada[0]?.nome || '');
+      setRepContratadaCargo(editingContract.representantesContratada[0]?.cargo || '');
+      setTitulo(editingContract.titulo);
+      setDescricaoFormal(editingContract.descricaoFormal);
+      setEscopoContratado(editingContract.escopoContratado);
+      setValorTotal(editingContract.valorTotal);
+      setPrincipaisCondicoesPagamento(editingContract.principaisCondicoesPagamento);
+      setInformacoesComerciaisResumo(editingContract.informacoesComerciaisResumo);
+      setItens(editingContract.itens);
+      setDataInicio(editingContract.dataInicio);
+      setDataTermino(editingContract.dataTermino);
+      setPrazoMeses(editingContract.prazoMeses);
+      setDataEficacia(editingContract.dataEficacia);
+      setRenovacaoPermitida(editingContract.renovacaoPermitida);
+      setModalidadeRenovacao(editingContract.modalidadeRenovacao);
+      setPrazoAntecedenciaDias(editingContract.prazoAntecedenciaDias);
+      setIndiceReajuste(editingContract.indiceReajuste);
+      setPeriodicidadeReajuste(editingContract.periodicidadeReajuste);
+      setDataBaseReajuste(editingContract.dataBaseReajuste);
+      setCondicoesRescisao(editingContract.condicoesRescisao);
+      setMotivosRescisao(editingContract.motivosRescisao);
+      setProcedimentosRescisao(editingContract.procedimentosRescisao);
+      setMultasPenalidades(editingContract.multasPenalidades);
+      setCondicoesAplicacaoPenalidades(editingContract.condicoesAplicacaoPenalidades);
+      return;
+    }
+
+    // Creating new contract
+    const originContract = presetContinuityOriginId
+      ? contracts.find((c) => c.id === presetContinuityOriginId)
+      : null;
+
+    const pType = originContract ? originContract.tipoParte : defaultPartyType;
+    setTipoParte(pType);
+    const seq = String(42 + contracts.length).padStart(4, '0');
+    setNumero(pType === 'Cliente' ? `CT-2026-${seq}` : `CF-2026-${seq}`);
+    setSituacao('Em elaboração');
+    setResponsavelJuridico('Renata Moura');
+    setDataInicio(REFERENCE_TODAY);
+    setDataTermino('2027-12-08');
+    setPrazoMeses(12);
+    setDataEficacia(REFERENCE_TODAY);
+    setDataBaseReajuste('2027-12-09');
+
+    if (presetProposalId) {
+      setTipoParte('Cliente');
+      setNumero(`CT-2026-${seq}`);
+      setTipoContrato('Fornecimento de Equipamento e Serviços');
+      applyApprovedProposal(presetProposalId);
+    } else if (originContract) {
+      setTipoContrato(originContract.tipoContrato);
+      setPropostaOrigemId(originContract.propostaOrigemId || '');
+      setClienteId(originContract.clienteId || '');
+      setFornecedorId(originContract.fornecedorId || '');
+      setEmpresaGrupo(originContract.empresaGrupo);
+      setContratanteNome(originContract.contratanteNome);
+      setContratanteCnpj(originContract.contratanteCnpj);
+      setContratadaNome(originContract.contratadaNome);
+      setContratadaCnpj(originContract.contratadaCnpj);
+      setRepContratanteNome(originContract.representantesContratante[0]?.nome || '');
+      setRepContratanteCargo(originContract.representantesContratante[0]?.cargo || '');
+      setRepContratadaNome(originContract.representantesContratada[0]?.nome || '');
+      setRepContratadaCargo(originContract.representantesContratada[0]?.cargo || '');
+      setTitulo(`Novo ciclo — ${originContract.titulo}`);
+      setDescricaoFormal(originContract.descricaoFormal);
+      setEscopoContratado(originContract.escopoContratado);
+      setValorTotal(originContract.valorTotal);
+      setPrincipaisCondicoesPagamento(originContract.principaisCondicoesPagamento);
+      setInformacoesComerciaisResumo(`Novo contrato originado do contrato anterior ${originContract.numero}.`);
+      setItens(originContract.itens);
+    } else if (pType === 'Cliente') {
+      const firstApproved = approvedProposals[0];
+      setTipoContrato('Fornecimento de Equipamento e Serviços');
+      if (firstApproved) {
+        applyApprovedProposal(firstApproved.id);
+      }
+    } else {
+      // Manual supplier contract
+      setTipoContrato('Prestação de Serviços Contínuos');
+      setPropostaOrigemId('');
+      const sup = suppliers[0];
+      const group = GROUP_COMPANIES['EBCO'];
+      setFornecedorId(sup?.id || '');
+      setEmpresaGrupo('EBCO');
+      setContratanteNome(group.razaoSocial);
+      setContratanteCnpj(group.cnpj);
+      setContratadaNome(sup?.razaoSocial || '');
+      setContratadaCnpj(sup?.cnpj || '');
+      const primary = sup?.contatos.find((c) => c.principal) || sup?.contatos[0];
+      setRepContratanteNome('André Almeida');
+      setRepContratanteCargo('Diretor Administrativo');
+      setRepContratadaNome(primary?.nome || '');
+      setRepContratadaCargo(primary?.cargo || 'Representante Legal');
+      setTitulo('');
+      setDescricaoFormal('');
+      setEscopoContratado('');
+      setValorTotal(0);
+      setPrincipaisCondicoesPagamento('Faturamento mensal em 30 dias após aprovação técnica');
+      setInformacoesComerciaisResumo('');
+      setItens([
+        {
+          id: `ci-${Date.now()}`,
+          categoria: 'Serviço',
+          descricao: '',
+          quantidade: 12,
+          unidade: 'MÊS',
+          valorUnitario: 0,
+          descontoPercentual: 0,
+        },
+      ]);
+    }
+  }, [open, editingContract, defaultPartyType, presetProposalId, presetContinuityOriginId]);
+
+  const handleSupplierChange = (supId: string) => {
+    setFornecedorId(supId);
+    const sup = suppliers.find((s) => s.id === supId);
+    if (!sup) return;
+    setContratadaNome(sup.razaoSocial);
+    setContratadaCnpj(sup.cnpj);
+    const primary = sup.contatos.find((c) => c.principal) || sup.contatos[0];
+    setRepContratadaNome(primary?.nome || '');
+    setRepContratadaCargo(primary?.cargo || 'Representante Legal');
+  };
+
+  const handleGroupCompanyChangeForSupplier = (comp: GroupCompany) => {
+    setEmpresaGrupo(comp);
+    if (tipoParte === 'Fornecedor') {
+      setContratanteNome(GROUP_COMPANIES[comp].razaoSocial);
+      setContratanteCnpj(GROUP_COMPANIES[comp].cnpj);
+    }
+  };
+
+  const handleSupplierItemUpdate = (idx: number, patch: Partial<CommercialItem>) => {
+    setItens((prev) => {
+      const next = prev.map((it, i) => (i === idx ? { ...it, ...patch } : it));
+      setValorTotal(calculateProposalItemsTotal(next, 0));
+      return next;
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (tipoParte === 'Cliente' && !propostaOrigemId && !editingContract && !presetContinuityOriginId) {
+      setError('Contratos de clientes devem ser originados de uma proposta comercial aprovada.');
+      return;
+    }
+    if (tipoParte === 'Fornecedor' && !fornecedorId) {
+      setError('Selecione o fornecedor para este contrato.');
+      return;
+    }
+    if (!titulo.trim() || !numero.trim()) {
+      setError('Informe o número e o objeto/título do contrato.');
+      return;
+    }
+
+    const rep1: LegalRepresentative[] = repContratanteNome.trim()
+      ? [{ nome: repContratanteNome.trim(), cargo: repContratanteCargo.trim(), cpfMascarado: '***.000.000-**', tipo: 'Signatário' }]
+      : [];
+    const rep2: LegalRepresentative[] = repContratadaNome.trim()
+      ? [{ nome: repContratadaNome.trim(), cargo: repContratadaCargo.trim(), cpfMascarado: '***.000.000-**', tipo: 'Signatário' }]
+      : [];
+
+    const validItens = itens.filter((i) => i.descricao.trim() !== '');
+    const computedValue =
+      tipoParte === 'Fornecedor' && validItens.length > 0
+        ? calculateProposalItemsTotal(validItens, 0)
+        : valorTotal;
+
+    const saved = saveContract({
+      id: editingContract?.id,
+      numero: numero.trim(),
+      tipoParte,
+      tipoContrato: tipoContrato.trim(),
+      propostaOrigemId: tipoParte === 'Cliente' ? propostaOrigemId || undefined : undefined,
+      clienteId: tipoParte === 'Cliente' ? clienteId || undefined : undefined,
+      fornecedorId: tipoParte === 'Fornecedor' ? fornecedorId || undefined : undefined,
+      empresaGrupo,
+      contratoOrigemContinuacaoId:
+        editingContract?.contratoOrigemContinuacaoId || presetContinuityOriginId || undefined,
+      responsavelJuridico,
+      gestorOperacional,
+      situacao,
+      contratanteNome,
+      contratanteCnpj,
+      contratadaNome,
+      contratadaCnpj,
+      representantesContratante: rep1,
+      representantesContratada: rep2,
+      titulo: titulo.trim(),
+      descricaoFormal: descricaoFormal.trim() || titulo.trim(),
+      escopoContratado: escopoContratado.trim() || titulo.trim(),
+      valorTotal: computedValue,
+      valorMensalEstimado: prazoMeses > 0 ? computedValue / prazoMeses : undefined,
+      principaisCondicoesPagamento,
+      informacoesComerciaisResumo,
+      itens: validItens,
+      dataInicio,
+      dataTermino,
+      prazoMeses: Number(prazoMeses) || 12,
+      dataEficacia,
+      renovacaoPermitida,
+      modalidadeRenovacao,
+      prazoAntecedenciaDias: Number(prazoAntecedenciaDias) || 30,
+      decisaoContinuidade: editingContract?.decisaoContinuidade || 'Pendente de análise',
+      decisaoContinuidadeNota: editingContract?.decisaoContinuidadeNota,
+      dataLimiteManifestacao: editingContract?.dataLimiteManifestacao,
+      indiceReajuste,
+      periodicidadeReajuste,
+      dataBaseReajuste,
+      condicoesRescisao,
+      motivosRescisao,
+      procedimentosRescisao,
+      multasPenalidades,
+      condicoesAplicacaoPenalidades,
+      arquivos: editingContract?.arquivos || [],
+      processoEncerramento: editingContract?.processoEncerramento,
+    });
+
+    onClose();
+    if (!editingContract && saved) {
+      openContract(saved.id);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={
+        editingContract
+          ? `Editar Contrato ${editingContract.numero}`
+          : tipoParte === 'Cliente'
+          ? 'Novo Contrato de Cliente (Origem Comercial)'
+          : 'Novo Contrato de Fornecedor (Cadastro Manual)'
+      }
+      subtitle={
+        tipoParte === 'Cliente'
+          ? 'Recupera automaticamente dados comerciais relevantes de proposta aprovada sem duplicar a proposta'
+          : 'Cadastro manual direto pelo Jurídico com associação opcional a equipamentos do EstOS'
+      }
+      size="2xl"
+      footer={
+        <>
+          <div className="mr-auto text-sm text-slate-600">
+            Valor contratual:{' '}
+            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+              {formatCurrency(valorTotal)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="contract-form"
+            className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+          >
+            {editingContract ? 'Salvar alterações' : 'Formalizar cadastro'}
+          </button>
+        </>
+      }
+    >
+      <form id="contract-form" onSubmit={handleSubmit} className="space-y-6">
+        {error && (
+          <div className="p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md">
+            {error}
+          </div>
+        )}
+
+        {/* Proposal selection for Client Contracts */}
+        {tipoParte === 'Cliente' && !editingContract && (
+          <section className="p-4 bg-blue-50/70 border border-blue-200 rounded-md space-y-2.5">
+            <div className="text-xs font-semibold text-[#14366B]">
+              1. Seleção de Proposta Comercial Aprovada (Herdará dados comerciais relevantes)
+            </div>
+            {approvedProposals.length === 0 ? (
+              <p className="text-xs text-amber-800">
+                Não há propostas aprovadas no CRM no momento. Aprove uma proposta primeiro.
+              </p>
+            ) : (
+              <select
+                value={propostaOrigemId}
+                onChange={(e) => applyApprovedProposal(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-blue-300 rounded-md"
+              >
+                <option value="">Selecione uma proposta aprovada...</option>
+                {approvedProposals.map((p) => {
+                  const cli = clients.find((c) => c.id === p.clienteId);
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.numero} ({p.versao}) — {cli?.nomeFantasia} — {p.titulo}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+          </section>
+        )}
+
+        {/* Identificação */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+            Identificação e Responsáveis
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Número do contrato *</span>
+              <input
+                type="text"
+                value={numero}
+                onChange={(e) => setNumero(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                required
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Tipo de contrato</span>
+              <input
+                type="text"
+                value={tipoContrato}
+                onChange={(e) => setTipoContrato(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Situação formal</span>
+              <select
+                value={situacao}
+                onChange={(e) => setSituacao(e.target.value as ContractStatus)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              >
+                <option value="Em elaboração">Em elaboração</option>
+                <option value="Pendente de assinatura">Pendente de assinatura</option>
+                <option value="Vigente">Vigente</option>
+                <option value="Em encerramento">Em encerramento</option>
+                <option value="Encerrado">Encerrado</option>
+              </select>
+            </label>
+
+            {tipoParte === 'Fornecedor' && (
+              <>
+                <label className="block md:col-span-2">
+                  <span className="text-xs font-medium text-slate-700">Fornecedor *</span>
+                  <select
+                    value={fornecedorId}
+                    onChange={(e) => handleSupplierChange(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    required
+                  >
+                    <option value="">Selecione um fornecedor</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.razaoSocial} ({s.cnpj})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-700">Empresa contratante (EstOS)</span>
+                  <select
+                    value={empresaGrupo}
+                    onChange={(e) => handleGroupCompanyChangeForSupplier(e.target.value as GroupCompany)}
+                    className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  >
+                    <option value="EBCO">EBCO</option>
+                    <option value="Techscan">Techscan</option>
+                    <option value="Seabox">Seabox</option>
+                  </select>
+                </label>
+              </>
+            )}
+
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Responsável jurídico</span>
+              <select
+                value={responsavelJuridico}
+                onChange={(e) => setResponsavelJuridico(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              >
+                {users.map((u) => (
+                  <option key={u.id} value={u.nome}>
+                    {u.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Gestor operacional</span>
+              <input
+                type="text"
+                value={gestorOperacional}
+                onChange={(e) => setGestorOperacional(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Valor total (R$)</span>
+              <input
+                type="number"
+                step="0.01"
+                value={valorTotal}
+                onChange={(e) => setValorTotal(Number(e.target.value) || 0)}
+                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Partes e Representantes */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+            Partes e Representantes Legais / Signatários
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700">Contratante</div>
+              <input
+                type="text"
+                value={contratanteNome}
+                onChange={(e) => setContratanteNome(e.target.value)}
+                placeholder="Razão Social Contratante"
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+              />
+              <input
+                type="text"
+                value={contratanteCnpj}
+                onChange={(e) => setContratanteCnpj(e.target.value)}
+                placeholder="CNPJ"
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={repContratanteNome}
+                  onChange={(e) => setRepContratanteNome(e.target.value)}
+                  placeholder="Signatário"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                />
+                <input
+                  type="text"
+                  value={repContratanteCargo}
+                  onChange={(e) => setRepContratanteCargo(e.target.value)}
+                  placeholder="Cargo"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                />
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700">Contratada</div>
+              <input
+                type="text"
+                value={contratadaNome}
+                onChange={(e) => setContratadaNome(e.target.value)}
+                placeholder="Razão Social Contratada"
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+              />
+              <input
+                type="text"
+                value={contratadaCnpj}
+                onChange={(e) => setContratadaCnpj(e.target.value)}
+                placeholder="CNPJ"
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={repContratadaNome}
+                  onChange={(e) => setRepContratadaNome(e.target.value)}
+                  placeholder="Signatário"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                />
+                <input
+                  type="text"
+                  value={repContratadaCargo}
+                  onChange={(e) => setRepContratadaCargo(e.target.value)}
+                  placeholder="Cargo"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Objeto & Condições comerciais resumidas */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+            Objeto Contratual e Condições Principais
+          </h3>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700">Título / Objeto resumido *</span>
+            <input
+              type="text"
+              value={titulo}
+              onChange={(e) => setTitulo(e.target.value)}
+              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              required
+            />
+          </label>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Descrição formal</span>
+              <textarea
+                rows={2}
+                value={descricaoFormal}
+                onChange={(e) => setDescricaoFormal(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Escopo contratado</span>
+              <textarea
+                rows={2}
+                value={escopoContratado}
+                onChange={(e) => setEscopoContratado(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Principais condições de pagamento</span>
+              <input
+                type="text"
+                value={principaisCondicoesPagamento}
+                onChange={(e) => setPrincipaisCondicoesPagamento(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Resumo comercial / garantias</span>
+              <input
+                type="text"
+                value={informacoesComerciaisResumo}
+                onChange={(e) => setInformacoesComerciaisResumo(e.target.value)}
+                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Itens para Fornecedor + Associação opcional a Equipamentos EstOS */}
+        {tipoParte === 'Fornecedor' && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Produtos, Serviços e Equipamentos (Associação opcional ao EstOS)
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  setItens((prev) => [
+                    ...prev,
+                    {
+                      id: `ci-${Date.now()}`,
+                      categoria: 'Serviço',
+                      descricao: '',
+                      quantidade: 1,
+                      unidade: 'MÊS',
+                      valorUnitario: 0,
+                      descontoPercentual: 0,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Adicionar item</span>
+              </button>
+            </div>
+            <div className="space-y-2">
+              {itens.map((it, idx) => (
+                <div
+                  key={it.id}
+                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end p-2.5 bg-slate-50 border border-slate-200 rounded"
+                >
+                  <select
+                    value={it.categoria}
+                    onChange={(e) =>
+                      handleSupplierItemUpdate(idx, { categoria: e.target.value as ItemCategory })
+                    }
+                    className="md:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  >
+                    <option value="Serviço">Serviço</option>
+                    <option value="Produto">Produto</option>
+                    <option value="Equipamento">Equipamento</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={it.descricao}
+                    onChange={(e) => handleSupplierItemUpdate(idx, { descricao: e.target.value })}
+                    placeholder="Descrição do item / serviço"
+                    className="md:col-span-4 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={it.quantidade}
+                    onChange={(e) =>
+                      handleSupplierItemUpdate(idx, { quantidade: Math.max(1, Number(e.target.value)) })
+                    }
+                    className="md:col-span-1 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                  />
+                  <input
+                    type="text"
+                    value={it.unidade}
+                    onChange={(e) => handleSupplierItemUpdate(idx, { unidade: e.target.value })}
+                    className="md:col-span-1 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={it.valorUnitario}
+                    onChange={(e) =>
+                      handleSupplierItemUpdate(idx, { valorUnitario: Number(e.target.value) || 0 })
+                    }
+                    className="md:col-span-2 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                  />
+                  <select
+                    value={it.equipamentoEstOSId || ''}
+                    onChange={(e) =>
+                      handleSupplierItemUpdate(idx, {
+                        equipamentoEstOSId: e.target.value || undefined,
+                      })
+                    }
+                    className="md:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  >
+                    <option value="">Sem equip. EstOS</option>
+                    {equipments.map((eq) => (
+                      <option key={eq.id} value={eq.id}>
+                        {eq.patrimonio} — {eq.nome}
+                      </option>
+                    ))}
+                  </select>
+                  {itens.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setItens((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-slate-400 hover:text-red-600 p-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Vigência, Renovação e Reajuste */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+            Vigência, Renovação e Reajuste
+          </h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Data de início</span>
+              <input
+                type="date"
+                value={dataInicio}
+                onChange={(e) => setDataInicio(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Data de término</span>
+              <input
+                type="date"
+                value={dataTermino}
+                onChange={(e) => setDataTermino(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Prazo (meses)</span>
+              <input
+                type="number"
+                value={prazoMeses}
+                onChange={(e) => setPrazoMeses(Number(e.target.value) || 12)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Data de eficácia</span>
+              <input
+                type="date"
+                value={dataEficacia}
+                onChange={(e) => setDataEficacia(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Renovação permitida</span>
+              <select
+                value={renovacaoPermitida ? 'sim' : 'nao'}
+                onChange={(e) => setRenovacaoPermitida(e.target.value === 'sim')}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              >
+                <option value="sim">Sim</option>
+                <option value="nao">Não</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Modalidade de renovação</span>
+              <select
+                value={modalidadeRenovacao}
+                onChange={(e) =>
+                  setModalidadeRenovacao(e.target.value as Contract['modalidadeRenovacao'])
+                }
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              >
+                <option value="Mediante aditivo expresso">Mediante aditivo expresso</option>
+                <option value="Automática">Automática</option>
+                <option value="Não renovável">Não renovável</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Antecedência (dias)</span>
+              <input
+                type="number"
+                value={prazoAntecedenciaDias}
+                onChange={(e) => setPrazoAntecedenciaDias(Number(e.target.value) || 30)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Índice de reajuste</span>
+              <select
+                value={indiceReajuste}
+                onChange={(e) => setIndiceReajuste(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              >
+                <option value="IPCA">IPCA</option>
+                <option value="IGP-M">IGP-M</option>
+                <option value="INPC">INPC</option>
+                <option value="Sem reajuste">Sem reajuste</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Periodicidade reajuste</span>
+              <select
+                value={periodicidadeReajuste}
+                onChange={(e) =>
+                  setPeriodicidadeReajuste(e.target.value as Contract['periodicidadeReajuste'])
+                }
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              >
+                <option value="Anual">Anual</option>
+                <option value="Semestral">Semestral</option>
+                <option value="Sem reajuste">Sem reajuste</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Data-base reajuste</span>
+              <input
+                type="date"
+                value={dataBaseReajuste}
+                onChange={(e) => setDataBaseReajuste(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Rescisão e Penalidades */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+            Rescisão e Penalidades
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Condições e motivos de rescisão</span>
+              <textarea
+                rows={2}
+                value={condicoesRescisao}
+                onChange={(e) => setCondicoesRescisao(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">Multas e penalidades</span>
+              <textarea
+                rows={2}
+                value={multasPenalidades}
+                onChange={(e) => setMultasPenalidades(e.target.value)}
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              />
+            </label>
+          </div>
+        </section>
+      </form>
+    </Modal>
+  );
+};
