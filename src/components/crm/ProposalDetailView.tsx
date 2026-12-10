@@ -13,7 +13,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { calculateProposalItemsTotal, formatCurrency, formatDateBR, formatDateTimeBR } from '../../utils/formatters';
+import {
+  calculateProposalItemsTotal,
+  formatCurrency,
+  formatDateBR,
+  formatDateTimeBR,
+  getContractDisplayCode,
+} from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { ProposalDocPreviewModal } from './ProposalDocPreviewModal';
@@ -40,7 +46,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
     changeProposalStatus,
     createProposalNewVersion,
     addProposalAttachment,
-    startContractFromProposal,
+    forwardProposalToContracts,
   } = useEstOS();
 
   const proposal = proposals.find((p) => p.id === proposalId);
@@ -74,6 +80,8 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   const linkedContracts = contracts.filter((c) => c.propostaOrigemId === proposal.id);
   const total = calculateProposalItemsTotal(proposal.itens, proposal.descontoGeralPercentual);
   const isApproved = proposal.situacao === 'Aprovada';
+  const hasLinkedContractOrRequest = linkedContracts.length > 0;
+  const primaryLinked = linkedContracts[0];
 
   const tabs: Array<{ id: ProposalTab; label: string; count?: number }> = [
     { id: 'resumo', label: 'Resumo' },
@@ -196,20 +204,25 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
           )}
           <button
             type="button"
-            onClick={() => startContractFromProposal(proposal.id)}
+            disabled={!isApproved || hasLinkedContractOrRequest}
+            onClick={() => forwardProposalToContracts(proposal.id)}
             title={
-              isApproved
-                ? 'Encaminhar proposta aprovada ao Jurídico para criação de contrato'
-                : 'Somente propostas aprovadas podem originar contrato de cliente'
+              hasLinkedContractOrRequest
+                ? 'Esta proposta já foi encaminhada e possui solicitação ou contrato vinculado'
+                : isApproved
+                ? 'Encaminhar proposta aprovada diretamente para Gestão de Contratos'
+                : 'Somente propostas aprovadas podem ser encaminhadas para Contratos'
             }
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
-              isApproved
+              isApproved && !hasLinkedContractOrRequest
                 ? 'bg-[#1B56B5] text-white hover:bg-[#164796]'
                 : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
             }`}
           >
             <FileCheck2 className="w-3.5 h-3.5" />
-            <span>Criar contrato</span>
+            <span>
+              {hasLinkedContractOrRequest ? 'Encaminhada para Contratos' : 'Encaminhar para Contratos'}
+            </span>
           </button>
         </div>
       </div>
@@ -243,37 +256,69 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
           <div className="text-xs text-slate-500">{proposal.responsavelComercial}</div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Contrato Vinculado</div>
+          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            Solicitação / Contrato
+          </div>
           {linkedContracts.length > 0 ? (
-            <div className="mt-0.5 space-y-0.5">
+            <div className="mt-0.5 space-y-1">
               {linkedContracts.map((ct) => (
-                <button
-                  key={ct.id}
-                  type="button"
-                  onClick={() => openContract(ct.id)}
-                  className="inline-flex items-center gap-1 text-sm font-mono font-medium text-[#1B56B5] hover:underline"
-                >
-                  <span>{ct.numero}</span>
-                  <ExternalLink className="w-3 h-3" />
-                </button>
+                <div key={ct.id} className="flex flex-col items-start gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => openContract(ct.id)}
+                    className="inline-flex items-center gap-1 text-sm font-mono font-medium text-[#1B56B5] hover:underline"
+                  >
+                    <span>{getContractDisplayCode(ct)}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                  <span className="text-[11px] text-slate-500">{ct.situacao}</span>
+                </div>
               ))}
             </div>
           ) : (
             <div className="text-xs text-slate-500 mt-1">
               {isApproved
-                ? 'Pronta para gerar contrato no Jurídico'
+                ? 'Pronta para encaminhar para Contratos'
                 : 'Aguardando aprovação comercial'}
             </div>
           )}
         </div>
       </div>
 
+      {/* Confirmation banner when already forwarded */}
+      {primaryLinked && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <span className="font-semibold">
+                Solicitação vinculada em Gestão de Contratos ({getContractDisplayCode(primaryLinked)})
+              </span>
+              <span className="text-emerald-800 ml-1.5">
+                · Situação atual: <strong>{primaryLinked.situacao}</strong>
+                {primaryLinked.dataEncaminhamento
+                  ? ` · Encaminhada em ${formatDateTimeBR(primaryLinked.dataEncaminhamento)} por ${primaryLinked.responsavelEncaminhamento}`
+                  : ''}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => openContract(primaryLinked.id)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded hover:bg-emerald-100 shrink-0"
+          >
+            <span>Abrir em Gestão de Contratos</span>
+            <ExternalLink className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* Guardrail notice if not approved */}
       {!isApproved && (
         <div className="flex items-center gap-2.5 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-900">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
-            Regra comercial: a geração de contrato de cliente no Jurídico só é habilitada após a proposta atingir a situação{' '}
+            Regra comercial: o encaminhamento para Gestão de Contratos só é habilitado após a proposta atingir a situação{' '}
             <strong>Aprovada</strong>.
           </span>
         </div>
@@ -351,10 +396,10 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Contratos originados</dt>
+                <dt className="text-xs text-slate-500">Solicitação / Contrato vinculado</dt>
                 <dd className="mt-1">
                   {linkedContracts.length === 0 ? (
-                    <span className="text-xs text-slate-500">Nenhum contrato gerado ainda</span>
+                    <span className="text-xs text-slate-500">Ainda não encaminhada para Contratos</span>
                   ) : (
                     <div className="space-y-1">
                       {linkedContracts.map((c) => (
@@ -364,7 +409,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                           onClick={() => openContract(c.id)}
                           className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-[#1B56B5] hover:underline"
                         >
-                          <span>{c.numero} — {c.situacao}</span>
+                          <span>{getContractDisplayCode(c)} — {c.situacao}</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       ))}

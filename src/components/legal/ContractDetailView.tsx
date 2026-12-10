@@ -2,16 +2,20 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
   FilePlus2,
   FileText,
+  Inbox,
   Info,
+  MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
+  UserCheck,
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
@@ -26,7 +30,8 @@ import {
   formatCurrency,
   formatDateBR,
   formatDateTimeBR,
-  REFERENCE_TODAY,
+  getContractDisplayCode,
+  hasValidDate,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
@@ -54,10 +59,21 @@ const CONTRACT_STEPS: ContractStatus[] = [
   'Encerrado',
 ];
 
+const CONTRACT_FULL_STEPS: ContractStatus[] = [
+  'Solicitação pendente',
+  'Em análise',
+  'Em elaboração',
+  'Pendente de assinatura',
+  'Vigente',
+  'Em encerramento',
+  'Encerrado',
+];
+
 export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractId }) => {
   const {
     contracts,
     proposals,
+    opportunities,
     controlledDocs,
     obligations,
     adjustments,
@@ -68,6 +84,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     openClient,
     openSupplier,
     openContract,
+    assumeContractRequest,
+    addContractComplementaryPending,
+    toggleContractComplementaryPending,
     updateContractStatus,
     addContractAttachment,
     addObligation,
@@ -78,6 +97,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const contract = contracts.find((c) => c.id === contractId);
 
   const [activeTab, setActiveTab] = useState<ContractTab>('resumo');
+  const [newPendingDesc, setNewPendingDesc] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [continuityOpen, setContinuityOpen] = useState(false);
   const [closureOpen, setClosureOpen] = useState(false);
@@ -124,6 +144,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const originProposal = contract.propostaOrigemId
     ? proposals.find((p) => p.id === contract.propostaOrigemId)
     : null;
+  const originOpportunity = contract.oportunidadeOrigemId
+    ? opportunities.find((o) => o.id === contract.oportunidadeOrigemId)
+    : null;
   const originContinuityContract = contract.contratoOrigemContinuacaoId
     ? contracts.find((c) => c.id === contract.contratoOrigemContinuacaoId)
     : null;
@@ -137,6 +160,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const otherDeptObligations = contractObligations.filter((o) => o.departamento !== 'Jurídico');
   const contractAdjustments = adjustments.filter((a) => a.contratoId === contract.id);
 
+  const openCommercialPendings = (contract.pendenciasComercial || []).filter((p) => !p.resolvida);
+
   // Pendências calculation
   const pendingObls = contractObligations.filter((o) => o.situacao !== 'Concluída');
   const alertDocs = contractDocs.filter(
@@ -146,10 +171,23 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       d.situacao === 'Pendente de atualização'
   );
   const pendingAdjs = contractAdjustments.filter((a) => a.situacao === 'Pendente de análise');
-  const pendenciasCount = pendingObls.length + alertDocs.length + pendingAdjs.length;
+  const pendenciasCount =
+    pendingObls.length + alertDocs.length + pendingAdjs.length + openCommercialPendings.length;
 
-  const currentStepIdx = CONTRACT_STEPS.indexOf(contract.situacao);
-  const daysToEnd = daysUntil(contract.dataTermino);
+  const isFromCrmIntake =
+    Boolean(contract.numeroSolicitacao) ||
+    contract.situacao === 'Solicitação pendente' ||
+    contract.situacao === 'Em análise';
+  const activeSteps = isFromCrmIntake ? CONTRACT_FULL_STEPS : CONTRACT_STEPS;
+  const currentStepIdx = Math.max(0, activeSteps.indexOf(contract.situacao));
+  const hasValidityDates =
+    hasValidDate(contract.dataInicio) && hasValidDate(contract.dataTermino);
+  const daysToEnd = hasValidityDates
+    ? daysUntil(contract.dataTermino)
+    : Number.POSITIVE_INFINITY;
+  const displayCode = getContractDisplayCode(contract);
+  const isPreContractStage =
+    contract.situacao === 'Solicitação pendente' || contract.situacao === 'Em análise';
 
   const tabs: Array<{ id: ContractTab; label: string; count?: number }> = [
     { id: 'resumo', label: 'Resumo' },
@@ -242,7 +280,15 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 {contract.titulo}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
-                <span className="font-mono font-semibold text-slate-700">{contract.numero}</span>
+                <span className="font-mono font-semibold text-slate-700">{displayCode}</span>
+                {contract.numero && contract.numeroSolicitacao && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-slate-500">
+                      Solicitação {contract.numeroSolicitacao}
+                    </span>
+                  </>
+                )}
                 <span aria-hidden="true">·</span>
                 <span>{contract.tipoParte}</span>
                 <span aria-hidden="true">·</span>
@@ -259,16 +305,30 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       onClick={() => openProposal(originProposal.id)}
                       className="inline-flex items-center gap-1 text-[#1B56B5] font-medium hover:underline"
                     >
-                      <span>Proposta {originProposal.numero}</span>
+                      <span>
+                        Proposta {originProposal.numero} (
+                        {contract.propostaVersaoAprovada || originProposal.versao})
+                      </span>
                       <ExternalLink className="w-3 h-3" />
                     </button>
+                  </>
+                )}
+                {originOpportunity && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-slate-600">
+                      Oportunidade {originOpportunity.codigo}
+                    </span>
                   </>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-2">
                 <StatusBadge status={contract.situacao} />
                 <span className="text-xs text-slate-500">
-                  Responsável jurídico: <strong className="text-slate-700">{contract.responsavelJuridico}</strong>
+                  Responsável jurídico:{' '}
+                  <strong className="text-slate-700">
+                    {contract.responsavelJuridico || 'A definir pelo Jurídico'}
+                  </strong>
                 </span>
               </div>
             </div>
@@ -276,6 +336,16 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {contract.situacao === 'Solicitação pendente' && (
+            <button
+              type="button"
+              onClick={() => assumeContractRequest(contract.id)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Assumir solicitação</span>
+            </button>
+          )}
           {contract.situacao !== 'Encerrado' && (
             <select
               aria-label="Alterar situação de formalização"
@@ -283,6 +353,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               onChange={(e) => handleStatusChange(e.target.value as ContractStatus)}
               className="px-3 py-2 text-xs font-medium border border-slate-300 rounded-md bg-white text-slate-700"
             >
+              {isFromCrmIntake && (
+                <>
+                  <option
+                    value="Solicitação pendente"
+                    disabled={contract.situacao !== 'Solicitação pendente'}
+                  >
+                    Solicitação pendente
+                  </option>
+                  <option value="Em análise">Em análise</option>
+                </>
+              )}
               <option value="Em elaboração">Em elaboração</option>
               <option value="Pendente de assinatura">Pendente de assinatura</option>
               <option value="Vigente">Vigente</option>
@@ -296,9 +377,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
           >
             <Pencil className="w-3.5 h-3.5" />
-            <span>Editar</span>
+            <span>{isPreContractStage ? 'Complementar dados' : 'Editar'}</span>
           </button>
-          {contract.situacao !== 'Encerrado' && (
+          {contract.situacao !== 'Encerrado' && !isPreContractStage && (
             <button
               type="button"
               onClick={() =>
@@ -352,25 +433,35 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
           <div className="text-sm font-mono font-semibold text-slate-900 mt-0.5 tabular-nums">
             {formatCurrency(contract.valorTotal)}
           </div>
-          <div className="text-xs text-slate-500 font-mono tabular-nums">
+          <div className="text-xs text-slate-500 font-mono tabular-nums truncate">
             {contract.valorMensalEstimado
               ? `${formatCurrency(contract.valorMensalEstimado)} / mês`
-              : contract.principaisCondicoesPagamento.slice(0, 32)}
+              : contract.principaisCondicoesPagamento
+              ? contract.principaisCondicoesPagamento.slice(0, 32)
+              : 'Condição comercial na proposta'}
           </div>
         </div>
 
         <div>
           <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Vigência</div>
           <div className="text-sm font-medium text-slate-900 mt-0.5 tabular-nums">
-            {formatDateBR(contract.dataInicio)} a {formatDateBR(contract.dataTermino)}
+            {hasValidityDates
+              ? `${formatDateBR(contract.dataInicio)} a ${formatDateBR(contract.dataTermino)}`
+              : 'A definir pelo Jurídico'}
           </div>
           <div className="text-xs text-slate-500">
-            {contract.prazoMeses} meses ·{' '}
-            {contract.situacao === 'Encerrado'
-              ? 'Encerrado'
-              : daysToEnd < 0
-              ? `${Math.abs(daysToEnd)}d após término`
-              : `${daysToEnd}d restantes`}
+            {hasValidityDates ? (
+              <>
+                {contract.prazoMeses > 0 ? `${contract.prazoMeses} meses · ` : ''}
+                {contract.situacao === 'Encerrado'
+                  ? 'Encerrado'
+                  : daysToEnd < 0
+                  ? `${Math.abs(daysToEnd)}d após término`
+                  : `${daysToEnd}d restantes`}
+              </>
+            ) : (
+              'Pendente de definição jurídica'
+            )}
           </div>
         </div>
 
@@ -379,9 +470,15 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             Responsáveis
           </div>
           <div className="text-sm font-medium text-slate-900 mt-0.5">
-            {contract.responsavelJuridico}
+            {contract.responsavelJuridico || 'A definir'}
           </div>
-          <div className="text-xs text-slate-500">Gestor: {contract.gestorOperacional}</div>
+          <div className="text-xs text-slate-500">
+            {contract.gestorOperacional
+              ? `Gestor: ${contract.gestorOperacional}`
+              : contract.responsavelComercialOrigem
+              ? `Comercial: ${contract.responsavelComercialOrigem}`
+              : 'Gestor a definir'}
+          </div>
         </div>
 
         <div>
@@ -427,7 +524,181 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
 
       {/* TAB 1: RESUMO (Reference 1 layout) */}
       {activeTab === 'resumo' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="space-y-5">
+          {/* CRM Intake & Legal Analysis Workspace for Solicitação pendente / Em análise */}
+          {isPreContractStage && (
+            <div
+              className={`rounded-lg border p-5 space-y-4 ${
+                contract.situacao === 'Solicitação pendente'
+                  ? 'bg-amber-50/70 border-amber-200'
+                  : 'bg-blue-50/60 border-blue-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`p-2 rounded-md shrink-0 ${
+                      contract.situacao === 'Solicitação pendente'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-blue-100 text-[#1B56B5]'
+                    }`}
+                  >
+                    <Inbox className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      {contract.situacao === 'Solicitação pendente'
+                        ? 'Solicitação recebida do CRM aguardando triagem jurídica'
+                        : 'Solicitação em análise e complementação jurídica'}
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {contract.dataEncaminhamento
+                        ? `Encaminhada em ${formatDateTimeBR(contract.dataEncaminhamento)} por ${
+                            contract.responsavelEncaminhamento || 'Comercial'
+                          }. `
+                        : ''}
+                      {contract.dataAprovacaoProposta
+                        ? `Proposta aprovada em ${formatDateBR(contract.dataAprovacaoProposta)}.`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {contract.situacao === 'Solicitação pendente' ? (
+                    <button
+                      type="button"
+                      onClick={() => assumeContractRequest(contract.id)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      <span>Assumir solicitação e iniciar análise</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setEditOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Complementar dados contratuais</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateContractStatus(
+                            contract.id,
+                            'Em elaboração',
+                            'Solicitação analisada pelo Jurídico e avançada para elaboração contratual.'
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+                      >
+                        <span>Avançar para Em elaboração (gerar nº)</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Commercial data received vs Legal complementation checklist */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="bg-white border border-slate-200 rounded-md p-3.5 space-y-1.5">
+                  <div className="font-semibold text-slate-800">
+                    Informações comerciais recebidas do CRM
+                  </div>
+                  <div className="text-slate-600">
+                    <strong>Proposta / Versão:</strong>{' '}
+                    {originProposal
+                      ? `${originProposal.numero} (${contract.propostaVersaoAprovada || originProposal.versao})`
+                      : '—'}
+                    {originOpportunity ? ` · Opp. ${originOpportunity.codigo}` : ''}
+                  </div>
+                  <div className="text-slate-600">
+                    <strong>Condições de pagamento:</strong>{' '}
+                    {contract.principaisCondicoesPagamento || 'Não informado na proposta'}
+                  </div>
+                  {contract.prazosEntregaComercial && (
+                    <div className="text-slate-600">
+                      <strong>Prazos de entrega:</strong> {contract.prazosEntregaComercial}
+                    </div>
+                  )}
+                  {contract.garantiasComercial && (
+                    <div className="text-slate-600">
+                      <strong>Garantias comerciais:</strong> {contract.garantiasComercial}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-md p-3.5 space-y-2">
+                  <div className="font-semibold text-slate-800">
+                    Complementações jurídicas pendentes (sem presunção automática)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: 'Tipo contratual', ok: Boolean(contract.tipoContrato) },
+                      {
+                        label: 'Vigência (início/término)',
+                        ok: hasValidDate(contract.dataInicio) && hasValidDate(contract.dataTermino),
+                      },
+                      {
+                        label: 'Signatários',
+                        ok: contract.representantesContratante.length > 0,
+                      },
+                      { label: 'Gestor operacional', ok: Boolean(contract.gestorOperacional) },
+                      {
+                        label: 'Renovação / Reajuste',
+                        ok:
+                          contract.modalidadeRenovacao !== 'Não definido' ||
+                          contract.periodicidadeReajuste !== 'Não definido',
+                      },
+                    ].map((chk) => (
+                      <span
+                        key={chk.label}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] ${
+                          chk.ok
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        <span>{chk.ok ? '✓' : '○'}</span>
+                        <span>{chk.label}</span>
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Request complementation from Commercial */}
+                  <div className="pt-1 border-t border-slate-100 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={newPendingDesc}
+                        onChange={(e) => setNewPendingDesc(e.target.value)}
+                        placeholder="Solicitar informação complementar ao Comercial..."
+                        className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newPendingDesc.trim()) return;
+                          addContractComplementaryPending(contract.id, newPendingDesc);
+                          setNewPendingDesc('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 shrink-0"
+                      >
+                        <MessageSquarePlus className="w-3.5 h-3.5" />
+                        <span>Registrar pendência</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left column (Status do contrato + Objeto) */}
           <div className="lg:col-span-8 space-y-5">
             {/* Status stepper */}
@@ -443,13 +714,13 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   <div
                     className="absolute left-4 top-2.5 h-0.5 bg-emerald-600 -z-0 transition-all"
                     style={{
-                      width: `${(currentStepIdx / (CONTRACT_STEPS.length - 1)) * 92}%`,
+                      width: `${(currentStepIdx / Math.max(1, activeSteps.length - 1)) * 92}%`,
                     }}
                   />
-                  {CONTRACT_STEPS.map((step, idx) => {
+                  {activeSteps.map((step, idx) => {
                     const reached = idx <= currentStepIdx;
                     return (
-                      <div key={step} className="flex flex-col items-center z-10 max-w-[110px] text-center">
+                      <div key={step} className="flex flex-col items-center z-10 max-w-[105px] text-center">
                         <div
                           className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
                             reached
@@ -478,7 +749,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-slate-800">
-                    {contract.situacao === 'Encerrado'
+                    {contract.situacao === 'Solicitação pendente'
+                      ? 'Solicitação encaminhada pelo Comercial aguardando assunção.'
+                      : contract.situacao === 'Em análise'
+                      ? 'Em análise jurídica antes da geração do número definitivo.'
+                      : contract.situacao === 'Encerrado'
                       ? 'Contrato arquivado.'
                       : contract.situacao === 'Em encerramento'
                       ? 'Encerramento em andamento.'
@@ -486,7 +761,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       ? 'Contrato em execução regular.'
                       : 'Contrato em fase de formalização.'}
                   </strong>{' '}
-                  O vencimento da data não encerra o contrato automaticamente; o encerramento exige fluxo formal com checklist.
+                  {isPreContractStage
+                    ? 'A numeração definitiva do contrato (CT-2026-XXXX) é gerada automaticamente ao avançar para Em elaboração.'
+                    : 'O vencimento da data não encerra o contrato automaticamente; o encerramento exige fluxo formal com checklist.'}
                 </div>
               </div>
             </div>
@@ -494,11 +771,15 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             {/* Objeto */}
             <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-900">Objeto e Referência Comercial</h2>
-              <p className="text-sm text-slate-700 leading-relaxed">{contract.descricaoFormal}</p>
+              <p className="text-sm text-slate-700 leading-relaxed">
+                {contract.descricaoFormal || contract.titulo}
+              </p>
               <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div>
                   <div className="text-slate-500">Tipo contratual</div>
-                  <div className="font-medium text-slate-900 mt-0.5">{contract.tipoContrato}</div>
+                  <div className="font-medium text-slate-900 mt-0.5">
+                    {contract.tipoContrato || 'A definir pelo Jurídico'}
+                  </div>
                 </div>
                 <div>
                   <div className="text-slate-500">Origem</div>
@@ -509,7 +790,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         onClick={() => openProposal(originProposal.id)}
                         className="text-[#1B56B5] hover:underline inline-flex items-center gap-1"
                       >
-                        <span>Proposta {originProposal.numero} ({originProposal.versao})</span>
+                        <span>
+                          Proposta {originProposal.numero} (
+                          {contract.propostaVersaoAprovada || originProposal.versao})
+                        </span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     ) : (
@@ -520,7 +804,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <div>
                   <div className="text-slate-500">Condição comercial principal</div>
                   <div className="font-medium text-slate-900 mt-0.5">
-                    {contract.principaisCondicoesPagamento}
+                    {contract.principaisCondicoesPagamento || 'A definir'}
                   </div>
                 </div>
               </div>
@@ -537,7 +821,38 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 </span>
               </div>
 
-              {pendenciasCount === 0 ? (
+              {(contract.pendenciasComercial || []).length > 0 && (
+                <div className="space-y-2 mb-2.5 text-xs">
+                  {(contract.pendenciasComercial || []).map((pend) => (
+                    <div
+                      key={pend.id}
+                      className={`p-2.5 border rounded flex items-start justify-between gap-2 ${
+                        pend.resolvida
+                          ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900'
+                          : 'bg-amber-50 border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      <div>
+                        <div className={`font-medium ${pend.resolvida ? 'line-through' : ''}`}>
+                          {pend.descricao}
+                        </div>
+                        <div className="text-[11px] opacity-80 mt-0.5">
+                          Comercial · {pend.usuario} · {formatDateTimeBR(pend.data)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleContractComplementaryPending(contract.id, pend.id)}
+                        className="text-[11px] font-medium underline shrink-0"
+                      >
+                        {pend.resolvida ? 'Reabrir' : 'Atendida'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {pendenciasCount === 0 && (contract.pendenciasComercial || []).length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-500 space-y-1.5">
                   <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" />
                   <p>Nenhuma pendência identificada</p>
@@ -612,19 +927,28 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
 
             <div className="bg-white border border-slate-200 rounded-lg p-5">
               <h2 className="text-sm font-semibold text-slate-900 mb-3">Próximos vencimentos</h2>
-              {contract.situacao === 'Encerrado' ? (
+              {contract.situacao === 'Encerrado' ||
+              (!hasValidDate(contract.dataTermino) &&
+                contractAdjustments.length === 0 &&
+                contractDocs.length === 0) ? (
                 <div className="py-6 text-center text-xs text-slate-500 space-y-1.5">
                   <CalendarClock className="w-6 h-6 text-slate-400 mx-auto" />
-                  <p>Sem vencimentos futuros</p>
+                  <p>
+                    {contract.situacao === 'Encerrado'
+                      ? 'Sem vencimentos futuros'
+                      : 'Vigência e vencimentos ainda não definidos'}
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
-                    <span className="text-slate-600">Término da vigência</span>
-                    <span className="font-mono font-medium text-slate-900 tabular-nums">
-                      {formatDateBR(contract.dataTermino)}
-                    </span>
-                  </div>
+                  {hasValidDate(contract.dataTermino) && (
+                    <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
+                      <span className="text-slate-600">Término da vigência</span>
+                      <span className="font-mono font-medium text-slate-900 tabular-nums">
+                        {formatDateBR(contract.dataTermino)}
+                      </span>
+                    </div>
+                  )}
                   {contractAdjustments
                     .filter((a) => a.situacao !== 'Concluído')
                     .map((a) => (
@@ -654,6 +978,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}
@@ -693,37 +1018,46 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               <div>
                 <dt className="text-slate-500">Início / Término</dt>
                 <dd className="font-medium text-slate-900 tabular-nums mt-0.5">
-                  {formatDateBR(contract.dataInicio)} a {formatDateBR(contract.dataTermino)}
+                  {hasValidityDates
+                    ? `${formatDateBR(contract.dataInicio)} a ${formatDateBR(contract.dataTermino)}`
+                    : 'A definir pelo Jurídico'}
                 </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Prazo / Data de eficácia</dt>
                 <dd className="font-medium text-slate-900 tabular-nums mt-0.5">
-                  {contract.prazoMeses} meses · Eficácia {formatDateBR(contract.dataEficacia)}
+                  {contract.prazoMeses > 0 ? `${contract.prazoMeses} meses` : 'Prazo a definir'} · Eficácia{' '}
+                  {hasValidDate(contract.dataEficacia) ? formatDateBR(contract.dataEficacia) : 'A definir'}
                 </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Renovação</dt>
                 <dd className="font-medium text-slate-900 mt-0.5">
-                  {contract.renovacaoPermitida ? 'Permitida' : 'Não permitida'} ({contract.modalidadeRenovacao})
+                  {contract.modalidadeRenovacao === 'Não definido'
+                    ? 'Não definido'
+                    : `${contract.renovacaoPermitida ? 'Permitida' : 'Não permitida'} (${contract.modalidadeRenovacao})`}
                 </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Antecedência de aviso</dt>
                 <dd className="font-medium text-slate-900 mt-0.5">
-                  {contract.prazoAntecedenciaDias} dias
+                  {contract.prazoAntecedenciaDias > 0
+                    ? `${contract.prazoAntecedenciaDias} dias`
+                    : 'A definir'}
                 </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Índice e periodicidade</dt>
                 <dd className="font-medium text-slate-900 mt-0.5">
-                  {contract.indiceReajuste} · {contract.periodicidadeReajuste}
+                  {contract.indiceReajuste || 'Não definido'} · {contract.periodicidadeReajuste}
                 </dd>
               </div>
               <div>
                 <dt className="text-slate-500">Data-base de reajuste</dt>
                 <dd className="font-medium text-slate-900 tabular-nums mt-0.5">
-                  {formatDateBR(contract.dataBaseReajuste)}
+                  {hasValidDate(contract.dataBaseReajuste)
+                    ? formatDateBR(contract.dataBaseReajuste)
+                    : 'Não definida'}
                 </dd>
               </div>
             </dl>
@@ -732,15 +1066,33 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
           <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1.5">
               <h3 className="text-sm font-semibold text-slate-900">Rescisão</h3>
-              <p><strong className="text-slate-700">Condições:</strong> {contract.condicoesRescisao}</p>
-              <p><strong className="text-slate-700">Motivos:</strong> {contract.motivosRescisao}</p>
-              <p><strong className="text-slate-700">Procedimentos:</strong> {contract.procedimentosRescisao}</p>
+              <p>
+                <strong className="text-slate-700">Condições:</strong>{' '}
+                {contract.condicoesRescisao || 'A definir pelo Jurídico'}
+              </p>
+              <p>
+                <strong className="text-slate-700">Motivos:</strong>{' '}
+                {contract.motivosRescisao || 'A definir pelo Jurídico'}
+              </p>
+              <p>
+                <strong className="text-slate-700">Procedimentos:</strong>{' '}
+                {contract.procedimentosRescisao || 'A definir pelo Jurídico'}
+              </p>
             </div>
             <div className="space-y-1.5">
               <h3 className="text-sm font-semibold text-slate-900">Penalidades e Condições Comerciais</h3>
-              <p><strong className="text-slate-700">Multas:</strong> {contract.multasPenalidades}</p>
-              <p><strong className="text-slate-700">Aplicação:</strong> {contract.condicoesAplicacaoPenalidades}</p>
-              <p><strong className="text-slate-700">Resumo comercial:</strong> {contract.informacoesComerciaisResumo}</p>
+              <p>
+                <strong className="text-slate-700">Multas:</strong>{' '}
+                {contract.multasPenalidades || 'A definir pelo Jurídico'}
+              </p>
+              <p>
+                <strong className="text-slate-700">Aplicação:</strong>{' '}
+                {contract.condicoesAplicacaoPenalidades || 'A definir pelo Jurídico'}
+              </p>
+              <p>
+                <strong className="text-slate-700">Resumo comercial:</strong>{' '}
+                {contract.informacoesComerciaisResumo || 'Conforme proposta comercial'}
+              </p>
             </div>
           </div>
         </div>
@@ -1366,7 +1718,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         open={newObrModal}
         onClose={() => setNewObrModal(false)}
         title="Cadastrar Obrigação Contratual"
-        subtitle={contract.numero}
+        subtitle={displayCode}
         size="md"
         footer={
           <>
@@ -1485,7 +1837,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         open={Boolean(editingAdj)}
         onClose={() => setEditingAdj(null)}
         title="Analisar e Formalizar Reajuste"
-        subtitle={editingAdj ? `${contract.numero} · Índice ${editingAdj.indice}` : ''}
+        subtitle={editingAdj ? `${displayCode} · Índice ${editingAdj.indice}` : ''}
         size="md"
         footer={
           <>

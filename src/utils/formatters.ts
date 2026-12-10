@@ -26,7 +26,23 @@ export function formatDateTimeBR(isoDateTime?: string): string {
   return formatDateBR(isoDateTime);
 }
 
+export function hasValidDate(isoDate?: string): boolean {
+  return Boolean(isoDate && /^\d{4}-\d{2}-\d{2}/.test(isoDate.trim()));
+}
+
+export function getContractDisplayCode(contract: {
+  numero?: string;
+  numeroSolicitacao?: string;
+}): string {
+  if (contract.numero && contract.numero.trim()) return contract.numero;
+  if (contract.numeroSolicitacao && contract.numeroSolicitacao.trim()) {
+    return contract.numeroSolicitacao;
+  }
+  return 'A definir';
+}
+
 export function daysUntil(targetDate: string, fromDate: string = REFERENCE_TODAY): number {
+  if (!hasValidDate(targetDate)) return Number.POSITIVE_INFINITY;
   const start = new Date(fromDate + 'T00:00:00');
   const end = new Date(targetDate.slice(0, 10) + 'T00:00:00');
   const diffMs = end.getTime() - start.getTime();

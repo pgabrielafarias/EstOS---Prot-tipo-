@@ -26,6 +26,7 @@ const STATUS_TONE_MAP: Record<string, { tone: Tone; icon: React.ComponentType<{ 
   Recusada: { tone: 'red', icon: XCircle },
 
   // Contracts
+  'Solicitação pendente': { tone: 'amber', icon: Clock },
   'Pendente de assinatura': { tone: 'amber', icon: Clock },
   Vigente: { tone: 'green', icon: CheckCircle2 },
   'Em encerramento': { tone: 'amber', icon: AlertTriangle },

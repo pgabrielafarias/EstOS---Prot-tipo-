@@ -1,18 +1,37 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, Eye, FileSpreadsheet, Plus, Search } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { ProposalStatus } from '../../types/estos';
-import { calculateProposalItemsTotal, formatCurrency, formatDateBR } from '../../utils/formatters';
+import { GroupCompany, ProposalStatus } from '../../types/estos';
+import {
+  calculateProposalItemsTotal,
+  formatCurrency,
+  formatDateBR,
+  getContractDisplayCode,
+} from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
 import { ProposalFormModal } from './ProposalFormModal';
 
+type ProposalFilterType = 'Todas' | 'AprovadaSemContrato' | ProposalStatus;
+
 export const ProposalsListView: React.FC = () => {
-  const { proposals, clients, opportunities, openProposal, openClient } = useEstOS();
+  const { proposals, clients, opportunities, contracts, nav, openProposal, openClient, openContract } =
+    useEstOS();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'Todas' | ProposalStatus>('Todas');
+  const [statusFilter, setStatusFilter] = useState<ProposalFilterType>('Todas');
+  const [companyFilter, setCompanyFilter] = useState<'Todas' | GroupCompany>('Todas');
   const [sortBy, setSortBy] = useState<'data' | 'valor'>('data');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [modalOpen, setModalOpen] = useState(false);
+
+  useEffect(() => {
+    setStatusFilter(nav.proposalFilterPreset || 'Todas');
+    setCompanyFilter(nav.proposalCompanyFilter || 'Todas');
+  }, [nav.proposalFilterPreset, nav.proposalCompanyFilter]);
+
+  const linkedProposalIds = useMemo(
+    () => new Set(contracts.map((c) => c.propostaOrigemId).filter(Boolean) as string[]),
+    [contracts]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -20,7 +39,14 @@ export const ProposalsListView: React.FC = () => {
       .filter((p) => {
         const cli = clients.find((c) => c.id === p.clienteId);
         const opp = opportunities.find((o) => o.id === p.oportunidadeId);
-        const matchesStatus = statusFilter === 'Todas' || p.situacao === statusFilter;
+        const matchesStatus =
+          statusFilter === 'Todas'
+            ? true
+            : statusFilter === 'AprovadaSemContrato'
+            ? p.situacao === 'Aprovada' && !linkedProposalIds.has(p.id)
+            : p.situacao === statusFilter;
+        const matchesCompany =
+          companyFilter === 'Todas' || p.empresaFornecedora === companyFilter;
         const matchesSearch =
           !q ||
           p.numero.toLowerCase().includes(q) ||
@@ -28,7 +54,7 @@ export const ProposalsListView: React.FC = () => {
           (cli?.razaoSocial.toLowerCase().includes(q) ?? false) ||
           (opp?.titulo.toLowerCase().includes(q) ?? false) ||
           p.responsavelComercial.toLowerCase().includes(q);
-        return matchesStatus && matchesSearch;
+        return matchesStatus && matchesCompany && matchesSearch;
       })
       .sort((a, b) => {
         if (sortBy === 'valor') {
@@ -40,7 +66,17 @@ export const ProposalsListView: React.FC = () => {
           ? b.dataEmissao.localeCompare(a.dataEmissao)
           : a.dataEmissao.localeCompare(b.dataEmissao);
       });
-  }, [proposals, clients, opportunities, search, statusFilter, sortBy, sortDir]);
+  }, [
+    proposals,
+    clients,
+    opportunities,
+    linkedProposalIds,
+    search,
+    statusFilter,
+    companyFilter,
+    sortBy,
+    sortDir,
+  ]);
 
   const toggleSort = (col: 'data' | 'valor') => {
     if (sortBy === col) {
@@ -86,10 +122,11 @@ export const ProposalsListView: React.FC = () => {
         </div>
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'Todas' | ProposalStatus)}
+          onChange={(e) => setStatusFilter(e.target.value as ProposalFilterType)}
           className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
         >
           <option value="Todas">Todas as situações</option>
+          <option value="AprovadaSemContrato">Aprovadas ainda não encaminhadas</option>
           <option value="Rascunho">Rascunho</option>
           <option value="Em elaboração">Em elaboração</option>
           <option value="Enviada">Enviada</option>
@@ -97,6 +134,15 @@ export const ProposalsListView: React.FC = () => {
           <option value="Aprovada">Aprovada</option>
           <option value="Recusada">Recusada</option>
         </select>
+        {companyFilter !== 'Todas' && (
+          <button
+            type="button"
+            onClick={() => setCompanyFilter('Todas')}
+            className="px-2.5 py-1.5 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100"
+          >
+            Empresa: {companyFilter} ×
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -145,6 +191,7 @@ export const ProposalsListView: React.FC = () => {
                 {filtered.map((prop) => {
                   const cli = clients.find((c) => c.id === prop.clienteId);
                   const opp = opportunities.find((o) => o.id === prop.oportunidadeId);
+                  const linkedContract = contracts.find((c) => c.propostaOrigemId === prop.id);
                   const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
                   return (
                     <tr key={prop.id} className="hover:bg-slate-50/80 transition-colors">
@@ -185,6 +232,17 @@ export const ProposalsListView: React.FC = () => {
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={prop.situacao} />
+                        {linkedContract && (
+                          <div className="mt-1">
+                            <button
+                              type="button"
+                              onClick={() => openContract(linkedContract.id)}
+                              className="text-[11px] font-mono text-[#1B56B5] hover:underline"
+                            >
+                              {getContractDisplayCode(linkedContract)} · {linkedContract.situacao}
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button

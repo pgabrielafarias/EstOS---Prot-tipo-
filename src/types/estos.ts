@@ -143,11 +143,21 @@ export interface Proposal {
 export type ContractPartyType = 'Cliente' | 'Fornecedor';
 
 export type ContractStatus =
+  | 'Solicitação pendente'
+  | 'Em análise'
   | 'Em elaboração'
   | 'Pendente de assinatura'
   | 'Vigente'
   | 'Em encerramento'
   | 'Encerrado';
+
+export interface ContractComplementaryPending {
+  id: string;
+  data: string;
+  usuario: string;
+  descricao: string;
+  resolvida?: boolean;
+}
 
 export type ContinuityDecisionType =
   | 'Pendente de análise'
@@ -281,15 +291,23 @@ export interface EstOSEquipment {
 
 export interface Contract {
   id: string;
-  numero: string;
+  numero: string; // gerado automaticamente quando formalizado ('' enquanto solicitação antes de Em elaboração)
+  numeroSolicitacao?: string; // identificador próprio da solicitação originada do CRM (ex: SOL-2026-0001)
   tipoParte: ContractPartyType;
   tipoContrato: string;
   // Origem & Partes
   propostaOrigemId?: string; // obrigatório na origem comercial de cliente
+  propostaVersaoAprovada?: string;
+  oportunidadeOrigemId?: string;
   clienteId?: string;
   fornecedorId?: string;
   empresaGrupo: GroupCompany;
   contratoOrigemContinuacaoId?: string; // se originado de "Novo contrato" na Continuidade
+  // Rastreabilidade de encaminhamento CRM
+  dataEncaminhamento?: string;
+  responsavelEncaminhamento?: string;
+  responsavelComercialOrigem?: string;
+  dataAprovacaoProposta?: string;
   // Identificação & Responsáveis
   responsavelJuridico: string;
   gestorOperacional: string;
@@ -310,6 +328,8 @@ export interface Contract {
   valorMensalEstimado?: number;
   principaisCondicoesPagamento: string;
   informacoesComerciaisResumo: string;
+  prazosEntregaComercial?: string;
+  garantiasComercial?: string;
   // Itens (usado diretamente em Fornecedor; em Cliente referencia proposta ou resumo)
   itens: CommercialItem[];
   // Vigência
@@ -319,14 +339,14 @@ export interface Contract {
   dataEficacia: string;
   // Renovação & Continuidade
   renovacaoPermitida: boolean;
-  modalidadeRenovacao: 'Automática' | 'Mediante aditivo expresso' | 'Não renovável';
+  modalidadeRenovacao: 'Não definido' | 'Automática' | 'Mediante aditivo expresso' | 'Não renovável';
   prazoAntecedenciaDias: number;
   decisaoContinuidade: ContinuityDecisionType;
   decisaoContinuidadeNota?: string;
   dataLimiteManifestacao?: string;
   // Reajuste
   indiceReajuste: string;
-  periodicidadeReajuste: 'Anual' | 'Semestral' | 'Sem reajuste';
+  periodicidadeReajuste: 'Não definido' | 'Anual' | 'Semestral' | 'Sem reajuste';
   dataBaseReajuste: string;
   // Rescisão & Penalidades
   condicoesRescisao: string;
@@ -334,6 +354,8 @@ export interface Contract {
   procedimentosRescisao: string;
   multasPenalidades: string;
   condicoesAplicacaoPenalidades: string;
+  // Pendências de complementação ao Comercial
+  pendenciasComercial?: ContractComplementaryPending[];
   // Arquivos, Aditivos, Encerramento & Histórico
   arquivos: AttachmentFile[];
   aditivos: ContractAddendum[];

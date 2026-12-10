@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { NavSection } from '../../types/estos';
-import { daysUntil } from '../../utils/formatters';
+import { daysUntil, hasValidDate } from '../../utils/formatters';
 
 export const Sidebar: React.FC = () => {
   const {
@@ -37,7 +37,10 @@ export const Sidebar: React.FC = () => {
     contracts.filter(
       (c) =>
         c.situacao !== 'Encerrado' &&
-        (c.situacao === 'Em encerramento' || daysUntil(c.dataTermino) <= 90)
+        c.situacao !== 'Solicitação pendente' &&
+        c.situacao !== 'Em análise' &&
+        (c.situacao === 'Em encerramento' ||
+          (hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) <= 90))
     ).length;
 
   const crmItems: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [

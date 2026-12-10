@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ClipboardList,
   Eye,
   FileCheck2,
   RefreshCw,
   Repeat,
+  RotateCcw,
   Search,
   Settings2,
   Truck,
@@ -13,13 +14,20 @@ import {
 import { useEstOS } from '../../context/EstOSContext';
 import {
   AdjustmentStatus,
+  Contract,
   ContractAdjustment,
   ContractObligation,
   ControlledDocument,
   ControlledDocStatus,
   ObligationStatus,
 } from '../../types/estos';
-import { daysUntil, formatCurrency, formatDateBR } from '../../utils/formatters';
+import {
+  daysUntil,
+  formatCurrency,
+  formatDateBR,
+  getContractDisplayCode,
+  hasValidDate,
+} from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { ChecklistConfigModal } from './ChecklistConfigModal';
@@ -28,6 +36,163 @@ import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
 import { ContractFormModal } from './ContractFormModal';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
+
+type AdjFilterType = 'Todas' | 'EmAndamento' | AdjustmentStatus;
+type DocFilterType =
+  | 'Todas'
+  | 'CardVigentes'
+  | 'CardProximos'
+  | 'CardVencidos'
+  | ControlledDocStatus;
+type ObrFilterType = 'Todas' | 'PendentesTodas' | ObligationStatus;
+type ContinuityStageFilter = 'Todos' | 'pendente' | 'andamento' | 'concluido';
+type ContinuityStage = 'pendente' | 'andamento' | 'concluido';
+type DocIndicatorCategory = 'vigente' | 'proximo' | 'vencido' | 'pendente_no_prazo' | 'baixado_cancelado';
+
+type CardTone = 'neutral' | 'amber' | 'blue' | 'green' | 'red';
+
+const DOC_ALERT_WINDOW_DAYS = 30;
+
+function getContinuityProcessStage(c: Contract, allContracts: Contract[]): ContinuityStage {
+  if (c.situacao === 'Encerrado' || Boolean(c.processoEncerramento?.concluidoEm)) {
+    return 'concluido';
+  }
+  if (c.situacao === 'Em encerramento' || Boolean(c.processoEncerramento)) {
+    return 'andamento';
+  }
+  if (c.decisaoContinuidade === 'Termo aditivo') {
+    const latestAddendum = c.aditivos[0];
+    return latestAddendum?.situacaoFormalizacao === 'Formalizado' ? 'concluido' : 'andamento';
+  }
+  if (c.decisaoContinuidade === 'Novo contrato') {
+    const successor = allContracts.find((x) => x.contratoOrigemContinuacaoId === c.id);
+    if (
+      successor &&
+      (successor.situacao === 'Solicitação pendente' ||
+        successor.situacao === 'Em análise' ||
+        successor.situacao === 'Em elaboração' ||
+        successor.situacao === 'Pendente de assinatura')
+    ) {
+      return 'andamento';
+    }
+    return 'concluido';
+  }
+  if (c.decisaoContinuidade === 'Em análise') {
+    return 'andamento';
+  }
+  return 'pendente';
+}
+
+function getDocIndicatorCategory(doc: ControlledDocument): DocIndicatorCategory {
+  if (doc.situacao === 'Baixado' || doc.situacao === 'Cancelado') {
+    return 'baixado_cancelado';
+  }
+  const hasExpiry = hasValidDate(doc.vencimento);
+  const days = hasExpiry ? daysUntil(doc.vencimento) : Number.POSITIVE_INFINITY;
+
+  // Regra: documentos cuja validade terminou e ainda não foram regularizados (inclui Pendente de atualização vencido)
+  if (doc.situacao === 'Vencido' || (hasExpiry && days < 0)) {
+    return 'vencido';
+  }
+  // Dentro da janela de alerta configurada (30 dias) ou explicitamente sinalizados como Próximo do vencimento
+  if (doc.situacao === 'Próximo do vencimento' || (hasExpiry && days >= 0 && days <= DOC_ALERT_WINDOW_DAYS)) {
+    return 'proximo';
+  }
+  if (doc.situacao === 'Ativo') {
+    return 'vigente';
+  }
+  // Pendente de atualização ainda dentro do prazo (não vencido e não regularizado como Ativo)
+  return 'pendente_no_prazo';
+}
+
+function getEffectiveObligationStatus(obr: ContractObligation): ObligationStatus {
+  if (obr.situacao === 'Concluída') return 'Concluída';
+  if (obr.situacao === 'Atrasada' || (hasValidDate(obr.prazo) && daysUntil(obr.prazo) < 0)) {
+    return 'Atrasada';
+  }
+  return obr.situacao;
+}
+
+const CARD_TONE_CLASSES: Record<
+  CardTone,
+  { value: string; active: string; inactive: string; tag: string }
+> = {
+  neutral: {
+    value: 'text-slate-900',
+    active: 'border-[#14366B] bg-slate-50 ring-2 ring-[#14366B]/15',
+    inactive: 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60',
+    tag: 'text-[#14366B]',
+  },
+  amber: {
+    value: 'text-amber-700',
+    active: 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20',
+    inactive: 'border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/30',
+    tag: 'text-amber-800',
+  },
+  blue: {
+    value: 'text-[#1B56B5]',
+    active: 'border-[#1B56B5] bg-blue-50/70 ring-2 ring-[#1B56B5]/20',
+    inactive: 'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30',
+    tag: 'text-[#1B56B5]',
+  },
+  green: {
+    value: 'text-emerald-700',
+    active: 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-600/20',
+    inactive: 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50/30',
+    tag: 'text-emerald-800',
+  },
+  red: {
+    value: 'text-red-700',
+    active: 'border-red-500 bg-red-50/70 ring-2 ring-red-500/20',
+    inactive: 'border-slate-200 bg-white hover:border-red-300 hover:bg-red-50/30',
+    tag: 'text-red-800',
+  },
+};
+
+interface ControlKpiCardProps {
+  title: string;
+  count: number;
+  subtitle: string;
+  tone: CardTone;
+  active: boolean;
+  onClick: () => void;
+}
+
+const ControlKpiCard: React.FC<ControlKpiCardProps> = ({
+  title,
+  count,
+  subtitle,
+  tone,
+  active,
+  onClick,
+}) => {
+  const styles = CARD_TONE_CLASSES[tone];
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`text-left rounded-lg border px-4 py-3 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5] ${
+        active ? styles.active : styles.inactive
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+          {title}
+        </span>
+        {active && (
+          <span className={`text-[10px] font-semibold uppercase tracking-wide shrink-0 ${styles.tag}`}>
+            Ativo
+          </span>
+        )}
+      </div>
+      <div className={`text-2xl font-semibold tabular-nums mt-1 leading-none ${styles.value}`}>
+        {count}
+      </div>
+      <div className="text-[11px] text-slate-500 mt-1.5 truncate">{subtitle}</div>
+    </button>
+  );
+};
 
 export const ControlView: React.FC = () => {
   const {
@@ -46,14 +211,28 @@ export const ControlView: React.FC = () => {
 
   // Shared search & filters
   const [search, setSearch] = useState('');
-  const [adjStatusFilter, setAdjStatusFilter] = useState<'Todas' | AdjustmentStatus>('Todas');
+  const [adjStatusFilter, setAdjStatusFilter] = useState<AdjFilterType>('Todas');
   const [adjIndexFilter, setAdjIndexFilter] = useState('Todos');
-  const [docStatusFilter, setDocStatusFilter] = useState<'Todas' | ControlledDocStatus>('Todas');
+  const [docStatusFilter, setDocStatusFilter] = useState<DocFilterType>('Todas');
   const [docTypeFilter, setDocTypeFilter] = useState('Todos');
-  const [obrStatusFilter, setObrStatusFilter] = useState<'Todas' | ObligationStatus>('Todas');
+  const [obrStatusFilter, setObrStatusFilter] = useState<ObrFilterType>('Todas');
   const [obrRespFilter, setObrRespFilter] = useState('Todos');
   const [contViewMode, setContViewMode] = useState<'vencimento' | 'encerramentos'>('vencimento');
   const [contOnlyDelayed, setContOnlyDelayed] = useState(false);
+  const [contStageFilter, setContStageFilter] = useState<ContinuityStageFilter>('Todos');
+
+  useEffect(() => {
+    setAdjStatusFilter(nav.controlAdjStatusFilter || 'Todas');
+    setDocStatusFilter(nav.controlDocStatusFilter || 'Todas');
+    setObrStatusFilter(nav.controlObrStatusFilter || 'Todas');
+    setContOnlyDelayed(Boolean(nav.controlContOnlyDelayed));
+    setContStageFilter('Todos');
+  }, [
+    nav.controlAdjStatusFilter,
+    nav.controlDocStatusFilter,
+    nav.controlObrStatusFilter,
+    nav.controlContOnlyDelayed,
+  ]);
 
   // Modals
   const [continuityContractId, setContinuityContractId] = useState<string | null>(null);
@@ -75,42 +254,154 @@ export const ControlView: React.FC = () => {
     [partyContracts]
   );
 
+  // Base collections per area for current party (Clientes | Fornecedores)
+  const partyAdjustments = useMemo(
+    () => adjustments.filter((a) => partyContractIds.has(a.contratoId)),
+    [adjustments, partyContractIds]
+  );
+
+  const partyContinuityRecords = useMemo(
+    () =>
+      partyContracts.filter(
+        (c) =>
+          c.situacao !== 'Solicitação pendente' &&
+          c.situacao !== 'Em análise' &&
+          (c.situacao === 'Em encerramento' ||
+            c.situacao === 'Encerrado' ||
+            hasValidDate(c.dataTermino))
+      ),
+    [partyContracts]
+  );
+
+  const partyDocs = useMemo(
+    () => controlledDocs.filter((d) => partyContractIds.has(d.contratoId)),
+    [controlledDocs, partyContractIds]
+  );
+
+  // STRICT RULE: ONLY Jurídico obligations in Controle > Obrigações
+  const partyJuridicoObligations = useMemo(
+    () =>
+      obligations.filter(
+        (o) => partyContractIds.has(o.contratoId) && o.departamento === 'Jurídico'
+      ),
+    [obligations, partyContractIds]
+  );
+
+  // Dynamic KPI metrics per area
+  const adjMetrics = useMemo(() => {
+    const total = partyAdjustments.length;
+    const pendentes = partyAdjustments.filter((a) => a.situacao === 'Pendente de análise').length;
+    const programados = partyAdjustments.filter((a) => a.situacao === 'Programado').length;
+    const concluidos = partyAdjustments.filter((a) => a.situacao === 'Concluído').length;
+    const emFormalizacao = partyAdjustments.filter((a) => a.situacao === 'Em formalização').length;
+    return { total, pendentes, programados, concluidos, emFormalizacao };
+  }, [partyAdjustments]);
+
+  const contMetrics = useMemo(() => {
+    let pendentes = 0;
+    let andamento = 0;
+    let concluidos = 0;
+    partyContinuityRecords.forEach((c) => {
+      const stage = getContinuityProcessStage(c, contracts);
+      if (stage === 'pendente') pendentes += 1;
+      else if (stage === 'andamento') andamento += 1;
+      else concluidos += 1;
+    });
+    return {
+      total: partyContinuityRecords.length,
+      pendentes,
+      andamento,
+      concluidos,
+    };
+  }, [partyContinuityRecords, contracts]);
+
+  const docMetrics = useMemo(() => {
+    let vigentes = 0;
+    let proximos = 0;
+    let vencidos = 0;
+    let outrosNaoReg = 0;
+    partyDocs.forEach((d) => {
+      const cat = getDocIndicatorCategory(d);
+      if (cat === 'vigente') vigentes += 1;
+      else if (cat === 'proximo') proximos += 1;
+      else if (cat === 'vencido') vencidos += 1;
+      else outrosNaoReg += 1;
+    });
+    return {
+      total: partyDocs.length,
+      vigentes,
+      proximos,
+      vencidos,
+      outrosNaoReg,
+    };
+  }, [partyDocs]);
+
+  const obrMetrics = useMemo(() => {
+    let pendentes = 0;
+    let andamento = 0;
+    let atrasadas = 0;
+    let concluidas = 0;
+    partyJuridicoObligations.forEach((o) => {
+      const st = getEffectiveObligationStatus(o);
+      if (st === 'Pendente') pendentes += 1;
+      else if (st === 'Em andamento') andamento += 1;
+      else if (st === 'Atrasada') atrasadas += 1;
+      else concluidas += 1;
+    });
+    return {
+      total: partyJuridicoObligations.length,
+      pendentes,
+      andamento,
+      atrasadas,
+      concluidas,
+    };
+  }, [partyJuridicoObligations]);
+
   // Counters for sub-tabs
-  const adjCount = adjustments.filter(
-    (a) => partyContractIds.has(a.contratoId) && a.situacao !== 'Concluído'
-  ).length;
+  const adjCount = partyAdjustments.filter((a) => a.situacao !== 'Concluído').length;
   const contCount = partyContracts.filter(
     (c) =>
       c.situacao !== 'Encerrado' &&
+      c.situacao !== 'Solicitação pendente' &&
+      c.situacao !== 'Em análise' &&
       (c.situacao === 'Em encerramento' ||
-        daysUntil(c.dataTermino) <= 90 ||
+        (hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) <= 90) ||
         c.decisaoContinuidade === 'Em análise')
   ).length;
-  const docsCount = controlledDocs.filter((d) => partyContractIds.has(d.contratoId)).length;
-  // STRICT RULE 9.4: ONLY Jurídico obligations in Controle > Obrigações
-  const obrJuridicoCount = obligations.filter(
-    (o) => partyContractIds.has(o.contratoId) && o.departamento === 'Jurídico'
-  ).length;
+  const docsCount = partyDocs.length;
+  const obrJuridicoCount = partyJuridicoObligations.length;
 
   const clientControlCount = contracts.filter(
-    (c) => c.tipoParte === 'Cliente' && c.situacao !== 'Encerrado'
+    (c) =>
+      c.tipoParte === 'Cliente' &&
+      c.situacao !== 'Encerrado' &&
+      c.situacao !== 'Solicitação pendente' &&
+      c.situacao !== 'Em análise'
   ).length;
   const supplierControlCount = contracts.filter(
-    (c) => c.tipoParte === 'Fornecedor' && c.situacao !== 'Encerrado'
+    (c) =>
+      c.tipoParte === 'Fornecedor' &&
+      c.situacao !== 'Encerrado' &&
+      c.situacao !== 'Solicitação pendente' &&
+      c.situacao !== 'Em análise'
   ).length;
 
   // Filtered lists
   const filteredAdjustments = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return adjustments.filter((a) => {
-      if (!partyContractIds.has(a.contratoId)) return false;
+    return partyAdjustments.filter((a) => {
       const ct = contracts.find((c) => c.id === a.contratoId);
       const partyName = ct
         ? ct.tipoParte === 'Cliente'
           ? ct.contratanteNome
           : ct.contratadaNome
         : '';
-      const matchesStatus = adjStatusFilter === 'Todas' || a.situacao === adjStatusFilter;
+      const matchesStatus =
+        adjStatusFilter === 'Todas'
+          ? true
+          : adjStatusFilter === 'EmAndamento'
+          ? a.situacao === 'Programado' || a.situacao === 'Em formalização'
+          : a.situacao === adjStatusFilter;
       const matchesIndex = adjIndexFilter === 'Todos' || a.indice === adjIndexFilter;
       const matchesSearch =
         !q ||
@@ -119,89 +410,183 @@ export const ControlView: React.FC = () => {
         partyName.toLowerCase().includes(q);
       return matchesStatus && matchesIndex && matchesSearch;
     });
-  }, [adjustments, partyContractIds, contracts, search, adjStatusFilter, adjIndexFilter]);
+  }, [partyAdjustments, contracts, search, adjStatusFilter, adjIndexFilter]);
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return controlledDocs.filter((d) => {
-      if (!partyContractIds.has(d.contratoId)) return false;
+    return partyDocs.filter((d) => {
       const ct = contracts.find((c) => c.id === d.contratoId);
       const partyName = ct
         ? ct.tipoParte === 'Cliente'
           ? ct.contratanteNome
           : ct.contratadaNome
         : '';
-      const matchesStatus = docStatusFilter === 'Todas' || d.situacao === docStatusFilter;
+      const docCategory = getDocIndicatorCategory(d);
+      const matchesStatus =
+        docStatusFilter === 'Todas'
+          ? true
+          : docStatusFilter === 'CardVigentes'
+          ? docCategory === 'vigente'
+          : docStatusFilter === 'CardProximos'
+          ? docCategory === 'proximo'
+          : docStatusFilter === 'CardVencidos'
+          ? docCategory === 'vencido'
+          : d.situacao === docStatusFilter;
       const matchesType = docTypeFilter === 'Todos' || d.tipo === docTypeFilter;
       const matchesSearch =
         !q ||
         d.documento.toLowerCase().includes(q) ||
         d.numero.toLowerCase().includes(q) ||
         (ct?.numero.toLowerCase().includes(q) ?? false) ||
+        (ct?.titulo.toLowerCase().includes(q) ?? false) ||
         partyName.toLowerCase().includes(q);
       return matchesStatus && matchesType && matchesSearch;
     });
-  }, [controlledDocs, partyContractIds, contracts, search, docStatusFilter, docTypeFilter]);
+  }, [partyDocs, contracts, search, docStatusFilter, docTypeFilter]);
 
-  // STRICT RULE 9.4: Only Jurídico obligations
+  // STRICT RULE: Only Jurídico obligations
   const filteredObligations = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return obligations.filter((o) => {
-      if (!partyContractIds.has(o.contratoId)) return false;
-      if (o.departamento !== 'Jurídico') return false;
+    return partyJuridicoObligations.filter((o) => {
       const ct = contracts.find((c) => c.id === o.contratoId);
       const partyName = ct
         ? ct.tipoParte === 'Cliente'
           ? ct.contratanteNome
           : ct.contratadaNome
         : '';
-      const matchesStatus = obrStatusFilter === 'Todas' || o.situacao === obrStatusFilter;
+      const effectiveStatus = getEffectiveObligationStatus(o);
+      const matchesStatus =
+        obrStatusFilter === 'Todas'
+          ? true
+          : obrStatusFilter === 'PendentesTodas'
+          ? effectiveStatus !== 'Concluída'
+          : effectiveStatus === obrStatusFilter;
       const matchesResp = obrRespFilter === 'Todos' || o.responsavel === obrRespFilter;
       const matchesSearch =
         !q ||
         o.descricao.toLowerCase().includes(q) ||
         (ct?.numero.toLowerCase().includes(q) ?? false) ||
+        (ct?.titulo.toLowerCase().includes(q) ?? false) ||
         partyName.toLowerCase().includes(q);
       return matchesStatus && matchesResp && matchesSearch;
     });
-  }, [obligations, partyContractIds, contracts, search, obrStatusFilter, obrRespFilter]);
+  }, [partyJuridicoObligations, contracts, search, obrStatusFilter, obrRespFilter]);
 
-  // Continuity buckets (CARDS ONLY in Continuidade!)
-  const continuityContracts = useMemo(() => {
+  // Continuity filtered contracts
+  const continuityActiveBucketsList = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return partyContracts.filter((c) => {
+    return partyContinuityRecords.filter((c) => {
       if (contViewMode === 'encerramentos') {
-        return c.situacao === 'Em encerramento' || c.situacao === 'Encerrado';
+        if (c.situacao !== 'Em encerramento' && c.situacao !== 'Encerrado') return false;
+      } else {
+        if (c.situacao === 'Encerrado' || c.situacao === 'Em encerramento') return false;
+        if (!hasValidDate(c.dataTermino)) return false;
       }
-      if (c.situacao === 'Encerrado' || c.situacao === 'Em encerramento') return false;
-      const days = daysUntil(c.dataTermino);
-      const isDelayed = days < 0 || (c.dataLimiteManifestacao && daysUntil(c.dataLimiteManifestacao) < 0);
+      if (contStageFilter !== 'Todos' && getContinuityProcessStage(c, contracts) !== contStageFilter) {
+        return false;
+      }
+      const days = hasValidDate(c.dataTermino) ? daysUntil(c.dataTermino) : 0;
+      const isDelayed =
+        days < 0 || Boolean(c.dataLimiteManifestacao && daysUntil(c.dataLimiteManifestacao) < 0);
+      if (contViewMode === 'vencimento' && contOnlyDelayed && !isDelayed) return false;
+      const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
+      return (
+        !q ||
+        c.numero.toLowerCase().includes(q) ||
+        (c.numeroSolicitacao || '').toLowerCase().includes(q) ||
+        c.titulo.toLowerCase().includes(q) ||
+        partyName.toLowerCase().includes(q)
+      );
+    });
+  }, [partyContinuityRecords, contracts, contViewMode, contStageFilter, contOnlyDelayed, search]);
+
+  // Closure / closed contracts matching when a stage card filter is active in 'vencimento' mode
+  // (so clicking Em andamento or Concluídos guarantees 1:1 parity with card numbers)
+  const continuityFilteredClosureMatches = useMemo(() => {
+    if (contViewMode !== 'vencimento' || contStageFilter === 'Todos') return [];
+    const q = search.trim().toLowerCase();
+    return partyContinuityRecords.filter((c) => {
+      if (c.situacao !== 'Em encerramento' && c.situacao !== 'Encerrado') return false;
+      if (getContinuityProcessStage(c, contracts) !== contStageFilter) return false;
+      const days = hasValidDate(c.dataTermino) ? daysUntil(c.dataTermino) : 0;
+      const isDelayed =
+        days < 0 || Boolean(c.dataLimiteManifestacao && daysUntil(c.dataLimiteManifestacao) < 0);
       if (contOnlyDelayed && !isDelayed) return false;
       const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
       return (
         !q ||
         c.numero.toLowerCase().includes(q) ||
+        (c.numeroSolicitacao || '').toLowerCase().includes(q) ||
         c.titulo.toLowerCase().includes(q) ||
         partyName.toLowerCase().includes(q)
       );
     });
-  }, [partyContracts, contViewMode, contOnlyDelayed, search]);
+  }, [partyContinuityRecords, contracts, contViewMode, contStageFilter, contOnlyDelayed, search]);
 
-  const bucketVencidos = continuityContracts.filter((c) => daysUntil(c.dataTermino) < 0);
-  const bucketAte30 = continuityContracts.filter((c) => {
+  const bucketVencidos = continuityActiveBucketsList.filter((c) => daysUntil(c.dataTermino) < 0);
+  const bucketAte30 = continuityActiveBucketsList.filter((c) => {
     const d = daysUntil(c.dataTermino);
     return d >= 0 && d <= 30;
   });
-  const bucket31a90 = continuityContracts.filter((c) => {
+  const bucket31a90 = continuityActiveBucketsList.filter((c) => {
     const d = daysUntil(c.dataTermino);
     return d > 30 && d <= 90;
   });
-  const bucketAcima90 = continuityContracts.filter((c) => daysUntil(c.dataTermino) > 90);
+  const bucketAcima90 = continuityActiveBucketsList.filter((c) => daysUntil(c.dataTermino) > 90);
 
   const docTypes = Array.from(new Set(controlledDocs.map((d) => d.tipo)));
   const jurResps = Array.from(
     new Set(obligations.filter((o) => o.departamento === 'Jurídico').map((o) => o.responsavel))
   );
+
+  const toggleAdjCard = (target: AdjFilterType) => {
+    setAdjStatusFilter((prev) => (prev === target ? 'Todas' : target));
+  };
+
+  const toggleContCard = (target: ContinuityStageFilter) => {
+    setContStageFilter((prev) => (prev === target ? 'Todos' : target));
+  };
+
+  const toggleDocCard = (target: DocFilterType) => {
+    setDocStatusFilter((prev) => (prev === target ? 'Todas' : target));
+  };
+
+  const toggleObrCard = (target: ObrFilterType) => {
+    setObrStatusFilter((prev) => (prev === target ? 'Todas' : target));
+  };
+
+  const hasAdjFilters =
+    search.trim() !== '' || adjStatusFilter !== 'Todas' || adjIndexFilter !== 'Todos';
+  const hasContFilters =
+    search.trim() !== '' || contStageFilter !== 'Todos' || contOnlyDelayed;
+  const hasDocFilters =
+    search.trim() !== '' || docStatusFilter !== 'Todas' || docTypeFilter !== 'Todos';
+  const hasObrFilters =
+    search.trim() !== '' || obrStatusFilter !== 'Todas' || obrRespFilter !== 'Todos';
+
+  const clearAdjFilters = () => {
+    setSearch('');
+    setAdjStatusFilter('Todas');
+    setAdjIndexFilter('Todos');
+  };
+
+  const clearContFilters = () => {
+    setSearch('');
+    setContStageFilter('Todos');
+    setContOnlyDelayed(false);
+  };
+
+  const clearDocFilters = () => {
+    setSearch('');
+    setDocStatusFilter('Todas');
+    setDocTypeFilter('Todos');
+  };
+
+  const clearObrFilters = () => {
+    setSearch('');
+    setObrStatusFilter('Todas');
+    setObrRespFilter('Todos');
+  };
 
   const renderContinuityCard = (c: (typeof partyContracts)[number]) => {
     const days = daysUntil(c.dataTermino);
@@ -219,18 +604,24 @@ export const ControlView: React.FC = () => {
             onClick={() => openContract(c.id)}
             className="font-mono text-xs font-semibold text-[#1B56B5] hover:underline"
           >
-            {c.numero}
+            {getContractDisplayCode(c)}
           </button>
           <span
             className={`text-xs font-semibold tabular-nums ${
-              isDelayed
+              c.situacao === 'Encerrado'
+                ? 'text-slate-500'
+                : isDelayed
                 ? 'text-red-700'
                 : days <= 30
                 ? 'text-amber-700'
                 : 'text-slate-600'
             }`}
           >
-            {isDelayed ? `${Math.abs(days)} dias em atraso` : `${days} dias p/ vencer`}
+            {c.situacao === 'Encerrado'
+              ? 'Encerrado'
+              : isDelayed
+              ? `${Math.abs(days)} dias em atraso`
+              : `${days} dias p/ vencer`}
           </span>
         </div>
 
@@ -441,11 +832,78 @@ export const ControlView: React.FC = () => {
         </button>
       </div>
 
-      {/* NOTE: NO KPI indicator cards in Controle per mandatory rule! */}
-
-      {/* SUB-TAB 1: REAJUSTES (TABLE ONLY) */}
+      {/* SUB-TAB 1: REAJUSTES */}
       {subTab === 'reajustes' && (
         <div className="space-y-4">
+          {/* 1. Cabeçalho da área */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Controle de Reajustes — {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Clique em um indicador abaixo para filtrar a listagem; clique novamente para remover o filtro.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Exibindo <strong className="text-slate-800">{filteredAdjustments.length}</strong> de{' '}
+                {adjMetrics.total}
+              </span>
+              {hasAdjFilters && (
+                <button
+                  type="button"
+                  onClick={clearAdjFilters}
+                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Limpar filtros</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 2. Cards de indicadores quantitativos */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <ControlKpiCard
+              title="Total de reajustes"
+              count={adjMetrics.total}
+              subtitle={
+                adjMetrics.emFormalizacao > 0
+                  ? `Inclui ${adjMetrics.emFormalizacao} em formalização`
+                  : 'Visualização geral da carteira'
+              }
+              tone="neutral"
+              active={adjStatusFilter === 'Todas'}
+              onClick={() => setAdjStatusFilter('Todas')}
+            />
+            <ControlKpiCard
+              title="Pendentes de análise"
+              count={adjMetrics.pendentes}
+              subtitle="Aguardam apuração do Jurídico"
+              tone="amber"
+              active={adjStatusFilter === 'Pendente de análise'}
+              onClick={() => toggleAdjCard('Pendente de análise')}
+            />
+            <ControlKpiCard
+              title="Programados"
+              count={adjMetrics.programados}
+              subtitle="Aplicação futura programada"
+              tone="blue"
+              active={adjStatusFilter === 'Programado'}
+              onClick={() => toggleAdjCard('Programado')}
+            />
+            <ControlKpiCard
+              title="Concluídos"
+              count={adjMetrics.concluidos}
+              subtitle="Reajustes efetivamente formalizados"
+              tone="green"
+              active={adjStatusFilter === 'Concluído'}
+              onClick={() => toggleAdjCard('Concluído')}
+            />
+          </div>
+
+          {/* 3. Barra de pesquisa e filtros existentes */}
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -459,11 +917,12 @@ export const ControlView: React.FC = () => {
             </div>
             <select
               value={adjStatusFilter}
-              onChange={(e) => setAdjStatusFilter(e.target.value as 'Todas' | AdjustmentStatus)}
+              onChange={(e) => setAdjStatusFilter(e.target.value as AdjFilterType)}
               className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >
               <option value="Todas">Todas as situações</option>
               <option value="Pendente de análise">Pendente de análise</option>
+              <option value="EmAndamento">Em andamento (Programado / Em formalização)</option>
               <option value="Programado">Programado</option>
               <option value="Em formalização">Em formalização</option>
               <option value="Concluído">Concluído</option>
@@ -480,6 +939,7 @@ export const ControlView: React.FC = () => {
             </select>
           </div>
 
+          {/* 4. Tabela com os registros correspondentes */}
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -499,73 +959,81 @@ export const ControlView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm">
-                  {filteredAdjustments.map((adj) => {
-                    const ct = contracts.find((c) => c.id === adj.contratoId);
-                    if (!ct) return null;
-                    const partyName =
-                      ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
-                    return (
-                      <tr key={adj.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1B56B5] whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openContract(ct.id)}
-                            className="hover:underline"
-                          >
-                            {ct.numero}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-medium text-slate-900">{partyName}</div>
-                          <div className="text-xs text-slate-500 truncate max-w-[240px]">
-                            {ct.titulo}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
-                          {formatCurrency(adj.valorNovo || adj.valorAnterior)}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-700">
-                          {adj.indice}
-                          {adj.percentualAplicado ? ` (+${adj.percentualAplicado}%)` : ''}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
-                          {formatDateBR(adj.dataBase)}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
-                          {formatDateBR(adj.proximoReajuste)}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusBadge status={adj.situacao} />
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-700">{adj.responsavel}</td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            {adj.situacao !== 'Concluído' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingAdj(adj);
-                                  setAdjPerc('4.85');
-                                  setAdjStatus('Concluído');
-                                }}
-                                className="px-2.5 py-1 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
-                              >
-                                Analisar
-                              </button>
-                            )}
+                  {filteredAdjustments.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-8 px-4 text-center text-sm text-slate-500">
+                        Nenhum reajuste encontrado para os filtros aplicados.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAdjustments.map((adj) => {
+                      const ct = contracts.find((c) => c.id === adj.contratoId);
+                      if (!ct) return null;
+                      const partyName =
+                        ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
+                      return (
+                        <tr key={adj.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1B56B5] whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openContract(ct.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                              className="hover:underline"
                             >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Abrir</span>
+                              {getContractDisplayCode(ct)}
                             </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-medium text-slate-900">{partyName}</div>
+                            <div className="text-xs text-slate-500 truncate max-w-[240px]">
+                              {ct.titulo}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
+                            {formatCurrency(adj.valorNovo || adj.valorAnterior)}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-700">
+                            {adj.indice}
+                            {adj.percentualAplicado ? ` (+${adj.percentualAplicado}%)` : ''}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                            {formatDateBR(adj.dataBase)}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                            {formatDateBR(adj.proximoReajuste)}
+                          </td>
+                          <td className="py-3 px-4">
+                            <StatusBadge status={adj.situacao} />
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-700">{adj.responsavel}</td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              {adj.situacao !== 'Concluído' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingAdj(adj);
+                                    setAdjPerc('4.85');
+                                    setAdjStatus('Concluído');
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
+                                >
+                                  Analisar
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openContract(ct.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Abrir</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -573,11 +1041,79 @@ export const ControlView: React.FC = () => {
         </div>
       )}
 
-      {/* SUB-TAB 2: CONTINUIDADE (CARDS GROUPED BY EXPIRATION/STATUS) */}
+      {/* SUB-TAB 2: CONTINUIDADE */}
       {subTab === 'continuidade' && (
         <div className="space-y-4">
+          {/* 1. Cabeçalho da área */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Controle de Continuidade — {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Acompanhe contratos em janela de decisão e processos formais de Novo contrato, Termo aditivo ou Encerramento.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Exibindo{' '}
+                <strong className="text-slate-800">
+                  {continuityActiveBucketsList.length + continuityFilteredClosureMatches.length}
+                </strong>{' '}
+                de {contMetrics.total}
+              </span>
+              {hasContFilters && (
+                <button
+                  type="button"
+                  onClick={clearContFilters}
+                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Limpar filtros</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 2. Cards de indicadores quantitativos */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <ControlKpiCard
+              title="Total de decisões"
+              count={contMetrics.total}
+              subtitle="Contratos acompanhados em continuidade"
+              tone="neutral"
+              active={contStageFilter === 'Todos'}
+              onClick={() => setContStageFilter('Todos')}
+            />
+            <ControlKpiCard
+              title="Pendentes de decisão"
+              count={contMetrics.pendentes}
+              subtitle="Aguardam definição de continuidade"
+              tone="amber"
+              active={contStageFilter === 'pendente'}
+              onClick={() => toggleContCard('pendente')}
+            />
+            <ControlKpiCard
+              title="Em andamento"
+              count={contMetrics.andamento}
+              subtitle="Análise, aditivo ou encerramento aberto"
+              tone="blue"
+              active={contStageFilter === 'andamento'}
+              onClick={() => toggleContCard('andamento')}
+            />
+            <ControlKpiCard
+              title="Concluídos"
+              count={contMetrics.concluidos}
+              subtitle="Decisões já formalizadas"
+              tone="green"
+              active={contStageFilter === 'concluido'}
+              onClick={() => toggleContCard('concluido')}
+            />
+          </div>
+
+          {/* 3. Barra de pesquisa e filtros existentes */}
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex p-1 bg-slate-100 rounded-md">
                 <button
                   type="button"
@@ -599,7 +1135,13 @@ export const ControlView: React.FC = () => {
                       : 'text-slate-600'
                   }`}
                 >
-                  Encerramentos ({partyContracts.filter((c) => c.situacao === 'Em encerramento' || c.situacao === 'Encerrado').length})
+                  Encerramentos (
+                  {
+                    partyContracts.filter(
+                      (c) => c.situacao === 'Em encerramento' || c.situacao === 'Encerrado'
+                    ).length
+                  }
+                  )
                 </button>
               </div>
               {contViewMode === 'vencimento' && (
@@ -626,93 +1168,186 @@ export const ControlView: React.FC = () => {
             </div>
           </div>
 
+          {/* 4. Listagem / faixas de vencimento existentes */}
           {contViewMode === 'vencimento' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
-              {/* Column 1: Vencidos */}
-              <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold text-red-800">Vencidos</span>
-                  <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
-                    {bucketVencidos.length}
-                  </span>
-                </div>
-                {bucketVencidos.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
-                    Nenhum contrato vencido
+            <div className="space-y-4">
+              {(contStageFilter === 'Todos' ||
+                continuityActiveBucketsList.length > 0 ||
+                continuityFilteredClosureMatches.length === 0) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+                  {/* Column 1: Vencidos */}
+                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-semibold text-red-800">Vencidos</span>
+                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                        {bucketVencidos.length}
+                      </span>
+                    </div>
+                    {bucketVencidos.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                        Nenhum contrato vencido
+                      </div>
+                    ) : (
+                      <div className="space-y-3">{bucketVencidos.map(renderContinuityCard)}</div>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-3">{bucketVencidos.map(renderContinuityCard)}</div>
-                )}
-              </div>
 
-              {/* Column 2: Até 30 dias */}
-              <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold text-amber-800">Até 30 dias</span>
-                  <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
-                    {bucketAte30.length}
-                  </span>
-                </div>
-                {bucketAte30.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
-                    Nenhum contrato nesta faixa
+                  {/* Column 2: Até 30 dias */}
+                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-semibold text-amber-800">Até 30 dias</span>
+                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                        {bucketAte30.length}
+                      </span>
+                    </div>
+                    {bucketAte30.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                        Nenhum contrato nesta faixa
+                      </div>
+                    ) : (
+                      <div className="space-y-3">{bucketAte30.map(renderContinuityCard)}</div>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-3">{bucketAte30.map(renderContinuityCard)}</div>
-                )}
-              </div>
 
-              {/* Column 3: 31 a 90 dias */}
-              <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold text-slate-800">31 a 90 dias</span>
-                  <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
-                    {bucket31a90.length}
-                  </span>
-                </div>
-                {bucket31a90.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
-                    Nenhum contrato nesta faixa
+                  {/* Column 3: 31 a 90 dias */}
+                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-semibold text-slate-800">31 a 90 dias</span>
+                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                        {bucket31a90.length}
+                      </span>
+                    </div>
+                    {bucket31a90.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                        Nenhum contrato nesta faixa
+                      </div>
+                    ) : (
+                      <div className="space-y-3">{bucket31a90.map(renderContinuityCard)}</div>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-3">{bucket31a90.map(renderContinuityCard)}</div>
-                )}
-              </div>
 
-              {/* Column 4: Acima de 90 dias */}
-              <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold text-emerald-800">Acima de 90 dias</span>
-                  <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
-                    {bucketAcima90.length}
-                  </span>
-                </div>
-                {bucketAcima90.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
-                    Nenhum contrato nesta faixa
+                  {/* Column 4: Acima de 90 dias */}
+                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-semibold text-emerald-800">Acima de 90 dias</span>
+                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                        {bucketAcima90.length}
+                      </span>
+                    </div>
+                    {bucketAcima90.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                        Nenhum contrato nesta faixa
+                      </div>
+                    ) : (
+                      <div className="space-y-3">{bucketAcima90.map(renderContinuityCard)}</div>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-3">{bucketAcima90.map(renderContinuityCard)}</div>
-                )}
-              </div>
+                </div>
+              )}
+
+              {continuityFilteredClosureMatches.length > 0 && (
+                <div className="bg-slate-100/70 border border-slate-200 rounded-lg p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Processos de encerramento / contratos encerrados correspondentes (
+                      {continuityFilteredClosureMatches.length})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {continuityFilteredClosureMatches.map(renderContinuityCard)}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {continuityContracts.length === 0 ? (
+              {continuityActiveBucketsList.length === 0 ? (
                 <div className="col-span-full bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
-                  Nenhum contrato em processo de encerramento ou encerrado neste contexto.
+                  Nenhum contrato em processo de encerramento ou encerrado para os filtros aplicados.
                 </div>
               ) : (
-                continuityContracts.map(renderContinuityCard)
+                continuityActiveBucketsList.map(renderContinuityCard)
               )}
             </div>
           )}
         </div>
       )}
 
-      {/* SUB-TAB 3: DOCUMENTOS CONTROLADOS (TABLE ONLY) */}
+      {/* SUB-TAB 3: DOCUMENTOS CONTROLADOS */}
       {subTab === 'documentos' && (
         <div className="space-y-4">
+          {/* 1. Cabeçalho da área */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Controle de Documentos Controlados —{' '}
+                {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Documentos com validade expirada permanecem classificados como vencidos até a regularização efetiva.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Exibindo <strong className="text-slate-800">{filteredDocs.length}</strong> de{' '}
+                {docMetrics.total}
+              </span>
+              {hasDocFilters && (
+                <button
+                  type="button"
+                  onClick={clearDocFilters}
+                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Limpar filtros</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 2. Cards de indicadores quantitativos */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <ControlKpiCard
+              title="Total de documentos"
+              count={docMetrics.total}
+              subtitle={
+                docMetrics.outrosNaoReg > 0
+                  ? `Inclui ${docMetrics.outrosNaoReg} baixado(s)/em atualização`
+                  : 'Total cadastrado no controle'
+              }
+              tone="neutral"
+              active={docStatusFilter === 'Todas'}
+              onClick={() => setDocStatusFilter('Todas')}
+            />
+            <ControlKpiCard
+              title="Vigentes"
+              count={docMetrics.vigentes}
+              subtitle="Dentro do período de validade"
+              tone="green"
+              active={docStatusFilter === 'CardVigentes' || docStatusFilter === 'Ativo'}
+              onClick={() => toggleDocCard('CardVigentes')}
+            />
+            <ControlKpiCard
+              title="Próximos do vencimento"
+              count={docMetrics.proximos}
+              subtitle={`Alerta até ${DOC_ALERT_WINDOW_DAYS} dias do vencimento`}
+              tone="amber"
+              active={
+                docStatusFilter === 'CardProximos' || docStatusFilter === 'Próximo do vencimento'
+              }
+              onClick={() => toggleDocCard('CardProximos')}
+            />
+            <ControlKpiCard
+              title="Vencidos"
+              count={docMetrics.vencidos}
+              subtitle="Expirados sem regularização vigente"
+              tone="red"
+              active={docStatusFilter === 'CardVencidos' || docStatusFilter === 'Vencido'}
+              onClick={() => toggleDocCard('CardVencidos')}
+            />
+          </div>
+
+          {/* 3. Barra de pesquisa e filtros existentes */}
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -738,19 +1373,23 @@ export const ControlView: React.FC = () => {
             </select>
             <select
               value={docStatusFilter}
-              onChange={(e) => setDocStatusFilter(e.target.value as 'Todas' | ControlledDocStatus)}
+              onChange={(e) => setDocStatusFilter(e.target.value as DocFilterType)}
               className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >
               <option value="Todas">Todas as situações</option>
-              <option value="Ativo">Ativo</option>
-              <option value="Próximo do vencimento">Próximo do vencimento</option>
-              <option value="Vencido">Vencido</option>
+              <option value="CardVigentes">Vigentes (no prazo)</option>
+              <option value="CardProximos">Próximos do vencimento (alerta)</option>
+              <option value="CardVencidos">Vencidos (expirados sem regularização)</option>
+              <option value="Ativo">Ativo (status)</option>
+              <option value="Próximo do vencimento">Próximo do vencimento (status)</option>
+              <option value="Vencido">Vencido (status)</option>
               <option value="Pendente de atualização">Pendente de atualização</option>
               <option value="Baixado">Baixado</option>
               <option value="Cancelado">Cancelado</option>
             </select>
           </div>
 
+          {/* 4. Tabela com os registros correspondentes */}
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -772,59 +1411,67 @@ export const ControlView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm">
-                  {filteredDocs.map((doc) => {
-                    const ct = contracts.find((c) => c.id === doc.contratoId);
-                    if (!ct) return null;
-                    const partyName =
-                      ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
-                    return (
-                      <tr key={doc.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4 font-medium text-slate-900">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDoc(doc)}
-                            className="text-left hover:text-[#1B56B5]"
-                          >
-                            {doc.documento}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600">{doc.tipo}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-[#1B56B5] whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openContract(ct.id)}
-                            className="hover:underline"
-                          >
-                            {ct.numero}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-700">{partyName}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-slate-700">{doc.numero}</td>
-                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                          {formatDateBR(doc.emissao)}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                          {doc.validadeMeses} meses
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                          {formatDateBR(doc.vencimento)}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-700">{doc.responsavel}</td>
-                        <td className="py-3 px-4">
-                          <StatusBadge status={doc.situacao} />
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDoc(doc)}
-                            className="px-2.5 py-1 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
-                          >
-                            Abrir
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {filteredDocs.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="py-8 px-4 text-center text-sm text-slate-500">
+                        Nenhum documento encontrado para os filtros aplicados.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDocs.map((doc) => {
+                      const ct = contracts.find((c) => c.id === doc.contratoId);
+                      if (!ct) return null;
+                      const partyName =
+                        ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
+                      return (
+                        <tr key={doc.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4 font-medium text-slate-900">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDoc(doc)}
+                              className="text-left hover:text-[#1B56B5]"
+                            >
+                              {doc.documento}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600">{doc.tipo}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-[#1B56B5] whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openContract(ct.id)}
+                              className="hover:underline"
+                            >
+                              {getContractDisplayCode(ct)}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-700">{partyName}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-slate-700">{doc.numero}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            {formatDateBR(doc.emissao)}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            {doc.validadeMeses} meses
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            {formatDateBR(doc.vencimento)}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-700">{doc.responsavel}</td>
+                          <td className="py-3 px-4">
+                            <StatusBadge status={doc.situacao} />
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDoc(doc)}
+                              className="px-2.5 py-1 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
+                            >
+                              Abrir
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -832,9 +1479,83 @@ export const ControlView: React.FC = () => {
         </div>
       )}
 
-      {/* SUB-TAB 4: OBRIGAÇÕES (TABLE ONLY — STRICTLY JURÍDICO ONLY) */}
+      {/* SUB-TAB 4: OBRIGAÇÕES (STRICTLY JURÍDICO ONLY) */}
       {subTab === 'obrigacoes' && (
         <div className="space-y-4">
+          {/* 1. Cabeçalho da área */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Controle de Obrigações do Jurídico —{' '}
+                {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Indicadores e listagem consideram exclusivamente obrigações atribuídas ao departamento Jurídico.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Exibindo <strong className="text-slate-800">{filteredObligations.length}</strong> de{' '}
+                {obrMetrics.total}
+              </span>
+              {hasObrFilters && (
+                <button
+                  type="button"
+                  onClick={clearObrFilters}
+                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Limpar filtros</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 2. Cards de indicadores quantitativos (5 cards) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <ControlKpiCard
+              title="Total de obrigações"
+              count={obrMetrics.total}
+              subtitle="Exclusivo do Jurídico"
+              tone="neutral"
+              active={obrStatusFilter === 'Todas'}
+              onClick={() => setObrStatusFilter('Todas')}
+            />
+            <ControlKpiCard
+              title="Pendentes"
+              count={obrMetrics.pendentes}
+              subtitle="Não iniciadas e no prazo"
+              tone="amber"
+              active={obrStatusFilter === 'Pendente'}
+              onClick={() => toggleObrCard('Pendente')}
+            />
+            <ControlKpiCard
+              title="Em andamento"
+              count={obrMetrics.andamento}
+              subtitle="Tratamento já iniciado"
+              tone="blue"
+              active={obrStatusFilter === 'Em andamento'}
+              onClick={() => toggleObrCard('Em andamento')}
+            />
+            <ControlKpiCard
+              title="Atrasadas"
+              count={obrMetrics.atrasadas}
+              subtitle="Prazo vencido sem conclusão"
+              tone="red"
+              active={obrStatusFilter === 'Atrasada'}
+              onClick={() => toggleObrCard('Atrasada')}
+            />
+            <ControlKpiCard
+              title="Concluídas"
+              count={obrMetrics.concluidas}
+              subtitle="Obrigações finalizadas"
+              tone="green"
+              active={obrStatusFilter === 'Concluída'}
+              onClick={() => toggleObrCard('Concluída')}
+            />
+          </div>
+
+          {/* 3. Barra de pesquisa e filtros existentes */}
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -860,10 +1581,11 @@ export const ControlView: React.FC = () => {
             </select>
             <select
               value={obrStatusFilter}
-              onChange={(e) => setObrStatusFilter(e.target.value as 'Todas' | ObligationStatus)}
+              onChange={(e) => setObrStatusFilter(e.target.value as ObrFilterType)}
               className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >
               <option value="Todas">Todas as situações</option>
+              <option value="PendentesTodas">Todas em aberto (Pendente / Em andamento / Atrasada)</option>
               <option value="Pendente">Pendente</option>
               <option value="Em andamento">Em andamento</option>
               <option value="Atrasada">Atrasada</option>
@@ -871,6 +1593,7 @@ export const ControlView: React.FC = () => {
             </select>
           </div>
 
+          {/* 4. Tabela com os registros correspondentes */}
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
               Exibindo exclusivamente obrigações de responsabilidade do departamento{' '}
@@ -892,60 +1615,69 @@ export const ControlView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-sm">
-                  {filteredObligations.map((obr) => {
-                    const ct = contracts.find((c) => c.id === obr.contratoId);
-                    if (!ct) return null;
-                    const partyName =
-                      ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
-                    return (
-                      <tr key={obr.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4">
-                          <div className="font-medium text-slate-900">{obr.descricao}</div>
-                          {obr.exigeDocumento && (
-                            <div className="text-[11px] text-[#1B56B5] mt-0.5">
-                              Gera Documento Controlado ({obr.tipoDocumentoExigido})
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 font-mono text-xs text-[#1B56B5] whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openContract(ct.id)}
-                            className="hover:underline"
-                          >
-                            {ct.numero}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-slate-700">{partyName}</td>
-                        <td className="py-3 px-4 text-xs text-slate-700">{obr.responsavel}</td>
-                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                          {formatDateBR(obr.prazo)}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusBadge status={obr.situacao} />
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          {obr.situacao !== 'Concluída' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedObligation(obr)}
-                              className="px-2.5 py-1 text-xs font-medium text-white bg-[#1B56B5] rounded hover:bg-[#164796]"
-                            >
-                              Concluir
-                            </button>
-                          ) : (
+                  {filteredObligations.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 px-4 text-center text-sm text-slate-500">
+                        Nenhuma obrigação do Jurídico encontrada para os filtros aplicados.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredObligations.map((obr) => {
+                      const ct = contracts.find((c) => c.id === obr.contratoId);
+                      if (!ct) return null;
+                      const partyName =
+                        ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
+                      const effectiveStatus = getEffectiveObligationStatus(obr);
+                      return (
+                        <tr key={obr.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4">
+                            <div className="font-medium text-slate-900">{obr.descricao}</div>
+                            {obr.exigeDocumento && (
+                              <div className="text-[11px] text-[#1B56B5] mt-0.5">
+                                Gera Documento Controlado ({obr.tipoDocumentoExigido})
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-xs text-[#1B56B5] whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openContract(ct.id)}
-                              className="text-xs font-medium text-slate-600 hover:underline"
+                              className="hover:underline"
                             >
-                              Ver contrato
+                              {getContractDisplayCode(ct)}
                             </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-700">{partyName}</td>
+                          <td className="py-3 px-4 text-xs text-slate-700">{obr.responsavel}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            {formatDateBR(obr.prazo)}
+                          </td>
+                          <td className="py-3 px-4">
+                            <StatusBadge status={effectiveStatus} />
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {effectiveStatus !== 'Concluída' ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedObligation(obr)}
+                                className="px-2.5 py-1 text-xs font-medium text-white bg-[#1B56B5] rounded hover:bg-[#164796]"
+                              >
+                                Concluir
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openContract(ct.id)}
+                                className="text-xs font-medium text-slate-600 hover:underline"
+                              >
+                                Ver contrato
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -997,7 +1729,11 @@ export const ControlView: React.FC = () => {
         open={Boolean(editingAdj)}
         onClose={() => setEditingAdj(null)}
         title="Analisar Reajuste Contratual"
-        subtitle={editingAdj ? `Índice ${editingAdj.indice} · Data-base ${formatDateBR(editingAdj.dataBase)}` : ''}
+        subtitle={
+          editingAdj
+            ? `Índice ${editingAdj.indice} · Data-base ${formatDateBR(editingAdj.dataBase)}`
+            : ''
+        }
         size="md"
         footer={
           <>
@@ -1033,7 +1769,8 @@ export const ControlView: React.FC = () => {
         {editingAdj && (
           <div className="space-y-3.5">
             <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs">
-              Valor base: <strong className="font-mono">{formatCurrency(editingAdj.valorAnterior)}</strong>
+              Valor base:{' '}
+              <strong className="font-mono">{formatCurrency(editingAdj.valorAnterior)}</strong>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block">

@@ -27,10 +27,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
   presetClientId,
   presetOpportunityId,
 }) => {
-  const { clients, opportunities, proposals, equipments, users, saveProposal, openProposal } = useEstOS();
+  const { clients, opportunities, equipments, users, saveProposal, openProposal } = useEstOS();
 
   // Group A
-  const [numero, setNumero] = useState('');
   const [versao, setVersao] = useState('v1.0');
   const [clienteId, setClienteId] = useState('');
   const [oportunidadeId, setOportunidadeId] = useState('');
@@ -67,7 +66,6 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     if (!open) return;
     setError('');
     if (editingProposal) {
-      setNumero(editingProposal.numero);
       setVersao(editingProposal.versao);
       setClienteId(editingProposal.clienteId);
       setOportunidadeId(editingProposal.oportunidadeId);
@@ -88,10 +86,8 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setCondicoesEspecificas(editingProposal.condicoesEspecificas);
       setArquivos(editingProposal.arquivos);
     } else {
-      const nextNum = String(171 + proposals.length).padStart(4, '0');
       const targetClientId = presetClientId || clients[0]?.id || '';
       const clientOpps = opportunities.filter((o) => o.clienteId === targetClientId);
-      setNumero(`PROP-2026-${nextNum}`);
       setVersao('v1.0');
       setClienteId(targetClientId);
       setOportunidadeId(presetOpportunityId || clientOpps[0]?.id || '');
@@ -182,7 +178,6 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
 
     const saved = saveProposal({
       id: editingProposal?.id,
-      numero: numero.trim(),
       versao,
       clienteId,
       oportunidadeId,
@@ -254,25 +249,18 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             A. Identificação da proposta
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            <label className="block">
-              <span className="text-xs font-medium text-slate-700">Número *</span>
-              <input
-                type="text"
-                value={numero}
-                onChange={(e) => setNumero(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
-                required
-              />
-            </label>
-            <label className="block">
+            <div>
+              <span className="text-xs font-medium text-slate-700">Número da proposta</span>
+              <div className="mt-1 px-3 py-2 text-sm font-mono border border-slate-200 rounded-md bg-slate-50 text-slate-700">
+                {editingProposal ? editingProposal.numero : 'Gerado automaticamente ao salvar'}
+              </div>
+            </div>
+            <div>
               <span className="text-xs font-medium text-slate-700">Versão</span>
-              <input
-                type="text"
-                value={versao}
-                onChange={(e) => setVersao(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md bg-slate-50"
-              />
-            </label>
+              <div className="mt-1 px-3 py-2 text-sm font-mono border border-slate-200 rounded-md bg-slate-50 text-slate-700">
+                {editingProposal ? editingProposal.versao : 'v1.0'}
+              </div>
+            </div>
             <label className="block">
               <span className="text-xs font-medium text-slate-700">Situação</span>
               <select
