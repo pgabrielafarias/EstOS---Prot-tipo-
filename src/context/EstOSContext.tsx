@@ -390,9 +390,12 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const openContract = (contractId: string) => {
     const contract = state.contracts.find((c) => c.id === contractId);
+    // Solicitação ainda não incorporada como contrato abre em Jurídico › Contratos › Pendentes
+    const emPendentes =
+      contract?.situacao === 'Solicitação pendente' || contract?.situacao === 'Em análise';
     setNav((prev) => ({
       ...prev,
-      section: 'juridico-contratos',
+      section: emPendentes ? 'juridico-pendentes' : 'juridico-contratos',
       contractsTab: contract?.tipoParte || prev.contractsTab,
       selectedContractId: contractId,
       selectedClientId: null,

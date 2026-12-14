@@ -5,8 +5,11 @@ export type NavSection =
   | 'crm-fornecedores'
   | 'crm-propostas'
   | 'juridico-visao-geral'
+  | 'juridico-pendentes'
   | 'juridico-contratos'
-  | 'juridico-controle';
+  | 'juridico-controle'
+  | 'juridico-processos-ativos'
+  | 'juridico-processos-encerrados';
 
 export type EntityStatus = 'Ativo' | 'Inativo' | 'Em prospecção';
 

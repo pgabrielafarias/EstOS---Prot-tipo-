@@ -1,10 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ClipboardList,
   Eye,
-  FileCheck2,
-  RefreshCw,
-  Repeat,
   RotateCcw,
   Search,
   Settings2,
@@ -30,6 +26,10 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
+import { Botao } from '../ui/Botao';
+import { CartaoDeNumero } from '../ui/CartaoDeNumero';
+import { TomDoSelo } from '../ui/Selo';
+import { Aba, Cabecalho, SubAba } from '../layout/Cabecalho';
 import { ChecklistConfigModal } from './ChecklistConfigModal';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
 import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
@@ -113,40 +113,12 @@ function getEffectiveObligationStatus(obr: ContractObligation): ObligationStatus
   return obr.situacao;
 }
 
-const CARD_TONE_CLASSES: Record<
-  CardTone,
-  { value: string; active: string; inactive: string; tag: string }
-> = {
-  neutral: {
-    value: 'text-slate-900',
-    active: 'border-[#14366B] bg-slate-50 ring-2 ring-[#14366B]/15',
-    inactive: 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60',
-    tag: 'text-[#14366B]',
-  },
-  amber: {
-    value: 'text-amber-700',
-    active: 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20',
-    inactive: 'border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/30',
-    tag: 'text-amber-800',
-  },
-  blue: {
-    value: 'text-[#1B56B5]',
-    active: 'border-[#1B56B5] bg-blue-50/70 ring-2 ring-[#1B56B5]/20',
-    inactive: 'border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30',
-    tag: 'text-[#1B56B5]',
-  },
-  green: {
-    value: 'text-emerald-700',
-    active: 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-600/20',
-    inactive: 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50/30',
-    tag: 'text-emerald-800',
-  },
-  red: {
-    value: 'text-red-700',
-    active: 'border-red-500 bg-red-50/70 ring-2 ring-red-500/20',
-    inactive: 'border-slate-200 bg-white hover:border-red-300 hover:bg-red-50/30',
-    tag: 'text-red-800',
-  },
+const TOM_DO_CARTAO: Record<CardTone, TomDoSelo> = {
+  neutral: 'neutro',
+  amber: 'atencao',
+  blue: 'marca',
+  green: 'bom',
+  red: 'urgente',
 };
 
 interface ControlKpiCardProps {
@@ -158,41 +130,19 @@ interface ControlKpiCardProps {
   onClick: () => void;
 }
 
-const ControlKpiCard: React.FC<ControlKpiCardProps> = ({
-  title,
-  count,
-  subtitle,
-  tone,
-  active,
-  onClick,
-}) => {
-  const styles = CARD_TONE_CLASSES[tone];
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`text-left rounded-lg border px-4 py-3 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5] ${
-        active ? styles.active : styles.inactive
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 truncate">
-          {title}
-        </span>
-        {active && (
-          <span className={`text-[10px] font-semibold uppercase tracking-wide shrink-0 ${styles.tag}`}>
-            Ativo
-          </span>
-        )}
-      </div>
-      <div className={`text-2xl font-semibold tabular-nums mt-1 leading-none ${styles.value}`}>
-        {count}
-      </div>
-      <div className="text-[11px] text-slate-500 mt-1.5 truncate">{subtitle}</div>
-    </button>
-  );
-};
+// Indicador-filtro do Controle: o Cartão de número do Design estOS, ligado e desligado ao clicar.
+const ControlKpiCard: React.FC<ControlKpiCardProps> = ({ title, count, subtitle, tone, active, onClick }) => (
+  <CartaoDeNumero
+    rotulo={title}
+    valor={count}
+    detalhe={<span className="block truncate">{subtitle}</span>}
+    tom={TOM_DO_CARTAO[tone]}
+    corDoValor={tone === 'neutral' ? 'padrao' : TOM_DO_CARTAO[tone]}
+    ativo={active}
+    marcaDeAtivo="Ativo"
+    onClick={onClick}
+  />
+);
 
 export const ControlView: React.FC = () => {
   const {
@@ -596,25 +546,25 @@ export const ControlView: React.FC = () => {
     return (
       <div
         key={c.id}
-        className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 hover:border-slate-300 transition-colors"
+        className="bg-card border border-border rounded-3xl shadow-cartao p-4 space-y-3 hover:border-input transition-colors"
       >
         <div className="flex items-start justify-between gap-2">
           <button
             type="button"
             onClick={() => openContract(c.id)}
-            className="font-mono text-xs font-semibold text-[#1B56B5] hover:underline"
+            className="font-mono text-xs font-semibold text-primary hover:underline"
           >
             {getContractDisplayCode(c)}
           </button>
           <span
             className={`text-xs font-semibold tabular-nums ${
               c.situacao === 'Encerrado'
-                ? 'text-slate-500'
+                ? 'text-muted-foreground'
                 : isDelayed
-                ? 'text-red-700'
+                ? 'text-urgente-forte'
                 : days <= 30
-                ? 'text-amber-700'
-                : 'text-slate-600'
+                ? 'text-atencao-forte'
+                : 'text-muted-foreground'
             }`}
           >
             {c.situacao === 'Encerrado'
@@ -629,29 +579,29 @@ export const ControlView: React.FC = () => {
           <button
             type="button"
             onClick={() => openContract(c.id)}
-            className="text-sm font-semibold text-slate-900 hover:text-[#1B56B5] text-left leading-snug"
+            className="text-sm font-semibold text-foreground hover:text-primary text-left leading-snug"
           >
             {c.titulo}
           </button>
-          <div className="text-xs text-slate-500 mt-1">{partyName}</div>
+          <div className="text-xs text-muted-foreground mt-1">{partyName}</div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60 text-xs">
           <div>
-            <div className="text-[10px] uppercase tracking-wide text-slate-400">Vencimento</div>
-            <div className="font-medium text-slate-800 tabular-nums">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground/70">Vencimento</div>
+            <div className="font-medium text-foreground tabular-nums">
               {formatDateBR(c.dataTermino)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase tracking-wide text-slate-400">Valor</div>
-            <div className="font-mono font-medium text-slate-800 tabular-nums">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground/70">Valor</div>
+            <div className="font-mono font-medium text-foreground tabular-nums">
               {formatCurrency(c.valorTotal)}
             </div>
           </div>
           <div className="col-span-2">
-            <div className="text-[10px] uppercase tracking-wide text-slate-400">Responsável</div>
-            <div className="text-slate-700">{c.responsavelJuridico}</div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground/70">Responsável</div>
+            <div className="text-foreground">{c.responsavelJuridico}</div>
           </div>
         </div>
 
@@ -659,20 +609,20 @@ export const ControlView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={c.decisaoContinuidade} />
             {c.modalidadeRenovacao === 'Automática' && (
-              <span className="text-[11px] text-slate-600">· Renovação automática</span>
+              <span className="text-xs text-muted-foreground">· Renovação automática</span>
             )}
           </div>
           {c.decisaoContinuidadeNota && (
-            <p className="text-[11px] text-slate-500 leading-snug">{c.decisaoContinuidadeNota}</p>
+            <p className="text-xs text-muted-foreground leading-snug">{c.decisaoContinuidadeNota}</p>
           )}
         </div>
 
-        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+        <div className="flex items-center gap-2 pt-2 border-t border-border/60">
           {c.processoEncerramento ? (
             <button
               type="button"
               onClick={() => setClosureContractId(c.id)}
-              className="flex-1 px-3 py-1.5 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-300 rounded hover:bg-amber-100"
+              className="flex-1 px-3 py-1.5 text-xs font-medium text-atencao-forte bg-atencao-suave border border-atencao/45 rounded-lg hover:bg-atencao/15"
             >
               {c.situacao === 'Encerrado' ? 'Ver checklist concluído' : 'Abrir checklist'}
             </button>
@@ -680,7 +630,7 @@ export const ControlView: React.FC = () => {
             <button
               type="button"
               onClick={() => setContinuityContractId(c.id)}
-              className="flex-1 px-3 py-1.5 text-xs font-medium text-white bg-[#1B56B5] rounded hover:bg-[#164796]"
+              className="flex-1 px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
             >
               Iniciar análise
             </button>
@@ -688,7 +638,7 @@ export const ControlView: React.FC = () => {
           <button
             type="button"
             onClick={() => openContract(c.id)}
-            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+            className="px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
           >
             Contrato
           </button>
@@ -698,139 +648,66 @@ export const ControlView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-            <span>Contratos — Jurídico</span>
-            <span aria-hidden="true">·</span>
-            <span>Acompanhamento de Controles Contratuais</span>
-          </div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Controle</h1>
-        </div>
-
-        {subTab === 'continuidade' && (
-          <button
-            type="button"
-            onClick={() => setChecklistConfigOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
-          >
-            <Settings2 className="w-4 h-4" />
-            <span>Configurar Checklist de Encerramento</span>
-          </button>
-        )}
-      </div>
-
-      {/* Context Tabs: Clientes | Fornecedores */}
-      <div className="border-b border-slate-200 flex items-center gap-6">
-        <button
-          type="button"
-          onClick={() =>
-            navigateTo('juridico-controle', { controlPartyTab: 'Cliente', controlSubTab: subTab })
-          }
-          className={`py-2.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 ${
-            partyTab === 'Cliente'
-              ? 'border-[#1B56B5] text-[#1B56B5]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Clientes</span>
-          <span className="text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded tabular-nums">
-            {clientControlCount}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            navigateTo('juridico-controle', { controlPartyTab: 'Fornecedor', controlSubTab: subTab })
-          }
-          className={`py-2.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 ${
-            partyTab === 'Fornecedor'
-              ? 'border-[#1B56B5] text-[#1B56B5]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Truck className="w-4 h-4" />
-          <span>Fornecedores</span>
-          <span className="text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded tabular-nums">
-            {supplierControlCount}
-          </span>
-        </button>
-      </div>
-
-      {/* Sub-tabs: Reajustes | Continuidade | Documentos Controlados | Obrigações */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() =>
-            navigateTo('juridico-controle', { controlPartyTab: partyTab, controlSubTab: 'reajustes' })
-          }
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-            subTab === 'reajustes'
-              ? 'bg-[#14366B] text-white'
-              : 'text-slate-600 hover:bg-slate-200/60'
-          }`}
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Reajustes</span>
-          <span className="text-xs opacity-80 tabular-nums">({adjCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            navigateTo('juridico-controle', {
-              controlPartyTab: partyTab,
-              controlSubTab: 'continuidade',
-            })
-          }
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-            subTab === 'continuidade'
-              ? 'bg-[#14366B] text-white'
-              : 'text-slate-600 hover:bg-slate-200/60'
-          }`}
-        >
-          <Repeat className="w-3.5 h-3.5" />
-          <span>Continuidade</span>
-          <span className="text-xs opacity-80 tabular-nums">({contCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            navigateTo('juridico-controle', {
-              controlPartyTab: partyTab,
-              controlSubTab: 'documentos',
-            })
-          }
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-            subTab === 'documentos'
-              ? 'bg-[#14366B] text-white'
-              : 'text-slate-600 hover:bg-slate-200/60'
-          }`}
-        >
-          <FileCheck2 className="w-3.5 h-3.5" />
-          <span>Documentos Controlados</span>
-          <span className="text-xs opacity-80 tabular-nums">({docsCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            navigateTo('juridico-controle', {
-              controlPartyTab: partyTab,
-              controlSubTab: 'obrigacoes',
-            })
-          }
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-            subTab === 'obrigacoes'
-              ? 'bg-[#14366B] text-white'
-              : 'text-slate-600 hover:bg-slate-200/60'
-          }`}
-        >
-          <ClipboardList className="w-3.5 h-3.5" />
-          <span>Obrigações</span>
-          <span className="text-xs opacity-80 tabular-nums">({obrJuridicoCount})</span>
-        </button>
-      </div>
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        titulo="Controle"
+        descricao="Acompanhamento de Controles Contratuais"
+        acoes={
+          subTab === 'continuidade' && (
+            <Botao variante="contorno" onClick={() => setChecklistConfigOpen(true)}>
+              <Settings2 />
+              <span>Configurar Checklist de Encerramento</span>
+            </Botao>
+          )
+        }
+        abas={
+          <>
+            <Aba
+              ativa={partyTab === 'Cliente'}
+              onClick={() =>
+                navigateTo('juridico-controle', { controlPartyTab: 'Cliente', controlSubTab: subTab })
+              }
+              icone={Users}
+              contador={clientControlCount}
+            >
+              Clientes
+            </Aba>
+            <Aba
+              ativa={partyTab === 'Fornecedor'}
+              onClick={() =>
+                navigateTo('juridico-controle', { controlPartyTab: 'Fornecedor', controlSubTab: subTab })
+              }
+              icone={Truck}
+              contador={supplierControlCount}
+            >
+              Fornecedores
+            </Aba>
+          </>
+        }
+        subAbas={
+          <>
+            {(
+              [
+                ['reajustes', 'Reajustes', adjCount],
+                ['continuidade', 'Continuidade', contCount],
+                ['documentos', 'Documentos Controlados', docsCount],
+                ['obrigacoes', 'Obrigações', obrJuridicoCount],
+              ] as const
+            ).map(([id, label, contador]) => (
+              <SubAba
+                key={id}
+                ativa={subTab === id}
+                onClick={() =>
+                  navigateTo('juridico-controle', { controlPartyTab: partyTab, controlSubTab: id })
+                }
+                contador={contador}
+              >
+                {label}
+              </SubAba>
+            ))}
+          </>
+        }
+      />
 
       {/* SUB-TAB 1: REAJUSTES */}
       {subTab === 'reajustes' && (
@@ -838,23 +715,23 @@ export const ControlView: React.FC = () => {
           {/* 1. Cabeçalho da área */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-foreground">
                 Controle de Reajustes — {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Clique em um indicador abaixo para filtrar a listagem; clique novamente para remover o filtro.
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
-                Exibindo <strong className="text-slate-800">{filteredAdjustments.length}</strong> de{' '}
+                Exibindo <strong className="text-foreground">{filteredAdjustments.length}</strong> de{' '}
                 {adjMetrics.total}
               </span>
               {hasAdjFilters && (
                 <button
                   type="button"
                   onClick={clearAdjFilters}
-                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Limpar filtros</span>
@@ -904,21 +781,21 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 3. Barra de pesquisa e filtros existentes */}
-          <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar por contrato, cliente/fornecedor ou objeto..."
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </div>
             <select
               value={adjStatusFilter}
               onChange={(e) => setAdjStatusFilter(e.target.value as AdjFilterType)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todas">Todas as situações</option>
               <option value="Pendente de análise">Pendente de análise</option>
@@ -930,7 +807,7 @@ export const ControlView: React.FC = () => {
             <select
               value={adjIndexFilter}
               onChange={(e) => setAdjIndexFilter(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todos">Todos os índices</option>
               <option value="IPCA">IPCA</option>
@@ -940,11 +817,11 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 4. Tabela com os registros correspondentes */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="tabela w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                     <th className="py-3 px-4">Contrato</th>
                     <th className="py-3 px-4">
                       {partyTab === 'Cliente' ? 'Cliente' : 'Fornecedor'}
@@ -958,10 +835,10 @@ export const ControlView: React.FC = () => {
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
+                <tbody className="divide-y divide-border text-sm">
                   {filteredAdjustments.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-8 px-4 text-center text-sm text-slate-500">
+                      <td colSpan={9} className="py-8 px-4 text-center text-sm text-muted-foreground">
                         Nenhum reajuste encontrado para os filtros aplicados.
                       </td>
                     </tr>
@@ -972,8 +849,8 @@ export const ControlView: React.FC = () => {
                       const partyName =
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
                       return (
-                        <tr key={adj.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-mono text-xs font-semibold text-[#1B56B5] whitespace-nowrap">
+                        <tr key={adj.id} className="hover:bg-muted/40">
+                          <td className="py-3 px-4 font-mono text-xs font-semibold text-primary whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openContract(ct.id)}
@@ -983,28 +860,28 @@ export const ControlView: React.FC = () => {
                             </button>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="font-medium text-slate-900">{partyName}</div>
-                            <div className="text-xs text-slate-500 truncate max-w-[240px]">
+                            <div className="font-medium text-foreground">{partyName}</div>
+                            <div className="text-xs text-muted-foreground truncate max-w-[240px]">
                               {ct.titulo}
                             </div>
                           </td>
                           <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
                             {formatCurrency(adj.valorNovo || adj.valorAnterior)}
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-700">
+                          <td className="py-3 px-4 text-xs text-foreground">
                             {adj.indice}
                             {adj.percentualAplicado ? ` (+${adj.percentualAplicado}%)` : ''}
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
                             {formatDateBR(adj.dataBase)}
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
                             {formatDateBR(adj.proximoReajuste)}
                           </td>
                           <td className="py-3 px-4">
                             <StatusBadge status={adj.situacao} />
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-700">{adj.responsavel}</td>
+                          <td className="py-3 px-4 text-xs text-foreground">{adj.responsavel}</td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               {adj.situacao !== 'Concluído' && (
@@ -1015,7 +892,7 @@ export const ControlView: React.FC = () => {
                                     setAdjPerc('4.85');
                                     setAdjStatus('Concluído');
                                   }}
-                                  className="px-2.5 py-1 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
+                                  className="px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12"
                                 >
                                   Analisar
                                 </button>
@@ -1023,7 +900,7 @@ export const ControlView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openContract(ct.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>Abrir</span>
@@ -1047,17 +924,17 @@ export const ControlView: React.FC = () => {
           {/* 1. Cabeçalho da área */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-foreground">
                 Controle de Continuidade — {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Acompanhe contratos em janela de decisão e processos formais de Novo contrato, Termo aditivo ou Encerramento.
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 Exibindo{' '}
-                <strong className="text-slate-800">
+                <strong className="text-foreground">
                   {continuityActiveBucketsList.length + continuityFilteredClosureMatches.length}
                 </strong>{' '}
                 de {contMetrics.total}
@@ -1066,7 +943,7 @@ export const ControlView: React.FC = () => {
                 <button
                   type="button"
                   onClick={clearContFilters}
-                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Limpar filtros</span>
@@ -1112,16 +989,16 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 3. Barra de pesquisa e filtros existentes */}
-          <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex p-1 bg-slate-100 rounded-md">
+              <div className="inline-flex p-1 bg-muted rounded-lg">
                 <button
                   type="button"
                   onClick={() => setContViewMode('vencimento')}
-                  className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
                     contViewMode === 'vencimento'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-card text-foreground shadow-cartao'
+                      : 'text-muted-foreground'
                   }`}
                 >
                   Por vencimento
@@ -1129,10 +1006,10 @@ export const ControlView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setContViewMode('encerramentos')}
-                  className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
                     contViewMode === 'encerramentos'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-card text-foreground shadow-cartao'
+                      : 'text-muted-foreground'
                   }`}
                 >
                   Encerramentos (
@@ -1145,7 +1022,7 @@ export const ControlView: React.FC = () => {
                 </button>
               </div>
               {contViewMode === 'vencimento' && (
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 ml-2 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-xs text-foreground ml-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={contOnlyDelayed}
@@ -1157,13 +1034,13 @@ export const ControlView: React.FC = () => {
             </div>
 
             <div className="relative min-w-[260px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar contrato ou parte..."
-                className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-md"
+                className="w-full pl-9 pr-3 py-1.5 text-sm border border-input rounded-xl"
               />
             </div>
           </div>
@@ -1176,15 +1053,15 @@ export const ControlView: React.FC = () => {
                 continuityFilteredClosureMatches.length === 0) && (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
                   {/* Column 1: Vencidos */}
-                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
                     <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-red-800">Vencidos</span>
-                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                      <span className="text-xs font-semibold text-urgente-forte">Vencidos</span>
+                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
                         {bucketVencidos.length}
                       </span>
                     </div>
                     {bucketVencidos.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
                         Nenhum contrato vencido
                       </div>
                     ) : (
@@ -1193,15 +1070,15 @@ export const ControlView: React.FC = () => {
                   </div>
 
                   {/* Column 2: Até 30 dias */}
-                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
                     <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-amber-800">Até 30 dias</span>
-                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                      <span className="text-xs font-semibold text-atencao-forte">Até 30 dias</span>
+                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
                         {bucketAte30.length}
                       </span>
                     </div>
                     {bucketAte30.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
                         Nenhum contrato nesta faixa
                       </div>
                     ) : (
@@ -1210,15 +1087,15 @@ export const ControlView: React.FC = () => {
                   </div>
 
                   {/* Column 3: 31 a 90 dias */}
-                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
                     <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-slate-800">31 a 90 dias</span>
-                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                      <span className="text-xs font-semibold text-foreground">31 a 90 dias</span>
+                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
                         {bucket31a90.length}
                       </span>
                     </div>
                     {bucket31a90.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
                         Nenhum contrato nesta faixa
                       </div>
                     ) : (
@@ -1227,15 +1104,15 @@ export const ControlView: React.FC = () => {
                   </div>
 
                   {/* Column 4: Acima de 90 dias */}
-                  <div className="bg-slate-100/80 border border-slate-200 rounded-lg p-3 space-y-3">
+                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
                     <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-emerald-800">Acima de 90 dias</span>
-                      <span className="text-xs font-semibold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 tabular-nums">
+                      <span className="text-xs font-semibold text-bom-forte">Acima de 90 dias</span>
+                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
                         {bucketAcima90.length}
                       </span>
                     </div>
                     {bucketAcima90.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded bg-white/60">
+                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
                         Nenhum contrato nesta faixa
                       </div>
                     ) : (
@@ -1246,9 +1123,9 @@ export const ControlView: React.FC = () => {
               )}
 
               {continuityFilteredClosureMatches.length > 0 && (
-                <div className="bg-slate-100/70 border border-slate-200 rounded-lg p-3.5 space-y-3">
+                <div className="bg-muted/80 border border-border rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
+                    <span className="text-xs font-semibold text-foreground">
                       Processos de encerramento / contratos encerrados correspondentes (
                       {continuityFilteredClosureMatches.length})
                     </span>
@@ -1262,7 +1139,7 @@ export const ControlView: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {continuityActiveBucketsList.length === 0 ? (
-                <div className="col-span-full bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
+                <div className="col-span-full bg-card border border-border rounded-3xl shadow-cartao p-8 text-center text-sm text-muted-foreground">
                   Nenhum contrato em processo de encerramento ou encerrado para os filtros aplicados.
                 </div>
               ) : (
@@ -1279,24 +1156,24 @@ export const ControlView: React.FC = () => {
           {/* 1. Cabeçalho da área */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-foreground">
                 Controle de Documentos Controlados —{' '}
                 {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Documentos com validade expirada permanecem classificados como vencidos até a regularização efetiva.
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
-                Exibindo <strong className="text-slate-800">{filteredDocs.length}</strong> de{' '}
+                Exibindo <strong className="text-foreground">{filteredDocs.length}</strong> de{' '}
                 {docMetrics.total}
               </span>
               {hasDocFilters && (
                 <button
                   type="button"
                   onClick={clearDocFilters}
-                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Limpar filtros</span>
@@ -1348,21 +1225,21 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 3. Barra de pesquisa e filtros existentes */}
-          <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar por documento, número, contrato ou parte..."
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </div>
             <select
               value={docTypeFilter}
               onChange={(e) => setDocTypeFilter(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todos">Todos os tipos</option>
               {docTypes.map((t) => (
@@ -1374,7 +1251,7 @@ export const ControlView: React.FC = () => {
             <select
               value={docStatusFilter}
               onChange={(e) => setDocStatusFilter(e.target.value as DocFilterType)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todas">Todas as situações</option>
               <option value="CardVigentes">Vigentes (no prazo)</option>
@@ -1390,11 +1267,11 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 4. Tabela com os registros correspondentes */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="tabela w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                     <th className="py-3 px-4">Documento</th>
                     <th className="py-3 px-4">Tipo</th>
                     <th className="py-3 px-4">Contrato</th>
@@ -1410,10 +1287,10 @@ export const ControlView: React.FC = () => {
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
+                <tbody className="divide-y divide-border text-sm">
                   {filteredDocs.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-8 px-4 text-center text-sm text-slate-500">
+                      <td colSpan={11} className="py-8 px-4 text-center text-sm text-muted-foreground">
                         Nenhum documento encontrado para os filtros aplicados.
                       </td>
                     </tr>
@@ -1424,18 +1301,18 @@ export const ControlView: React.FC = () => {
                       const partyName =
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
                       return (
-                        <tr key={doc.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-medium text-slate-900">
+                        <tr key={doc.id} className="hover:bg-muted/40">
+                          <td className="py-3 px-4 font-medium text-foreground">
                             <button
                               type="button"
                               onClick={() => setSelectedDoc(doc)}
-                              className="text-left hover:text-[#1B56B5]"
+                              className="text-left hover:text-primary"
                             >
                               {doc.documento}
                             </button>
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-600">{doc.tipo}</td>
-                          <td className="py-3 px-4 font-mono text-xs text-[#1B56B5] whitespace-nowrap">
+                          <td className="py-3 px-4 text-xs text-muted-foreground">{doc.tipo}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-primary whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openContract(ct.id)}
@@ -1444,18 +1321,18 @@ export const ControlView: React.FC = () => {
                               {getContractDisplayCode(ct)}
                             </button>
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-700">{partyName}</td>
-                          <td className="py-3 px-4 font-mono text-xs text-slate-700">{doc.numero}</td>
-                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-4 text-xs text-foreground">{partyName}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-foreground">{doc.numero}</td>
+                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                             {formatDateBR(doc.emissao)}
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                             {doc.validadeMeses} meses
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                             {formatDateBR(doc.vencimento)}
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-700">{doc.responsavel}</td>
+                          <td className="py-3 px-4 text-xs text-foreground">{doc.responsavel}</td>
                           <td className="py-3 px-4">
                             <StatusBadge status={doc.situacao} />
                           </td>
@@ -1463,7 +1340,7 @@ export const ControlView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setSelectedDoc(doc)}
-                              className="px-2.5 py-1 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
+                              className="px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12"
                             >
                               Abrir
                             </button>
@@ -1485,24 +1362,24 @@ export const ControlView: React.FC = () => {
           {/* 1. Cabeçalho da área */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-foreground">
                 Controle de Obrigações do Jurídico —{' '}
                 {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Indicadores e listagem consideram exclusivamente obrigações atribuídas ao departamento Jurídico.
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
-                Exibindo <strong className="text-slate-800">{filteredObligations.length}</strong> de{' '}
+                Exibindo <strong className="text-foreground">{filteredObligations.length}</strong> de{' '}
                 {obrMetrics.total}
               </span>
               {hasObrFilters && (
                 <button
                   type="button"
                   onClick={clearObrFilters}
-                  className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Limpar filtros</span>
@@ -1556,21 +1433,21 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 3. Barra de pesquisa e filtros existentes */}
-          <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar obrigação do Jurídico, contrato ou parte..."
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </div>
             <select
               value={obrRespFilter}
               onChange={(e) => setObrRespFilter(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todos">Todos os responsáveis</option>
               {jurResps.map((r) => (
@@ -1582,7 +1459,7 @@ export const ControlView: React.FC = () => {
             <select
               value={obrStatusFilter}
               onChange={(e) => setObrStatusFilter(e.target.value as ObrFilterType)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todas">Todas as situações</option>
               <option value="PendentesTodas">Todas em aberto (Pendente / Em andamento / Atrasada)</option>
@@ -1594,15 +1471,15 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 4. Tabela com os registros correspondentes */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
+            <div className="px-4 py-2.5 bg-muted/50 border-b border-border text-xs text-muted-foreground">
               Exibindo exclusivamente obrigações de responsabilidade do departamento{' '}
-              <strong className="text-slate-900">Jurídico</strong>. Atividades operacionais de outros departamentos são mantidas separadamente dentro de cada contrato.
+              <strong className="text-foreground">Jurídico</strong>. Atividades operacionais de outros departamentos são mantidas separadamente dentro de cada contrato.
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="tabela w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                     <th className="py-3 px-4">Obrigação</th>
                     <th className="py-3 px-4">Contrato</th>
                     <th className="py-3 px-4">
@@ -1614,10 +1491,10 @@ export const ControlView: React.FC = () => {
                     <th className="py-3 px-4 text-right">Ação</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
+                <tbody className="divide-y divide-border text-sm">
                   {filteredObligations.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 px-4 text-center text-sm text-slate-500">
+                      <td colSpan={7} className="py-8 px-4 text-center text-sm text-muted-foreground">
                         Nenhuma obrigação do Jurídico encontrada para os filtros aplicados.
                       </td>
                     </tr>
@@ -1629,16 +1506,16 @@ export const ControlView: React.FC = () => {
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
                       const effectiveStatus = getEffectiveObligationStatus(obr);
                       return (
-                        <tr key={obr.id} className="hover:bg-slate-50/70">
+                        <tr key={obr.id} className="hover:bg-muted/40">
                           <td className="py-3 px-4">
-                            <div className="font-medium text-slate-900">{obr.descricao}</div>
+                            <div className="font-medium text-foreground">{obr.descricao}</div>
                             {obr.exigeDocumento && (
-                              <div className="text-[11px] text-[#1B56B5] mt-0.5">
+                              <div className="text-xs text-primary mt-0.5">
                                 Gera Documento Controlado ({obr.tipoDocumentoExigido})
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-4 font-mono text-xs text-[#1B56B5] whitespace-nowrap">
+                          <td className="py-3 px-4 font-mono text-xs text-primary whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openContract(ct.id)}
@@ -1647,9 +1524,9 @@ export const ControlView: React.FC = () => {
                               {getContractDisplayCode(ct)}
                             </button>
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-700">{partyName}</td>
-                          <td className="py-3 px-4 text-xs text-slate-700">{obr.responsavel}</td>
-                          <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-4 text-xs text-foreground">{partyName}</td>
+                          <td className="py-3 px-4 text-xs text-foreground">{obr.responsavel}</td>
+                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                             {formatDateBR(obr.prazo)}
                           </td>
                           <td className="py-3 px-4">
@@ -1660,7 +1537,7 @@ export const ControlView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setSelectedObligation(obr)}
-                                className="px-2.5 py-1 text-xs font-medium text-white bg-[#1B56B5] rounded hover:bg-[#164796]"
+                                className="px-2.5 py-1 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
                               >
                                 Concluir
                               </button>
@@ -1668,7 +1545,7 @@ export const ControlView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openContract(ct.id)}
-                                className="text-xs font-medium text-slate-600 hover:underline"
+                                className="text-xs font-medium text-muted-foreground hover:underline"
                               >
                                 Ver contrato
                               </button>
@@ -1740,7 +1617,7 @@ export const ControlView: React.FC = () => {
             <button
               type="button"
               onClick={() => setEditingAdj(null)}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+              className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
             >
               Cancelar
             </button>
@@ -1759,7 +1636,7 @@ export const ControlView: React.FC = () => {
                 });
                 setEditingAdj(null);
               }}
-              className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl"
             >
               Salvar situação
             </button>
@@ -1768,27 +1645,27 @@ export const ControlView: React.FC = () => {
       >
         {editingAdj && (
           <div className="space-y-3.5">
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs">
+            <div className="p-3 bg-muted/50 border border-border rounded-md text-xs">
               Valor base:{' '}
               <strong className="font-mono">{formatCurrency(editingAdj.valorAnterior)}</strong>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Percentual (%)</span>
+                <span className="text-xs font-medium text-foreground">Percentual (%)</span>
                 <input
                   type="number"
                   step="0.01"
                   value={adjPerc}
                   onChange={(e) => setAdjPerc(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                  className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
                 />
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Situação</span>
+                <span className="text-xs font-medium text-foreground">Situação</span>
                 <select
                   value={adjStatus}
                   onChange={(e) => setAdjStatus(e.target.value as AdjustmentStatus)}
-                  className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
                 >
                   <option value="Pendente de análise">Pendente de análise</option>
                   <option value="Em formalização">Em formalização</option>

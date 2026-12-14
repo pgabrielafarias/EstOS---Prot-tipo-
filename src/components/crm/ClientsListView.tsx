@@ -3,6 +3,9 @@ import { Eye, Pencil, Plus, Search, Users } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { Client, EntityStatus } from '../../types/estos';
 import { StatusBadge } from '../ui/StatusBadge';
+import { EstadoVazio } from '../ui/EstadoVazio';
+import { Botao } from '../ui/Botao';
+import { Cabecalho } from '../layout/Cabecalho';
 import { ClientFormModal } from './ClientFormModal';
 
 export const ClientsListView: React.FC = () => {
@@ -28,45 +31,40 @@ export const ClientsListView: React.FC = () => {
   }, [clients, search, statusFilter]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-            <span>CRM</span>
-            <span aria-hidden="true">·</span>
-            <span>Cadastro Central Compartilhado</span>
-          </div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Clientes</h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingClient(null);
-            setModalOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Novo cliente</span>
-        </button>
-      </div>
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        titulo="Clientes"
+        descricao="Cadastro Central Compartilhado"
+        acoes={
+          <Botao
+            variante="laranja" tamanho="grande"
+            onClick={() => {
+              setEditingClient(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus />
+            <span>Novo cliente</span>
+          </Botao>
+        }
+      />
 
       {/* Filters bar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[260px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por razão social, nome fantasia, CNPJ ou contato..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+            className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'Todos' | EntityStatus)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+          className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
         >
           <option value="Todos">Todas as situações</option>
           <option value="Ativo">Ativo</option>
@@ -76,18 +74,14 @@ export const ClientsListView: React.FC = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="py-14 px-6 text-center">
-            <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-sm font-medium text-slate-700">Nenhum cliente encontrado</p>
-            <p className="text-xs text-slate-500 mt-1">Ajuste os filtros ou cadastre um novo cliente.</p>
-          </div>
+          <EstadoVazio semMoldura icone={Users} titulo="Nenhum cliente encontrado" descricao="Ajuste os filtros ou cadastre um novo cliente." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="tabela w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-3 px-4">Razão social / Nome fantasia</th>
                   <th className="py-3 px-4">CNPJ</th>
                   <th className="py-3 px-4">Contato principal</th>
@@ -97,20 +91,20 @@ export const ClientsListView: React.FC = () => {
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-border text-sm">
                 {filtered.map((client) => {
                   const primary = client.contatos.find((c) => c.principal) || client.contatos[0];
                   return (
-                    <tr key={client.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr key={client.id} className="hover:bg-muted/40 transition-colors">
                       <td className="py-3 px-4">
                         <button
                           type="button"
                           onClick={() => openClient(client.id)}
-                          className="text-left font-medium text-[#1B56B5] hover:underline"
+                          className="text-left font-medium text-primary hover:underline"
                         >
                           {client.razaoSocial}
                         </button>
-                        <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                        <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
                           <span>{client.nomeFantasia}</span>
                           {client.tambemFornecedorId && (
                             <>
@@ -118,7 +112,7 @@ export const ClientsListView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openSupplier(client.tambemFornecedorId!)}
-                                className="text-slate-600 hover:text-[#1B56B5] underline decoration-dotted"
+                                className="text-muted-foreground hover:text-primary underline decoration-dotted"
                               >
                                 Também fornecedor
                               </button>
@@ -126,12 +120,12 @@ export const ClientsListView: React.FC = () => {
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono text-xs text-foreground tabular-nums whitespace-nowrap">
                         {client.cnpj}
                       </td>
-                      <td className="py-3 px-4 text-slate-800">{primary?.nome || '—'}</td>
-                      <td className="py-3 px-4 text-slate-600 text-xs">{primary?.email || '—'}</td>
-                      <td className="py-3 px-4 text-slate-600 text-xs tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-foreground">{primary?.nome || '—'}</td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs">{primary?.email || '—'}</td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">
                         {primary?.telefone || '—'}
                       </td>
                       <td className="py-3 px-4">
@@ -142,7 +136,7 @@ export const ClientsListView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openClient(client.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>Abrir</span>
@@ -153,7 +147,7 @@ export const ClientsListView: React.FC = () => {
                               setEditingClient(client);
                               setModalOpen(true);
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Editar</span>

@@ -98,14 +98,14 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+            className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
           >
             Cancelar
           </button>
           <button
             type="submit"
             form="complete-obligation-form"
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
           >
             <FileCheck2 className="w-4 h-4" />
             <span>
@@ -119,20 +119,20 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
     >
       <form id="complete-obligation-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md">
+          <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
             {error}
           </div>
         )}
 
         {obligation.exigeDocumento && (
-          <div className="p-4 bg-blue-50 border border-blue-200 rounded-md space-y-3">
-            <div className="flex items-start gap-2 text-xs text-[#14366B]">
+          <div className="p-4 bg-primary/8 border border-primary/20 rounded-lg space-y-3">
+            <div className="flex items-start gap-2 text-xs text-primary">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">
                   Esta obrigação exige emissão/obtenção de documento ({obligation.tipoDocumentoExigido}).
                 </p>
-                <p className="mt-0.5 text-slate-600">
+                <p className="mt-0.5 text-muted-foreground">
                   Ao concluir a tarefa, o EstOS criará automaticamente um registro em{' '}
                   <strong>Documentos Controlados</strong> vinculado ao contrato e a esta obrigação, mantendo ciclo de vida próprio (alertas, renovação e eventual baixa no encerramento).
                 </p>
@@ -141,21 +141,21 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
               <label className="block md:col-span-2">
-                <span className="text-xs font-medium text-slate-700">Título do documento controlado *</span>
+                <span className="text-xs font-medium text-foreground">Título do documento controlado *</span>
                 <input
                   type="text"
                   value={documento}
                   onChange={(e) => setDocumento(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                   required
                 />
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Tipo documental</span>
+                <span className="text-xs font-medium text-foreground">Tipo documental</span>
                 <select
                   value={tipo}
                   onChange={(e) => setTipo(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                 >
                   <option value="Apólice de Seguro">Apólice de Seguro</option>
                   <option value="ART">ART</option>
@@ -165,57 +165,57 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
                 </select>
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Número do documento *</span>
+                <span className="text-xs font-medium text-foreground">Número do documento *</span>
                 <input
                   type="text"
                   value={numero}
                   onChange={(e) => setNumero(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
                   required
                 />
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Data de emissão</span>
+                <span className="text-xs font-medium text-foreground">Data de emissão</span>
                 <input
                   type="date"
                   value={emissao}
                   onChange={(e) => setEmissao(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                 />
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-700">Validade (meses)</span>
+                  <span className="text-xs font-medium text-foreground">Validade (meses)</span>
                   <input
                     type="number"
                     value={validadeMeses}
                     onChange={(e) => setValidadeMeses(Number(e.target.value) || 12)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-700">Vencimento</span>
+                  <span className="text-xs font-medium text-foreground">Vencimento</span>
                   <input
                     type="date"
                     value={vencimento}
                     onChange={(e) => setVencimento(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
               </div>
               <label className="block md:col-span-2">
-                <span className="text-xs font-medium text-slate-700">
+                <span className="text-xs font-medium text-foreground">
                   Arquivo anexo (simulação local) *
                 </span>
                 <input
                   type="text"
                   value={arquivoNome}
                   onChange={(e) => setArquivoNome(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                   required
                 />
               </label>
-              <label className="md:col-span-2 inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <label className="md:col-span-2 inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
                 <input
                   type="checkbox"
                   checked={necessitaBaixa}
@@ -228,13 +228,13 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
         )}
 
         <label className="block">
-          <span className="text-xs font-medium text-slate-700">Observação da execução</span>
+          <span className="text-xs font-medium text-foreground">Observação da execução</span>
           <textarea
             rows={2}
             value={observacao}
             onChange={(e) => setObservacao(e.target.value)}
             placeholder="Registre detalhes da conclusão da obrigação..."
-            className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
           />
         </label>
       </form>

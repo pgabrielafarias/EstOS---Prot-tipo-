@@ -1,6 +1,10 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 
+// Janela do estOS-base (components/ui/dialog.tsx de lá): fundo `card`, cantos de 24px,
+// sombra alta, sobre o véu desfocado. No celular sobe de baixo, presa à borda inferior; a
+// partir de 640px fica no centro e cresce de 95%. Mantém a API do Modal do protótipo,
+// usada por todas as janelas.
 interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -12,10 +16,10 @@ interface ModalProps {
 }
 
 const SIZE_MAP = {
-  md: 'max-w-lg',
-  lg: 'max-w-2xl',
-  xl: 'max-w-4xl',
-  '2xl': 'max-w-5xl',
+  md: 'sm:max-w-lg',
+  lg: 'sm:max-w-2xl',
+  xl: 'sm:max-w-4xl',
+  '2xl': 'sm:max-w-5xl',
 };
 
 export const Modal: React.FC<ModalProps> = ({
@@ -40,32 +44,34 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
+      aria-label={title}
     >
+      <div className="veu-que-entra absolute inset-0 bg-(--veu) backdrop-blur-sm" aria-hidden="true" />
       <div
-        className={`bg-white border border-slate-200 rounded-lg shadow-xl w-full ${SIZE_MAP[size]} max-h-[90vh] flex flex-col`}
+        className={`janela-que-entra relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-b-0 border-border bg-card text-sm text-card-foreground shadow-cartao-alta sm:max-h-[90vh] sm:rounded-3xl sm:border-b ${SIZE_MAP[size]}`}
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200 shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-slate-900 leading-tight">{title}</h2>
-            {subtitle && <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6 sm:py-5">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2 className="text-base leading-snug font-semibold tracking-tight text-foreground">{title}</h2>
+            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors shrink-0"
+            className="grid size-8 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-4 focus-visible:ring-ring/25"
             aria-label="Fechar janela"
           >
-            <X className="w-5 h-5" />
+            <X className="size-4" />
           </button>
         </div>
 
-        <div className="px-6 py-5 overflow-y-auto flex-1">{children}</div>
+        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
 
         {footer && (
-          <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 rounded-b-lg flex items-center justify-end gap-3 shrink-0">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border bg-muted/50 px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
           </div>
         )}
@@ -73,3 +79,5 @@ export const Modal: React.FC<ModalProps> = ({
     </div>
   );
 };
+
+export { Modal as Janela };

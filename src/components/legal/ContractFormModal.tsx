@@ -469,23 +469,23 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       size="2xl"
       footer={
         <>
-          <div className="mr-auto text-sm text-slate-600">
+          <div className="mr-auto text-sm text-muted-foreground">
             Valor contratual:{' '}
-            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+            <span className="font-mono font-semibold text-foreground tabular-nums">
               {formatCurrency(valorTotal)}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
           >
             Cancelar
           </button>
           <button
             type="submit"
             form="contract-form"
-            className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+            className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
           >
             {editingContract ? 'Salvar alterações' : 'Formalizar cadastro'}
           </button>
@@ -494,26 +494,26 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     >
       <form id="contract-form" onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md">
+          <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
             {error}
           </div>
         )}
 
         {/* Proposal selection for Client Contracts */}
         {tipoParte === 'Cliente' && !editingContract && (
-          <section className="p-4 bg-blue-50/70 border border-blue-200 rounded-md space-y-2.5">
-            <div className="text-xs font-semibold text-[#14366B]">
+          <section className="p-4 bg-primary/5 border border-primary/20 rounded-lg space-y-2.5">
+            <div className="text-xs font-semibold text-primary">
               1. Seleção de Proposta Comercial Aprovada (Herdará dados comerciais relevantes)
             </div>
             {approvedProposals.length === 0 ? (
-              <p className="text-xs text-amber-800">
+              <p className="text-xs text-atencao-forte">
                 Não há propostas aprovadas pendentes de vínculo contratual no CRM no momento.
               </p>
             ) : (
               <select
                 value={propostaOrigemId}
                 onChange={(e) => applyApprovedProposal(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white border border-blue-300 rounded-md"
+                className="w-full px-3 py-2 text-sm bg-card border border-primary/30 rounded-xl"
               >
                 <option value="">Selecione uma proposta aprovada...</option>
                 {approvedProposals.map((p) => {
@@ -531,46 +531,46 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
         {/* Identificação */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             Identificação e Responsáveis
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div className="block">
-              <span className="text-xs font-medium text-slate-700">
+              <span className="text-xs font-medium text-foreground">
                 {editingContract && !editingContract.numero
                   ? 'Identificador da solicitação'
                   : 'Número do contrato (automático)'}
               </span>
-              <div className="mt-1 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md text-slate-700">
+              <div className="mt-1 px-3 py-2 text-xs font-mono bg-muted/50 border border-border rounded-lg text-foreground">
                 {displayIdentifier}
               </div>
               {editingContract && !editingContract.numero && (
-                <div className="text-[11px] text-slate-500 mt-1">
+                <div className="text-xs text-muted-foreground mt-1">
                   O nº definitivo (CT-2026-XXXX) será gerado automaticamente ao avançar para &quot;Em elaboração&quot;.
                 </div>
               )}
               {editingContract?.numero && editingContract?.numeroSolicitacao && (
-                <div className="text-[11px] text-slate-500 mt-1">
+                <div className="text-xs text-muted-foreground mt-1">
                   Solicitação de origem: {editingContract.numeroSolicitacao}
                 </div>
               )}
             </div>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Tipo de contrato</span>
+              <span className="text-xs font-medium text-foreground">Tipo de contrato</span>
               <input
                 type="text"
                 value={tipoContrato}
                 onChange={(e) => setTipoContrato(e.target.value)}
                 placeholder="Ex.: Fornecimento de Equipamento e Serviços"
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Situação formal</span>
+              <span className="text-xs font-medium text-foreground">Situação formal</span>
               <select
                 value={situacao}
                 onChange={(e) => setSituacao(e.target.value as ContractStatus)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.numeroSolicitacao) && (
                   <option value="Solicitação pendente" disabled={editingContract.situacao !== 'Solicitação pendente'}>
@@ -591,11 +591,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             {tipoParte === 'Fornecedor' && (
               <>
                 <label className="block md:col-span-2">
-                  <span className="text-xs font-medium text-slate-700">Fornecedor *</span>
+                  <span className="text-xs font-medium text-foreground">Fornecedor *</span>
                   <select
                     value={fornecedorId}
                     onChange={(e) => handleSupplierChange(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
                     required
                   >
                     <option value="">Selecione um fornecedor</option>
@@ -607,11 +607,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                   </select>
                 </label>
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-700">Empresa contratante (EstOS)</span>
+                  <span className="text-xs font-medium text-foreground">Empresa contratante (EstOS)</span>
                   <select
                     value={empresaGrupo}
                     onChange={(e) => handleGroupCompanyChangeForSupplier(e.target.value as GroupCompany)}
-                    className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
                   >
                     <option value="EBCO">EBCO</option>
                     <option value="Techscan">Techscan</option>
@@ -622,11 +622,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             )}
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Responsável jurídico</span>
+              <span className="text-xs font-medium text-foreground">Responsável jurídico</span>
               <select
                 value={responsavelJuridico}
                 onChange={(e) => setResponsavelJuridico(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="">A definir</option>
                 {users.map((u) => (
@@ -637,23 +637,23 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Gestor operacional</span>
+              <span className="text-xs font-medium text-foreground">Gestor operacional</span>
               <input
                 type="text"
                 value={gestorOperacional}
                 onChange={(e) => setGestorOperacional(e.target.value)}
                 placeholder="A definir pelo Jurídico"
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Valor total (R$)</span>
+              <span className="text-xs font-medium text-foreground">Valor total (R$)</span>
               <input
                 type="number"
                 step="0.01"
                 value={valorTotal}
                 onChange={(e) => setValorTotal(Number(e.target.value) || 0)}
-                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
             </label>
           </div>
@@ -661,25 +661,25 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
         {/* Partes e Representantes */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             Partes e Representantes Legais / Signatários
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2.5">
-              <div className="text-xs font-semibold text-slate-700">Contratante</div>
+            <div className="p-3 bg-muted/50 border border-border rounded-lg space-y-2.5">
+              <div className="text-xs font-semibold text-foreground">Contratante</div>
               <input
                 type="text"
                 value={contratanteNome}
                 onChange={(e) => setContratanteNome(e.target.value)}
                 placeholder="Razão Social Contratante"
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                className="w-full px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
               />
               <input
                 type="text"
                 value={contratanteCnpj}
                 onChange={(e) => setContratanteCnpj(e.target.value)}
                 placeholder="CNPJ"
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -687,33 +687,33 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                   value={repContratanteNome}
                   onChange={(e) => setRepContratanteNome(e.target.value)}
                   placeholder="Signatário"
-                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                 />
                 <input
                   type="text"
                   value={repContratanteCargo}
                   onChange={(e) => setRepContratanteCargo(e.target.value)}
                   placeholder="Cargo"
-                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                 />
               </div>
             </div>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2.5">
-              <div className="text-xs font-semibold text-slate-700">Contratada</div>
+            <div className="p-3 bg-muted/50 border border-border rounded-lg space-y-2.5">
+              <div className="text-xs font-semibold text-foreground">Contratada</div>
               <input
                 type="text"
                 value={contratadaNome}
                 onChange={(e) => setContratadaNome(e.target.value)}
                 placeholder="Razão Social Contratada"
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                className="w-full px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
               />
               <input
                 type="text"
                 value={contratadaCnpj}
                 onChange={(e) => setContratadaCnpj(e.target.value)}
                 placeholder="CNPJ"
-                className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                className="w-full px-2.5 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -721,14 +721,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                   value={repContratadaNome}
                   onChange={(e) => setRepContratadaNome(e.target.value)}
                   placeholder="Signatário"
-                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                 />
                 <input
                   type="text"
                   value={repContratadaCargo}
                   onChange={(e) => setRepContratadaCargo(e.target.value)}
                   placeholder="Cargo"
-                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                  className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                 />
               </div>
             </div>
@@ -737,54 +737,54 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
         {/* Objeto & Condições comerciais resumidas */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             Objeto Contratual e Condições Principais
           </h3>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Título / Objeto resumido *</span>
+            <span className="text-xs font-medium text-foreground">Título / Objeto resumido *</span>
             <input
               type="text"
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               required
             />
           </label>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Descrição formal</span>
+              <span className="text-xs font-medium text-foreground">Descrição formal</span>
               <textarea
                 rows={2}
                 value={descricaoFormal}
                 onChange={(e) => setDescricaoFormal(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Escopo contratado</span>
+              <span className="text-xs font-medium text-foreground">Escopo contratado</span>
               <textarea
                 rows={2}
                 value={escopoContratado}
                 onChange={(e) => setEscopoContratado(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Principais condições de pagamento</span>
+              <span className="text-xs font-medium text-foreground">Principais condições de pagamento</span>
               <input
                 type="text"
                 value={principaisCondicoesPagamento}
                 onChange={(e) => setPrincipaisCondicoesPagamento(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Resumo comercial / garantias</span>
+              <span className="text-xs font-medium text-foreground">Resumo comercial / garantias</span>
               <input
                 type="text"
                 value={informacoesComerciaisResumo}
                 onChange={(e) => setInformacoesComerciaisResumo(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
           </div>
@@ -793,8 +793,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         {/* Itens para Fornecedor + Associação opcional a Equipamentos EstOS */}
         {tipoParte === 'Fornecedor' && (
           <section className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <div className="flex items-center justify-between border-b border-border pb-1.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Produtos, Serviços e Equipamentos (Associação opcional ao EstOS)
               </h3>
               <button
@@ -813,7 +813,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     },
                   ])
                 }
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5]"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Adicionar item</span>
@@ -823,14 +823,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               {itens.map((it, idx) => (
                 <div
                   key={it.id}
-                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end p-2.5 bg-slate-50 border border-slate-200 rounded"
+                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end p-2.5 bg-muted/50 border border-border rounded-md"
                 >
                   <select
                     value={it.categoria}
                     onChange={(e) =>
                       handleSupplierItemUpdate(idx, { categoria: e.target.value as ItemCategory })
                     }
-                    className="md:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                    className="md:col-span-2 px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                   >
                     <option value="Serviço">Serviço</option>
                     <option value="Produto">Produto</option>
@@ -841,7 +841,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     value={it.descricao}
                     onChange={(e) => handleSupplierItemUpdate(idx, { descricao: e.target.value })}
                     placeholder="Descrição do item / serviço"
-                    className="md:col-span-4 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                    className="md:col-span-4 px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                   />
                   <input
                     type="number"
@@ -850,13 +850,13 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     onChange={(e) =>
                       handleSupplierItemUpdate(idx, { quantidade: Math.max(1, Number(e.target.value)) })
                     }
-                    className="md:col-span-1 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                    className="md:col-span-1 px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                   />
                   <input
                     type="text"
                     value={it.unidade}
                     onChange={(e) => handleSupplierItemUpdate(idx, { unidade: e.target.value })}
-                    className="md:col-span-1 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                    className="md:col-span-1 px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                   />
                   <input
                     type="number"
@@ -866,7 +866,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     onChange={(e) =>
                       handleSupplierItemUpdate(idx, { valorUnitario: Number(e.target.value) || 0 })
                     }
-                    className="md:col-span-2 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                    className="md:col-span-2 px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                   />
                   <select
                     value={it.equipamentoEstOSId || ''}
@@ -875,7 +875,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                         equipamentoEstOSId: e.target.value || undefined,
                       })
                     }
-                    className="md:col-span-2 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                    className="md:col-span-2 px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                   >
                     <option value="">Sem equip. EstOS</option>
                     {equipments.map((eq) => (
@@ -888,7 +888,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setItens((prev) => prev.filter((_, i) => i !== idx))}
-                      className="text-slate-400 hover:text-red-600 p-1"
+                      className="text-muted-foreground/70 hover:text-urgente p-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -901,67 +901,67 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
         {/* Vigência, Renovação e Reajuste */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             Vigência, Renovação e Reajuste
           </h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Data de início</span>
+              <span className="text-xs font-medium text-foreground">Data de início</span>
               <input
                 type="date"
                 value={dataInicio}
                 onChange={(e) => setDataInicio(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Data de término</span>
+              <span className="text-xs font-medium text-foreground">Data de término</span>
               <input
                 type="date"
                 value={dataTermino}
                 onChange={(e) => setDataTermino(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Prazo (meses)</span>
+              <span className="text-xs font-medium text-foreground">Prazo (meses)</span>
               <input
                 type="number"
                 min={0}
                 value={prazoMeses}
                 onChange={(e) => setPrazoMeses(Math.max(0, Number(e.target.value) || 0))}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Data de eficácia</span>
+              <span className="text-xs font-medium text-foreground">Data de eficácia</span>
               <input
                 type="date"
                 value={dataEficacia}
                 onChange={(e) => setDataEficacia(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Renovação permitida</span>
+              <span className="text-xs font-medium text-foreground">Renovação permitida</span>
               <select
                 value={renovacaoPermitida ? 'sim' : 'nao'}
                 onChange={(e) => setRenovacaoPermitida(e.target.value === 'sim')}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
               >
                 <option value="sim">Sim</option>
                 <option value="nao">Não</option>
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Modalidade de renovação</span>
+              <span className="text-xs font-medium text-foreground">Modalidade de renovação</span>
               <select
                 value={modalidadeRenovacao}
                 onChange={(e) =>
                   setModalidadeRenovacao(e.target.value as Contract['modalidadeRenovacao'])
                 }
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
               >
                 <option value="Não definido">Não definido</option>
                 <option value="Mediante aditivo expresso">Mediante aditivo expresso</option>
@@ -970,21 +970,21 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Antecedência (dias)</span>
+              <span className="text-xs font-medium text-foreground">Antecedência (dias)</span>
               <input
                 type="number"
                 min={0}
                 value={prazoAntecedenciaDias}
                 onChange={(e) => setPrazoAntecedenciaDias(Math.max(0, Number(e.target.value) || 0))}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Índice de reajuste</span>
+              <span className="text-xs font-medium text-foreground">Índice de reajuste</span>
               <select
                 value={indiceReajuste}
                 onChange={(e) => setIndiceReajuste(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
               >
                 <option value="">Não definido</option>
                 <option value="IPCA">IPCA</option>
@@ -994,13 +994,13 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Periodicidade reajuste</span>
+              <span className="text-xs font-medium text-foreground">Periodicidade reajuste</span>
               <select
                 value={periodicidadeReajuste}
                 onChange={(e) =>
                   setPeriodicidadeReajuste(e.target.value as Contract['periodicidadeReajuste'])
                 }
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
               >
                 <option value="Não definido">Não definido</option>
                 <option value="Anual">Anual</option>
@@ -1009,12 +1009,12 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Data-base reajuste</span>
+              <span className="text-xs font-medium text-foreground">Data-base reajuste</span>
               <input
                 type="date"
                 value={dataBaseReajuste}
                 onChange={(e) => setDataBaseReajuste(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
           </div>
@@ -1022,26 +1022,26 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
         {/* Rescisão e Penalidades */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             Rescisão e Penalidades
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Condições e motivos de rescisão</span>
+              <span className="text-xs font-medium text-foreground">Condições e motivos de rescisão</span>
               <textarea
                 rows={2}
                 value={condicoesRescisao}
                 onChange={(e) => setCondicoesRescisao(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Multas e penalidades</span>
+              <span className="text-xs font-medium text-foreground">Multas e penalidades</span>
               <textarea
                 rows={2}
                 value={multasPenalidades}
                 onChange={(e) => setMultasPenalidades(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
           </div>

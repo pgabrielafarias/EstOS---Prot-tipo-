@@ -1,6 +1,7 @@
 import React from 'react';
 import { EstOSProvider, useEstOS } from './context/EstOSContext';
 import { Sidebar } from './components/layout/Sidebar';
+import { MolduraProvider } from './components/layout/MolduraContext';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { ClientsListView } from './components/crm/ClientsListView';
 import { ClientDetailView } from './components/crm/ClientDetailView';
@@ -12,6 +13,7 @@ import { LegalOverviewView } from './components/legal/LegalOverviewView';
 import { ContractsListView } from './components/legal/ContractsListView';
 import { ContractDetailView } from './components/legal/ContractDetailView';
 import { ControlView } from './components/legal/ControlView';
+import { ProcessosView } from './components/legal/ProcessosView';
 
 const WorkspaceContent: React.FC = () => {
   const { nav } = useEstOS();
@@ -45,11 +47,13 @@ const WorkspaceContent: React.FC = () => {
       return <LegalOverviewView />;
     }
 
-    if (nav.section === 'juridico-contratos') {
+    // Pendentes e Gestão de Contratos usam a mesma lista e o mesmo detalhe do contrato;
+    // muda só o recorte (solicitações recebidas do Comercial × contratos).
+    if (nav.section === 'juridico-pendentes' || nav.section === 'juridico-contratos') {
       return nav.selectedContractId ? (
         <ContractDetailView contractId={nav.selectedContractId} />
       ) : (
-        <ContractsListView />
+        <ContractsListView modo={nav.section === 'juridico-pendentes' ? 'pendentes' : 'gestao'} />
       );
     }
 
@@ -57,15 +61,28 @@ const WorkspaceContent: React.FC = () => {
       return <ControlView />;
     }
 
+    if (nav.section === 'juridico-processos-ativos') {
+      return <ProcessosView area="ativos" />;
+    }
+
+    if (nav.section === 'juridico-processos-encerrados') {
+      return <ProcessosView area="encerrados" />;
+    }
+
     return <LegalOverviewView />;
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F4F6F9] text-slate-900">
+    // A moldura do estOS-base: o menu à esquerda e, à direita, a coluna da página, sem
+    // largura máxima, com o fundo da casa (`fundo-61`) e o conteúdo a 24px das bordas.
+    <div className="flex min-h-svh flex-col bg-background text-foreground md:flex-row">
       <Sidebar />
-      <main className="flex-1 min-w-0 px-6 lg:px-8 py-6 max-w-[1440px]">
-        {renderPage()}
-      </main>
+      <div className="fundo-61 relative flex min-w-0 flex-1 flex-col">
+        {/* Sem `py`: o cabeçalho de cada tela gruda no topo e traz o próprio espaçamento. */}
+        <main className="w-full flex-1 px-6 pb-[calc(3rem+var(--altura-da-barra-do-celular))]">
+          {renderPage()}
+        </main>
+      </div>
       <ToastContainer />
     </div>
   );
@@ -74,7 +91,9 @@ const WorkspaceContent: React.FC = () => {
 export default function App() {
   return (
     <EstOSProvider>
-      <WorkspaceContent />
+      <MolduraProvider>
+        <WorkspaceContent />
+      </MolduraProvider>
     </EstOSProvider>
   );
 }

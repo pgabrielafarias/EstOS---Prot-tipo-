@@ -118,14 +118,14 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
           >
             Cancelar
           </button>
           <button
             type="submit"
             form="client-form"
-            className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+            className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
           >
             {editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
           </button>
@@ -134,80 +134,80 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
     >
       <form id="client-form" onSubmit={handleSubmit} className="space-y-5">
         {error && (
-          <div className="p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md">
+          <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
             {error}
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Razão Social *</span>
+            <span className="text-xs font-medium text-foreground">Razão Social *</span>
             <input
               type="text"
               value={razaoSocial}
               onChange={(e) => setRazaoSocial(e.target.value)}
               placeholder="Ex.: Logística Portuária Atlântico Ltda."
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
               required
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Nome Fantasia</span>
+            <span className="text-xs font-medium text-foreground">Nome Fantasia</span>
             <input
               type="text"
               value={nomeFantasia}
               onChange={(e) => setNomeFantasia(e.target.value)}
               placeholder="Ex.: Atlântico Portuária"
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">CNPJ *</span>
+            <span className="text-xs font-medium text-foreground">CNPJ *</span>
             <input
               type="text"
               value={cnpj}
               onChange={(e) => setCnpj(e.target.value)}
               placeholder="00.000.000/0001-00"
-              className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
               required
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Segmento</span>
+            <span className="text-xs font-medium text-foreground">Segmento</span>
             <input
               type="text"
               value={segmento}
               onChange={(e) => setSegmento(e.target.value)}
               placeholder="Ex.: Operações Portuárias"
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Endereço</span>
+            <span className="text-xs font-medium text-foreground">Endereço</span>
             <input
               type="text"
               value={endereco}
               onChange={(e) => setEndereco(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Cidade / UF</span>
+              <span className="text-xs font-medium text-foreground">Cidade / UF</span>
               <input
                 type="text"
                 value={cidadeUf}
                 onChange={(e) => setCidadeUf(e.target.value)}
                 placeholder="Santos / SP"
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Situação</span>
+              <span className="text-xs font-medium text-foreground">Situação</span>
               <select
                 value={situacao}
                 onChange={(e) => setSituacao(e.target.value as EntityStatus)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
               >
                 <option value="Ativo">Ativo</option>
                 <option value="Em prospecção">Em prospecção</option>
@@ -218,13 +218,13 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         </div>
 
         <label className="block">
-          <span className="text-xs font-medium text-slate-700">
+          <span className="text-xs font-medium text-foreground">
             Vínculo como Fornecedor (opcional — quando a empresa também fornece para o EstOS)
           </span>
           <select
             value={tambemFornecedorId}
             onChange={(e) => setTambemFornecedorId(e.target.value)}
-            className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+            className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
           >
             <option value="">Não possui perfil de fornecedor vinculado</option>
             {suppliers.map((s) => (
@@ -235,13 +235,13 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
           </select>
         </label>
 
-        <div className="pt-2 border-t border-slate-200">
+        <div className="pt-2 border-t border-border">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-slate-900">Contatos do Cliente</h3>
+            <h3 className="text-sm font-semibold text-foreground">Contatos do Cliente</h3>
             <button
               type="button"
               onClick={handleAddContact}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1B56B5] hover:text-[#164796]"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Adicionar contato</span>
@@ -251,46 +251,46 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
             {contatos.map((c, idx) => (
               <div
                 key={c.id}
-                className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end p-3 bg-slate-50 border border-slate-200 rounded-md"
+                className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end p-3 bg-muted/50 border border-border rounded-lg"
               >
                 <label className="md:col-span-3 block">
-                  <span className="text-[11px] font-medium text-slate-600">Nome *</span>
+                  <span className="text-xs font-medium text-muted-foreground">Nome *</span>
                   <input
                     type="text"
                     value={c.nome}
                     onChange={(e) => handleContactChange(idx, 'nome', e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
                 <label className="md:col-span-2 block">
-                  <span className="text-[11px] font-medium text-slate-600">Cargo</span>
+                  <span className="text-xs font-medium text-muted-foreground">Cargo</span>
                   <input
                     type="text"
                     value={c.cargo}
                     onChange={(e) => handleContactChange(idx, 'cargo', e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
                 <label className="md:col-span-3 block">
-                  <span className="text-[11px] font-medium text-slate-600">E-mail</span>
+                  <span className="text-xs font-medium text-muted-foreground">E-mail</span>
                   <input
                     type="email"
                     value={c.email}
                     onChange={(e) => handleContactChange(idx, 'email', e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
                 <label className="md:col-span-2 block">
-                  <span className="text-[11px] font-medium text-slate-600">Telefone</span>
+                  <span className="text-xs font-medium text-muted-foreground">Telefone</span>
                   <input
                     type="text"
                     value={c.telefone}
                     onChange={(e) => handleContactChange(idx, 'telefone', e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
                 <div className="md:col-span-2 flex items-center justify-between gap-2 pb-1">
-                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
                     <input
                       type="radio"
                       name="contato-principal"
@@ -303,7 +303,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemoveContact(idx)}
-                      className="text-slate-400 hover:text-red-600 p-1"
+                      className="text-muted-foreground/70 hover:text-urgente p-1"
                       title="Remover contato"
                     >
                       <Trash2 className="w-4 h-4" />

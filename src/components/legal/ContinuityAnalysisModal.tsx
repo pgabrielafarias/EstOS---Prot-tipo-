@@ -83,14 +83,14 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
         <button
           type="button"
           onClick={resetAndClose}
-          className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+          className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
         >
           Fechar
         </button>
       }
     >
       <div className="space-y-5">
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted-foreground">
           Selecione uma das três alternativas formais de continuidade para este contrato. O vencimento da data não encerra o contrato automaticamente.
         </p>
 
@@ -102,18 +102,18 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               resetAndClose();
               onChooseNewContract(contract.id);
             }}
-            className="text-left p-4 bg-white border border-slate-200 rounded-lg hover:border-[#1B56B5] hover:bg-blue-50/40 transition-colors flex flex-col justify-between gap-3"
+            className="text-left p-4 bg-card border border-border rounded-xl hover:border-primary hover:bg-primary/5 transition-colors flex flex-col justify-between gap-3"
           >
             <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#14366B]">
-                <FilePlus2 className="w-4 h-4 text-[#1B56B5]" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                <FilePlus2 className="w-4 h-4 text-primary" />
                 <span>1. Novo Contrato</span>
               </div>
-              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+              <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
                 Inicia o cadastro de um novo contrato com identificação própria, mantendo referência e histórico do contrato anterior.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5]">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
               <span>Iniciar novo contrato</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
@@ -126,22 +126,22 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               setDocumentoVinculado(`${contract.numero}_TA_01.pdf`);
               setSelectedPath('aditivo');
             }}
-            className={`text-left p-4 border rounded-lg transition-colors flex flex-col justify-between gap-3 ${
+            className={`text-left p-4 border rounded-xl transition-colors flex flex-col justify-between gap-3 ${
               selectedPath === 'aditivo'
-                ? 'border-[#1B56B5] bg-blue-50/60'
-                : 'bg-white border-slate-200 hover:border-[#1B56B5] hover:bg-blue-50/40'
+                ? 'border-primary bg-primary/5'
+                : 'bg-card border-border hover:border-primary hover:bg-primary/5'
             }`}
           >
             <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#14366B]">
-                <FileDiff className="w-4 h-4 text-[#1B56B5]" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                <FileDiff className="w-4 h-4 text-primary" />
                 <span>2. Termo Aditivo</span>
               </div>
-              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+              <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
                 Formaliza um aditivo ao contrato original registrando sua finalidade específica (prazo, reequilíbrio, escopo etc.).
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5]">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
               <span>Selecionar Termo Aditivo</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
@@ -157,22 +157,22 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 setSelectedPath('encerramento');
               }
             }}
-            className={`text-left p-4 border rounded-lg transition-colors flex flex-col justify-between gap-3 ${
+            className={`text-left p-4 border rounded-xl transition-colors flex flex-col justify-between gap-3 ${
               selectedPath === 'encerramento'
-                ? 'border-amber-500 bg-amber-50/60'
-                : 'bg-white border-slate-200 hover:border-amber-500 hover:bg-amber-50/30'
+                ? 'border-atencao bg-atencao-suave/60'
+                : 'bg-card border-border hover:border-atencao hover:bg-atencao-suave/30'
             }`}
           >
             <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-                <PowerOff className="w-4 h-4 text-amber-700" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-atencao-forte">
+                <PowerOff className="w-4 h-4 text-atencao-forte" />
                 <span>3. Encerramento</span>
               </div>
-              <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+              <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
                 Inicia o processo formal de encerramento com checklist parametrizável. O contrato não é encerrado imediatamente.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-atencao-forte">
               <span>{contract.processoEncerramento ? 'Abrir checklist ativo' : 'Iniciar encerramento'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
@@ -183,29 +183,29 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
         {selectedPath === 'aditivo' && (
           <form
             onSubmit={handleCreateAddendum}
-            className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3.5"
+            className="p-4 bg-muted/50 border border-border rounded-xl space-y-3.5"
           >
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-foreground">
               Formalizar Termo Aditivo (Contrato de origem: {contract.numero})
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Identificação do aditivo *</span>
+                <span className="text-xs font-medium text-foreground">Identificação do aditivo *</span>
                 <input
                   type="text"
                   value={identificacao}
                   onChange={(e) => setIdentificacao(e.target.value)}
                   placeholder="Ex.: 1º Termo Aditivo"
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                   required
                 />
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Finalidade do aditivo *</span>
+                <span className="text-xs font-medium text-foreground">Finalidade do aditivo *</span>
                 <select
                   value={finalidade}
                   onChange={(e) => setFinalidade(e.target.value as ContractAddendum['finalidade'])}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                 >
                   <option value="Renovação de prazo">Renovação de prazo</option>
                   <option value="Reajuste / Reequilíbrio">Reajuste / Reequilíbrio</option>
@@ -215,7 +215,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 </select>
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Situação da formalização</span>
+                <span className="text-xs font-medium text-foreground">Situação da formalização</span>
                 <select
                   value={situacaoFormalizacao}
                   onChange={(e) =>
@@ -223,7 +223,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                       e.target.value as ContractAddendum['situacaoFormalizacao']
                     )
                   }
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                 >
                   <option value="Em elaboração">Em elaboração</option>
                   <option value="Em assinatura">Em assinatura</option>
@@ -232,54 +232,54 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               </label>
 
               <label className="block md:col-span-3">
-                <span className="text-xs font-medium text-slate-700">Objeto ou finalidade detalhada *</span>
+                <span className="text-xs font-medium text-foreground">Objeto ou finalidade detalhada *</span>
                 <textarea
                   rows={2}
                   value={objeto}
                   onChange={(e) => setObjeto(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                   required
                 />
               </label>
 
               {finalidade === 'Renovação de prazo' && (
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-700">Nova data de término</span>
+                  <span className="text-xs font-medium text-foreground">Nova data de término</span>
                   <input
                     type="date"
                     value={novaDataTermino}
                     onChange={(e) => setNovaDataTermino(e.target.value)}
-                    className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                    className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
               )}
 
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Novo valor (opcional)</span>
+                <span className="text-xs font-medium text-foreground">Novo valor (opcional)</span>
                 <input
                   type="number"
                   step="0.01"
                   value={novoValor}
                   onChange={(e) => setNovoValor(e.target.value)}
                   placeholder="Manter valor atual"
-                  className="mt-1 w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
                 />
               </label>
 
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Documento vinculado (simulado)</span>
+                <span className="text-xs font-medium text-foreground">Documento vinculado (simulado)</span>
                 <input
                   type="text"
                   value={documentoVinculado}
                   onChange={(e) => setDocumentoVinculado(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
                 />
               </label>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+                className="px-4 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
               >
                 Registrar Termo Aditivo
               </button>
@@ -291,28 +291,28 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
         {selectedPath === 'encerramento' && (
           <form
             onSubmit={handleStartClosure}
-            className="p-4 bg-amber-50 border border-amber-200 rounded-lg space-y-3"
+            className="p-4 bg-atencao-suave border border-atencao/30 rounded-xl space-y-3"
           >
-            <h3 className="text-sm font-semibold text-amber-900">
+            <h3 className="text-sm font-semibold text-atencao-forte">
               Iniciar Processo Formal de Encerramento
             </h3>
-            <p className="text-xs text-amber-800">
+            <p className="text-xs text-atencao-forte">
               O contrato passará para a situação <strong>Em encerramento</strong> e o checklist parametrizável será aberto. O contrato só será encerrado após a conclusão de todos os itens obrigatórios.
             </p>
             <label className="block">
-              <span className="text-xs font-medium text-amber-900">Motivo / justificativa do encerramento</span>
+              <span className="text-xs font-medium text-atencao-forte">Motivo / justificativa do encerramento</span>
               <textarea
                 rows={2}
                 value={motivoEncerramento}
                 onChange={(e) => setMotivoEncerramento(e.target.value)}
-                className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-amber-300 rounded"
+                className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-atencao/45 rounded-lg"
                 required
               />
             </label>
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-amber-700 rounded-md hover:bg-amber-800"
+                className="px-4 py-2 text-xs font-medium text-primary-foreground bg-atencao-forte rounded-xl hover:bg-atencao-forte"
               >
                 Confirmar início e abrir checklist
               </button>

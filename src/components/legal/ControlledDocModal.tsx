@@ -62,7 +62,7 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
             <button
               type="button"
               onClick={() => applyAction('Ativo', 'Documento renovado / atualizado')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Renovar / Substituir (Ativo)</span>
@@ -70,14 +70,14 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
             <button
               type="button"
               onClick={() => applyAction('Baixado', 'Baixa documental registrada')}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-300 rounded-md hover:bg-slate-200"
+              className="px-3 py-2 text-xs font-medium text-foreground bg-muted border border-border rounded-xl hover:bg-muted"
             >
               Registrar Baixa
             </button>
             <button
               type="button"
               onClick={() => applyAction('Cancelado', 'Documento cancelado')}
-              className="px-3 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100"
+              className="px-3 py-2 text-xs font-medium text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-xl hover:bg-urgente/15"
             >
               Cancelar Documento
             </button>
@@ -85,7 +85,7 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+            className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
           >
             Fechar
           </button>
@@ -93,9 +93,9 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
       }
     >
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-md text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-muted/50 border border-border rounded-lg text-sm">
           <div>
-            <div className="text-xs text-slate-500">Contrato vinculado</div>
+            <div className="text-xs text-muted-foreground">Contrato vinculado</div>
             {contract ? (
               <button
                 type="button"
@@ -103,7 +103,7 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
                   onClose();
                   openContract(contract.id);
                 }}
-                className="inline-flex items-center gap-1 font-mono font-semibold text-[#1B56B5] hover:underline"
+                className="inline-flex items-center gap-1 font-mono font-semibold text-primary hover:underline"
               >
                 <span>{contract.numero} — {contract.titulo}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -112,8 +112,8 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
               <span>—</span>
             )}
             {originObr && (
-              <div className="text-xs text-slate-500 mt-0.5">
-                Gerado pela obrigação: <strong className="text-slate-700">{originObr.descricao}</strong>
+              <div className="text-xs text-muted-foreground mt-0.5">
+                Gerado pela obrigação: <strong className="text-foreground">{originObr.descricao}</strong>
               </div>
             )}
           </div>
@@ -123,65 +123,65 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
         {/* Atualização / Renovação */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Número do documento</span>
+            <span className="text-xs font-medium text-foreground">Número do documento</span>
             <input
               type="text"
               value={newNumero}
               onChange={(e) => setNewNumero(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Arquivo vinculado (simulado)</span>
+            <span className="text-xs font-medium text-foreground">Arquivo vinculado (simulado)</span>
             <input
               type="text"
               value={newFile}
               onChange={(e) => setNewFile(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Emissão (para renovação/atualização)</span>
+            <span className="text-xs font-medium text-foreground">Emissão (para renovação/atualização)</span>
             <input
               type="date"
               value={newEmissao}
               onChange={(e) => setNewEmissao(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Novo vencimento</span>
+            <span className="text-xs font-medium text-foreground">Novo vencimento</span>
             <input
               type="date"
               value={newVencimento}
               onChange={(e) => setNewVencimento(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
             />
           </label>
           <label className="block md:col-span-2">
-            <span className="text-xs font-medium text-slate-700">Observações</span>
+            <span className="text-xs font-medium text-foreground">Observações</span>
             <textarea
               rows={2}
               value={obs}
               onChange={(e) => setObs(e.target.value)}
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
             />
           </label>
         </div>
 
         {/* Histórico */}
-        <div className="border-t border-slate-200 pt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+        <div className="border-t border-border pt-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
             Histórico documental ({formatDateBR(doc.emissao)} — Venc. {formatDateBR(doc.vencimento)})
           </h3>
-          <div className="divide-y divide-slate-100 text-xs">
+          <div className="divide-y divide-border/60 text-xs">
             {doc.historico.map((h) => (
               <div key={h.id} className="py-2 flex items-baseline justify-between gap-2">
                 <div>
-                  <span className="font-medium text-slate-900">{h.acao}</span>
-                  {h.detalhe && <span className="text-slate-600"> — {h.detalhe}</span>}
+                  <span className="font-medium text-foreground">{h.acao}</span>
+                  {h.detalhe && <span className="text-muted-foreground"> — {h.detalhe}</span>}
                 </div>
-                <span className="text-slate-400 tabular-nums shrink-0">
+                <span className="text-muted-foreground/70 tabular-nums shrink-0">
                   {h.usuario} · {formatDateTimeBR(h.data)}
                 </span>
               </div>

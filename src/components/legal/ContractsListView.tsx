@@ -10,7 +10,10 @@ import {
   hasValidDate,
 } from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
+import { EstadoVazio } from '../ui/EstadoVazio';
 import { ContractFormModal } from './ContractFormModal';
+import { Botao } from '../ui/Botao';
+import { Aba, Cabecalho } from '../layout/Cabecalho';
 
 function matchesExpiryBucket(
   dataTermino: string,
@@ -46,7 +49,20 @@ const EXPIRY_LABELS: Record<ContractExpiryFilter, string> = {
   'ate-90': 'Próximos do vencimento (até 90 dias)',
 };
 
-export const ContractsListView: React.FC = () => {
+// Jurídico › Contratos usa esta lista em duas telas:
+// - Pendentes: as solicitações recebidas do Comercial, ainda não incorporadas como contrato
+//   ("Solicitação pendente" e "Em análise"), sem abas de parte e sem "Novo contrato";
+// - Gestão de Contratos: os contratos de clientes e fornecedores, sem essas solicitações.
+const SITUACOES_DE_SOLICITACAO: ContractStatus[] = ['Solicitação pendente', 'Em análise'];
+const SITUACOES_DE_CONTRATO: ContractStatus[] = [
+  'Em elaboração',
+  'Pendente de assinatura',
+  'Vigente',
+  'Em encerramento',
+  'Encerrado',
+];
+
+export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ modo }) => {
   const {
     contracts,
     proposals,
@@ -61,7 +77,11 @@ export const ContractsListView: React.FC = () => {
     clearPendingProposalForContract,
   } = useEstOS();
 
-  const activeTab: ContractPartyType = nav.contractsTab;
+  const pendentes = modo === 'pendentes';
+  const situacoesDaTela = pendentes ? SITUACOES_DE_SOLICITACAO : SITUACOES_DE_CONTRATO;
+  const doRecorte = (c: (typeof contracts)[number]) => situacoesDaTela.includes(c.situacao);
+  // As solicitações vêm das propostas do Comercial, por isso Pendentes usa as colunas de cliente.
+  const activeTab: ContractPartyType = pendentes ? 'Cliente' : nav.contractsTab;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | ContractStatus>('Todos');
   const [companyFilter, setCompanyFilter] = useState<'Todas' | GroupCompany>('Todas');
@@ -70,11 +90,13 @@ export const ContractsListView: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
-    setStatusFilter(nav.contractsStatusFilter || 'Todos');
+    const pedido = nav.contractsStatusFilter;
+    setStatusFilter(pedido && pedido !== 'Todos' && situacoesDaTela.includes(pedido) ? pedido : 'Todos');
     setCompanyFilter(nav.contractsCompanyFilter || 'Todas');
     setTypeFilter(nav.contractsTypeFilter || 'Todos');
     setExpiryFilter(nav.contractsExpiryFilter || 'todos');
   }, [
+    modo,
     nav.contractsStatusFilter,
     nav.contractsCompanyFilter,
     nav.contractsTypeFilter,
@@ -117,7 +139,7 @@ export const ContractsListView: React.FC = () => {
       c.contratanteNome.toLowerCase().includes(q) ||
       c.contratadaNome.toLowerCase().includes(q) ||
       c.responsavelJuridico.toLowerCase().includes(q);
-    return matchesStatus && matchesCompany && matchesType && matchesExpiry && matchesSearch;
+    return doRecorte(c) && matchesStatus && matchesCompany && matchesType && matchesExpiry && matchesSearch;
   };
 
   const hasExtraFilters =
@@ -132,8 +154,8 @@ export const ContractsListView: React.FC = () => {
   ).length;
 
   const filtered = useMemo(
-    () => contracts.filter((c) => c.tipoParte === activeTab && baseMatches(c)),
-    [contracts, activeTab, search, statusFilter, companyFilter, typeFilter, expiryFilter]
+    () => contracts.filter((c) => (pendentes || c.tipoParte === activeTab) && baseMatches(c)),
+    [contracts, modo, activeTab, search, statusFilter, companyFilter, typeFilter, expiryFilter]
   );
 
   const switchPartyTab = (tab: ContractPartyType) => {
@@ -147,97 +169,73 @@ export const ContractsListView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-            <span>Contratos — Jurídico</span>
-            <span aria-hidden="true">·</span>
-            <span>Formalização e Acervo Contratual</span>
-          </div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-            Gestão de Contratos
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796] whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>
-            {activeTab === 'Cliente'
-              ? 'Novo contrato de cliente'
-              : 'Novo contrato de fornecedor'}
-          </span>
-        </button>
-      </div>
-
-      {/* Tabs Clientes / Fornecedores */}
-      <div className="border-b border-slate-200 flex items-center gap-6">
-        <button
-          type="button"
-          onClick={() => switchPartyTab('Cliente')}
-          className={`py-2.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition-colors ${
-            activeTab === 'Cliente'
-              ? 'border-[#1B56B5] text-[#1B56B5]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Clientes</span>
-          <span className="text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded tabular-nums">
-            {clientCount}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => switchPartyTab('Fornecedor')}
-          className={`py-2.5 text-sm font-medium border-b-2 inline-flex items-center gap-2 transition-colors ${
-            activeTab === 'Fornecedor'
-              ? 'border-[#1B56B5] text-[#1B56B5]'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Truck className="w-4 h-4" />
-          <span>Fornecedores</span>
-          <span className="text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded tabular-nums">
-            {supplierCount}
-          </span>
-        </button>
-      </div>
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        titulo={pendentes ? 'Pendentes' : 'Gestão de Contratos'}
+        descricao={pendentes ? 'Solicitações de contrato encaminhadas pelo Comercial' : 'Formalização e Acervo Contratual'}
+        acoes={
+          pendentes ? undefined : (
+          <Botao variante="laranja" tamanho="grande" onClick={() => setModalOpen(true)}>
+            <Plus />
+            <span>
+              {activeTab === 'Cliente' ? 'Novo contrato de cliente' : 'Novo contrato de fornecedor'}
+            </span>
+          </Botao>
+          )
+        }
+        abas={
+          pendentes ? undefined : (
+          <>
+            <Aba
+              ativa={activeTab === 'Cliente'}
+              onClick={() => switchPartyTab('Cliente')}
+              icone={Users}
+              contador={clientCount}
+            >
+              Clientes
+            </Aba>
+            <Aba
+              ativa={activeTab === 'Fornecedor'}
+              onClick={() => switchPartyTab('Fornecedor')}
+              icone={Truck}
+              contador={supplierCount}
+            >
+              Fornecedores
+            </Aba>
+          </>
+          )
+        }
+      />
 
       {/* Search & Filters */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Buscar ${activeTab === 'Cliente' ? 'contratos e solicitações de clientes' : 'contratos de fornecedores'} por nº, solicitação, proposta, objeto ou parte...`}
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              placeholder={pendentes ? 'Buscar solicitações por nº, proposta, objeto ou parte...' : `Buscar ${activeTab === 'Cliente' ? 'contratos de clientes' : 'contratos de fornecedores'} por nº, solicitação, proposta, objeto ou parte...`}
+              className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'Todos' | ContractStatus)}
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
           >
             <option value="Todos">Todas as situações</option>
-            <option value="Solicitação pendente">Solicitação pendente</option>
-            <option value="Em análise">Em análise</option>
-            <option value="Em elaboração">Em elaboração</option>
-            <option value="Pendente de assinatura">Pendente de assinatura</option>
-            <option value="Vigente">Vigente</option>
-            <option value="Em encerramento">Em encerramento</option>
-            <option value="Encerrado">Encerrado</option>
+            {situacoesDaTela.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
           </select>
           <select
             value={companyFilter}
             onChange={(e) => setCompanyFilter(e.target.value as 'Todas' | GroupCompany)}
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
           >
             <option value="Todas">Todas as empresas</option>
             <option value="EBCO">EBCO</option>
@@ -247,26 +245,10 @@ export const ContractsListView: React.FC = () => {
         </div>
 
         {/* Status quick-filter pills with clear differentiation of Solicitação pendente / Em análise */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-          {(
-            [
-              'Todos',
-              'Solicitação pendente',
-              'Em análise',
-              'Em elaboração',
-              'Pendente de assinatura',
-              'Vigente',
-              'Em encerramento',
-              'Encerrado',
-            ] as const
-          ).map((st) => {
-            const count =
-              st === 'Todos'
-                ? contracts.filter((c) => c.tipoParte === activeTab).length
-                : contracts.filter((c) => c.tipoParte === activeTab && c.situacao === st).length;
-            if (activeTab === 'Fornecedor' && (st === 'Solicitação pendente' || st === 'Em análise') && count === 0) {
-              return null;
-            }
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
+          {(['Todos', ...situacoesDaTela] as const).map((st) => {
+            const daTela = contracts.filter((c) => (pendentes || c.tipoParte === activeTab) && doRecorte(c));
+            const count = st === 'Todos' ? daTela.length : daTela.filter((c) => c.situacao === st).length;
             const active = statusFilter === st;
             const isPendingAlert = st === 'Solicitação pendente' && count > 0;
             return (
@@ -274,18 +256,18 @@ export const ContractsListView: React.FC = () => {
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors ${
                   active
-                    ? 'bg-[#14366B] text-white border-[#14366B]'
+                    ? 'bg-primary text-primary-foreground border-primary'
                     : isPendingAlert
-                    ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    ? 'bg-atencao-suave text-atencao-forte border-atencao/45 hover:bg-atencao/15'
+                    : 'bg-muted/50 text-muted-foreground border-border hover:bg-muted'
                 }`}
               >
                 <span>{st === 'Todos' ? 'Todos' : st}</span>
                 <span
-                  className={`text-[11px] tabular-nums px-1 rounded ${
-                    active ? 'bg-white/20 text-white' : 'bg-white/80 text-slate-700'
+                  className={`text-xs tabular-nums px-1 rounded-md ${
+                    active ? 'bg-card/20 text-primary-foreground' : 'bg-card/80 text-foreground'
                   }`}
                 >
                   {count}
@@ -297,12 +279,12 @@ export const ContractsListView: React.FC = () => {
 
         {hasExtraFilters && (
           <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-            <span className="text-slate-500">Filtros aplicados:</span>
+            <span className="text-muted-foreground">Filtros aplicados:</span>
             {typeFilter !== 'Todos' && (
               <button
                 type="button"
                 onClick={() => setTypeFilter('Todos')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-[#1B56B5] border border-blue-200 rounded hover:bg-blue-100"
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/8 text-primary border border-primary/20 rounded-lg hover:bg-primary/12"
               >
                 <span>Tipo: {typeFilter}</span>
                 <X className="w-3 h-3" />
@@ -312,7 +294,7 @@ export const ContractsListView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setExpiryFilter('todos')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-[#1B56B5] border border-blue-200 rounded hover:bg-blue-100"
+                className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/8 text-primary border border-primary/20 rounded-lg hover:bg-primary/12"
               >
                 <span>{EXPIRY_LABELS[expiryFilter]}</span>
                 <X className="w-3 h-3" />
@@ -326,7 +308,7 @@ export const ContractsListView: React.FC = () => {
                 setTypeFilter('Todos');
                 setExpiryFilter('todos');
               }}
-              className="text-slate-600 hover:text-slate-900 underline ml-1"
+              className="text-muted-foreground hover:text-foreground underline ml-1"
             >
               Limpar todos
             </button>
@@ -335,17 +317,18 @@ export const ContractsListView: React.FC = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="py-14 px-6 text-center">
-            <FileSignature className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-sm font-medium text-slate-700">Nenhum contrato encontrado</p>
-          </div>
+          <EstadoVazio
+            semMoldura
+            icone={FileSignature}
+            titulo={pendentes ? 'Nenhuma solicitação pendente encontrada' : 'Nenhum contrato encontrado'}
+          />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="tabela w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-3 px-4">Número</th>
                   <th className="py-3 px-4">Objeto</th>
                   <th className="py-3 px-4">
@@ -361,7 +344,7 @@ export const ContractsListView: React.FC = () => {
                   <th className="py-3 px-4 text-right">Ação</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-border text-sm">
                 {filtered.map((ct) => {
                   const originProp = ct.propostaOrigemId
                     ? proposals.find((p) => p.id === ct.propostaOrigemId)
@@ -377,8 +360,8 @@ export const ContractsListView: React.FC = () => {
                   return (
                     <tr
                       key={ct.id}
-                      className={`hover:bg-slate-50/80 transition-colors ${
-                        ct.situacao === 'Solicitação pendente' ? 'bg-amber-50/30' : ''
+                      className={`hover:bg-muted/40 transition-colors ${
+                        ct.situacao === 'Solicitação pendente' ? 'bg-atencao-suave/30' : ''
                       }`}
                     >
                       <td className="py-3 px-4 font-mono text-xs whitespace-nowrap">
@@ -386,34 +369,34 @@ export const ContractsListView: React.FC = () => {
                           type="button"
                           onClick={() => openContract(ct.id)}
                           className={`font-semibold hover:underline ${
-                            isRequestOnly ? 'text-amber-800' : 'text-[#1B56B5]'
+                            isRequestOnly ? 'text-atencao-forte' : 'text-primary'
                           }`}
                         >
                           {displayCode}
                         </button>
                         {isRequestOnly ? (
-                          <div className="font-sans text-[10px] text-amber-700 mt-0.5">
+                          <div className="font-sans text-xs text-atencao-forte mt-0.5">
                             Solicitação CRM · Aguardando nº
                           </div>
                         ) : ct.numeroSolicitacao ? (
-                          <div className="font-sans text-[10px] text-slate-400 mt-0.5">
+                          <div className="font-sans text-xs text-muted-foreground/70 mt-0.5">
                             Solic.: {ct.numeroSolicitacao}
                           </div>
                         ) : null}
                       </td>
-                      <td className="py-3 px-4 font-medium text-slate-900 max-w-[260px]">
+                      <td className="py-3 px-4 font-medium text-foreground max-w-[260px]">
                         <button
                           type="button"
                           onClick={() => openContract(ct.id)}
-                          className="text-left hover:text-[#1B56B5]"
+                          className="text-left hover:text-primary"
                         >
                           {ct.titulo}
                         </button>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-xs text-muted-foreground">
                           {ct.tipoContrato || 'Tipo contratual a definir pelo Jurídico'}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">
+                      <td className="py-3 px-4 text-xs text-foreground">
                         {ct.tipoParte === 'Cliente' && ct.clienteId ? (
                           <button
                             type="button"
@@ -443,36 +426,36 @@ export const ContractsListView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openProposal(originProp.id)}
-                                className="font-mono text-[#1B56B5] hover:underline"
+                                className="font-mono text-primary hover:underline"
                               >
                                 {originProp.numero} ({ct.propostaVersaoAprovada || originProp.versao})
                               </button>
                               {originOpp && (
-                                <div className="text-[11px] text-slate-500 font-mono">
+                                <div className="text-xs text-muted-foreground font-mono">
                                   {originOpp.codigo}
                                 </div>
                               )}
                             </div>
                           ) : (
-                            <span className="text-slate-400">Legado / Direto</span>
+                            <span className="text-muted-foreground/70">Legado / Direto</span>
                           )
                         ) : (
-                          <span className="text-slate-700">{ct.empresaGrupo}</span>
+                          <span className="text-foreground">{ct.empresaGrupo}</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
                         {formatCurrency(ct.valorTotal)}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                         {hasValidityDates ? (
                           `${formatDateBR(ct.dataInicio)} a ${formatDateBR(ct.dataTermino)}`
                         ) : (
-                          <span className="text-slate-400 italic">Vigência a definir</span>
+                          <span className="text-muted-foreground/70 italic">Vigência a definir</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-foreground whitespace-nowrap">
                         {ct.responsavelJuridico || (
-                          <span className="text-slate-400 italic">Aguardando assunção</span>
+                          <span className="text-muted-foreground/70 italic">Aguardando assunção</span>
                         )}
                       </td>
                       <td className="py-3 px-4">
@@ -484,7 +467,7 @@ export const ContractsListView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => assumeContractRequest(ct.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#1B56B5] rounded hover:bg-[#164796]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
                             >
                               <UserCheck className="w-3.5 h-3.5" />
                               <span>Assumir</span>
@@ -493,7 +476,7 @@ export const ContractsListView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openContract(ct.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>Abrir</span>

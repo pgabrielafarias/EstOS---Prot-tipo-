@@ -31,6 +31,9 @@ import {
   HorizontalBarChart,
   VerticalBarChart,
 } from './ExecutiveCharts';
+import { Botao } from '../ui/Botao';
+import { CartaoDeNumero } from '../ui/CartaoDeNumero';
+import { Cabecalho } from '../layout/Cabecalho';
 
 type PeriodFilter = 'todos' | 'vencidos' | 'ate-30' | 'ate-60' | 'ate-90' | 'acima-90';
 
@@ -52,22 +55,22 @@ const CONTRACT_STATUS_ORDER: ContractStatus[] = [
 ];
 
 const CONTRACT_STATUS_COLORS: Record<ContractStatus, string> = {
-  'Solicitação pendente': '#D97706',
-  'Em análise': '#0284C7',
-  Vigente: '#059669',
-  'Em elaboração': '#1B56B5',
-  'Pendente de assinatura': '#D97706',
-  'Em encerramento': '#EA580C',
-  Encerrado: '#64748B',
+  'Solicitação pendente': 'var(--atencao-vivo)',
+  'Em análise': 'var(--chart-3)',
+  Vigente: 'var(--bom-vivo)',
+  'Em elaboração': 'var(--chart-1)',
+  'Pendente de assinatura': 'var(--atencao-vivo)',
+  'Em encerramento': 'var(--serie-c)',
+  Encerrado: 'var(--neutro)',
 };
 
 const COMPANY_COLORS: Record<GroupCompany, string> = {
-  EBCO: '#14366B',
-  Techscan: '#1B56B5',
-  Seabox: '#0EA5E9',
+  EBCO: 'var(--chart-1)',
+  Techscan: 'var(--chart-2)',
+  Seabox: 'var(--chart-3)',
 };
 
-const TYPE_PALETTE = ['#14366B', '#1B56B5', '#0284C7', '#0D9488', '#4F46E5', '#64748B'];
+const TYPE_PALETTE = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--neutro)'];
 
 function isPreContractIntake(contract: Contract): boolean {
   return contract.situacao === 'Solicitação pendente' || contract.situacao === 'Em análise';
@@ -359,7 +362,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'vencidos',
       label: 'Vencidos',
       value: expiredNotClosedList.length,
-      color: '#DC2626',
+      color: 'var(--urgente-vivo)',
       secondaryText: 'Sem encerram.',
       onClick: () => goToContracts(expiredNotClosedList, { expiry: 'vencidos' }),
     },
@@ -370,7 +373,7 @@ export const LegalOverviewView: React.FC = () => {
         const d = daysUntil(c.dataTermino);
         return d >= 0 && d <= 30;
       }).length,
-      color: '#EA580C',
+      color: 'var(--serie-c)',
       onClick: () =>
         goToContracts(
           nonClosedContracts.filter((c) => {
@@ -387,7 +390,7 @@ export const LegalOverviewView: React.FC = () => {
         const d = daysUntil(c.dataTermino);
         return d > 30 && d <= 60;
       }).length,
-      color: '#D97706',
+      color: 'var(--atencao-vivo)',
       onClick: () =>
         goToContracts(
           nonClosedContracts.filter((c) => {
@@ -404,7 +407,7 @@ export const LegalOverviewView: React.FC = () => {
         const d = daysUntil(c.dataTermino);
         return d > 60 && d <= 90;
       }).length,
-      color: '#1B56B5',
+      color: 'var(--chart-1)',
       onClick: () =>
         goToContracts(
           nonClosedContracts.filter((c) => {
@@ -418,7 +421,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'acima-90',
       label: '> 90 dias',
       value: nonClosedContracts.filter((c) => daysUntil(c.dataTermino) > 90).length,
-      color: '#059669',
+      color: 'var(--bom-vivo)',
       onClick: () =>
         goToContracts(
           nonClosedContracts.filter((c) => daysUntil(c.dataTermino) > 90),
@@ -433,7 +436,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Atrasada',
       label: 'Atrasadas',
       value: juridicoObligations.filter((o) => o.situacao === 'Atrasada').length,
-      color: '#DC2626',
+      color: 'var(--urgente-vivo)',
       onClick: () =>
         goToControlSub(
           juridicoObligations.filter((o) => o.situacao === 'Atrasada').map((o) => o.contratoId),
@@ -445,7 +448,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Pendente',
       label: 'Pendentes',
       value: juridicoObligations.filter((o) => o.situacao === 'Pendente').length,
-      color: '#D97706',
+      color: 'var(--atencao-vivo)',
       onClick: () =>
         goToControlSub(
           juridicoObligations.filter((o) => o.situacao === 'Pendente').map((o) => o.contratoId),
@@ -457,7 +460,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Em andamento',
       label: 'Em andamento',
       value: juridicoObligations.filter((o) => o.situacao === 'Em andamento').length,
-      color: '#1B56B5',
+      color: 'var(--chart-1)',
       onClick: () =>
         goToControlSub(
           juridicoObligations.filter((o) => o.situacao === 'Em andamento').map((o) => o.contratoId),
@@ -469,7 +472,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Concluída',
       label: 'Concluídas',
       value: juridicoObligations.filter((o) => o.situacao === 'Concluída').length,
-      color: '#059669',
+      color: 'var(--bom-vivo)',
       onClick: () =>
         goToControlSub(
           juridicoObligations.filter((o) => o.situacao === 'Concluída').map((o) => o.contratoId),
@@ -491,7 +494,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Pendente de análise',
       label: 'Pendentes de análise',
       value: adjPending.length,
-      color: '#D97706',
+      color: 'var(--atencao-vivo)',
       onClick: () =>
         goToControlSub(
           adjPending.map((a) => a.contratoId),
@@ -503,7 +506,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'EmAndamento',
       label: 'Em andamento (Programado / Formalização)',
       value: adjInProgress.length,
-      color: '#1B56B5',
+      color: 'var(--chart-1)',
       onClick: () =>
         goToControlSub(
           adjInProgress.map((a) => a.contratoId),
@@ -515,7 +518,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Concluído',
       label: 'Concluídos',
       value: adjDone.length,
-      color: '#059669',
+      color: 'var(--bom-vivo)',
       onClick: () =>
         goToControlSub(
           adjDone.map((a) => a.contratoId),
@@ -549,7 +552,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'sem-decisao-janela',
       label: 'Sem decisão (janela ≤ 90d ou vencido)',
       value: contPendingUrgent.length,
-      color: '#EA580C',
+      color: 'var(--serie-c)',
       onClick: () =>
         goToControlSub(
           contPendingUrgent.map((c) => c.id),
@@ -560,7 +563,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'sem-decisao-prazo-longo',
       label: 'Sem decisão (vigência > 90d / minuta)',
       value: contPendingLongTerm.length,
-      color: '#94A3B8',
+      color: 'var(--neutro)',
       onClick: () =>
         goToControlSub(
           contPendingLongTerm.map((c) => c.id),
@@ -571,7 +574,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'termo-aditivo',
       label: 'Termo aditivo definido',
       value: contAddendum.length,
-      color: '#1B56B5',
+      color: 'var(--chart-1)',
       onClick: () =>
         goToControlSub(
           contAddendum.map((c) => c.id),
@@ -582,7 +585,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'novo-contrato',
       label: 'Novo contrato definido',
       value: contNewContract.length,
-      color: '#0D9488',
+      color: 'var(--serie-b)',
       onClick: () =>
         goToControlSub(
           contNewContract.map((c) => c.id),
@@ -593,7 +596,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'encerramento',
       label: 'Encerramento formal definido',
       value: contClosure.length,
-      color: '#475569',
+      color: 'var(--neutro-forte)',
       onClick: () =>
         goToControlSub(
           contClosure.map((c) => c.id),
@@ -616,7 +619,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Ativo',
       label: 'Vigentes (Ativos)',
       value: docsAtivos.length,
-      color: '#059669',
+      color: 'var(--bom-vivo)',
       onClick: () =>
         goToControlSub(
           docsAtivos.map((d) => d.contratoId),
@@ -628,7 +631,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Próximo do vencimento',
       label: 'Próximos do vencimento',
       value: docsProx.length,
-      color: '#D97706',
+      color: 'var(--atencao-vivo)',
       onClick: () =>
         goToControlSub(
           docsProx.map((d) => d.contratoId),
@@ -640,7 +643,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Vencido',
       label: 'Vencidos',
       value: docsVencidos.length,
-      color: '#DC2626',
+      color: 'var(--urgente-vivo)',
       onClick: () =>
         goToControlSub(
           docsVencidos.map((d) => d.contratoId),
@@ -652,7 +655,7 @@ export const LegalOverviewView: React.FC = () => {
       key: 'Pendente de atualização',
       label: 'Pendentes de atualização',
       value: docsPendente.length,
-      color: '#EA580C',
+      color: 'var(--serie-c)',
       onClick: () =>
         goToControlSub(
           docsPendente.map((d) => d.contratoId),
@@ -666,7 +669,7 @@ export const LegalOverviewView: React.FC = () => {
             key: 'Baixado',
             label: 'Baixados / Cancelados',
             value: docsBaixados.length,
-            color: '#64748B',
+            color: 'var(--neutro)',
             onClick: () =>
               goToControlSub(
                 docsBaixados.map((d) => d.contratoId),
@@ -818,7 +821,7 @@ export const LegalOverviewView: React.FC = () => {
             count: pendingIntakeContracts.length,
             targetLabel: 'Abrir Solicitações',
             onClick: () =>
-              navigateTo('juridico-contratos', {
+              navigateTo('juridico-pendentes', {
                 contractsTab: 'Cliente',
                 contractsStatusFilter: 'Solicitação pendente',
                 contractsCompanyFilter: companyFilter,
@@ -837,7 +840,7 @@ export const LegalOverviewView: React.FC = () => {
             count: inAnalysisIntakeContracts.length,
             targetLabel: 'Ver Em análise',
             onClick: () =>
-              navigateTo('juridico-contratos', {
+              navigateTo('juridico-pendentes', {
                 contractsTab: 'Cliente',
                 contractsStatusFilter: 'Em análise',
                 contractsCompanyFilter: companyFilter,
@@ -868,47 +871,31 @@ export const LegalOverviewView: React.FC = () => {
   const totalFilteredPortfolioValue = filteredContracts.reduce((acc, c) => acc + c.valorTotal, 0);
 
   return (
-    <div className="space-y-6">
-      {/* Header + Quick Module Actions */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-            <span>Contratos — Jurídico</span>
-            <span aria-hidden="true">·</span>
-            <span>Painel Executivo da Carteira Contratual</span>
-          </div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Visão Geral</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Consolidado gerencial de contratos formalizados, demandas pendentes do CRM e controles jurídicos.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigateTo('juridico-contratos')}
-            className="px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors"
-          >
-            Gestão de Contratos
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('juridico-controle')}
-            className="px-3.5 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796] transition-colors"
-          >
-            Ir para Controle
-          </button>
-        </div>
-      </div>
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        titulo="Visão Geral"
+        descricao="Consolidado gerencial de contratos formalizados, demandas pendentes do CRM e controles jurídicos."
+        acoes={
+          <>
+            <Botao variante="contorno" onClick={() => navigateTo('juridico-contratos')}>
+              Gestão de Contratos
+            </Botao>
+            <Botao variante="laranja" tamanho="grande" onClick={() => navigateTo('juridico-controle')}>
+              <span>Ir para Controle</span>
+              <ArrowRight />
+            </Botao>
+          </>
+        }
+      />
 
       {/* Global Executive Filter Bar */}
       <section
         aria-label="Filtros globais do painel"
-        className="bg-white border border-slate-200 rounded-lg px-4 py-3"
+        className="bg-card border border-border rounded-3xl shadow-cartao px-4 py-3"
       >
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mr-1">
-            <Filter className="w-3.5 h-3.5 text-[#1B56B5]" />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground mr-1">
+            <Filter className="w-3.5 h-3.5 text-primary" />
             <span>Filtros</span>
           </div>
 
@@ -917,7 +904,7 @@ export const LegalOverviewView: React.FC = () => {
               aria-label="Filtrar por período de vencimento"
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value as PeriodFilter)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1B56B5]"
+              className="px-3 py-1.5 text-xs font-medium text-foreground border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             >
               {(Object.keys(PERIOD_LABELS) as PeriodFilter[]).map((key) => (
                 <option key={key} value={key}>
@@ -930,7 +917,7 @@ export const LegalOverviewView: React.FC = () => {
               aria-label="Filtrar por empresa do grupo"
               value={companyFilter}
               onChange={(e) => setCompanyFilter(e.target.value as 'Todas' | GroupCompany)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1B56B5]"
+              className="px-3 py-1.5 text-xs font-medium text-foreground border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             >
               <option value="Todas">Empresa: Todas (EBCO, Techscan, Seabox)</option>
               <option value="EBCO">Empresa: EBCO</option>
@@ -942,7 +929,7 @@ export const LegalOverviewView: React.FC = () => {
               aria-label="Filtrar por tipo de contrato"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1B56B5]"
+              className="px-3 py-1.5 text-xs font-medium text-foreground border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             >
               <option value="Todos">Tipo de contrato: Todos</option>
               {availableContractTypes.map((tipo) => (
@@ -956,7 +943,7 @@ export const LegalOverviewView: React.FC = () => {
               aria-label="Filtrar por situação contratual"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'Todos' | ContractStatus)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#1B56B5]"
+              className="px-3 py-1.5 text-xs font-medium text-foreground border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             >
               <option value="Todos">Situação contratual: Todas</option>
               {CONTRACT_STATUS_ORDER.map((st) => (
@@ -971,7 +958,7 @@ export const LegalOverviewView: React.FC = () => {
             <button
               type="button"
               onClick={clearAllFilters}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-foreground bg-muted hover:bg-muted rounded-xl transition-colors shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Limpar filtros</span>
@@ -983,88 +970,72 @@ export const LegalOverviewView: React.FC = () => {
       {/* ÁREA 1 — INDICADORES EXECUTIVOS (2 linhas de 4 cards clicáveis) */}
       <section aria-label="Indicadores executivos" className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Indicadores Executivos
           </h2>
-          <span className="text-xs text-slate-500 tabular-nums">
+          <span className="text-xs text-muted-foreground tabular-nums">
             Carteira exibida:{' '}
-            <strong className="font-mono text-slate-800">
+            <strong className="font-mono text-foreground">
               {formatCurrency(totalFilteredPortfolioValue)}
             </strong>
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-          {/* KPI 1: Total de contratos */}
-          <button
-            type="button"
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <CartaoDeNumero
+            rotulo="Total de contratos"
+            valor={totalContractsCount}
+            detalhe="Contratos formalizados (sem solicitações)"
+            icone={FileSignature}
+            tom="marca"
+            seta
             onClick={() => goToContracts(filteredContracts)}
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-[#14366B] rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">Total de contratos</span>
-              <FileSignature className="w-4 h-4 text-[#14366B] shrink-0" />
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
-              {totalContractsCount}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>Contratos formalizados (sem solicitações)</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 2: Contratos vigentes */}
-          <button
-            type="button"
+          />
+          <CartaoDeNumero
+            rotulo="Contratos vigentes"
+            valor={activeContractsList.length}
+            detalhe={
+              totalContractsCount > 0
+                ? `${Math.round((activeContractsList.length / totalContractsCount) * 100)}% da carteira filtrada`
+                : 'Em execução regular'
+            }
+            icone={CheckCircle2}
+            tom="bom"
+            corDoValor="bom"
+            seta
             onClick={() => goToContracts(activeContractsList, { status: 'Vigente' })}
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-emerald-600 rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">Contratos vigentes</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            </div>
-            <div className="text-2xl font-bold text-emerald-700 mt-1.5 tabular-nums">
-              {activeContractsList.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>
-                {totalContractsCount > 0
-                  ? `${Math.round((activeContractsList.length / totalContractsCount) * 100)}% da carteira filtrada`
-                  : 'Em execução regular'}
-              </span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 3: Contratos em elaboração */}
-          <button
-            type="button"
+          />
+          <CartaoDeNumero
+            rotulo="Contratos em elaboração"
+            valor={draftingContractsList.length}
+            detalhe={
+              pendingSignContractsCount > 0
+                ? `+ ${pendingSignContractsCount} pendente(s) de assinatura`
+                : 'Minutas em redação jurídica'
+            }
+            icone={FileClock}
+            tom="marca"
+            corDoValor="marca"
+            seta
             onClick={() => goToContracts(draftingContractsList, { status: 'Em elaboração' })}
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-[#1B56B5] rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">Contratos em elaboração</span>
-              <FileClock className="w-4 h-4 text-[#1B56B5] shrink-0" />
-            </div>
-            <div className="text-2xl font-bold text-[#1B56B5] mt-1.5 tabular-nums">
-              {draftingContractsList.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>
-                {pendingSignContractsCount > 0
-                  ? `+ ${pendingSignContractsCount} pendente(s) de assinatura`
-                  : 'Minutas em redação jurídica'}
-              </span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 4: Solicitações pendentes (Encaminhadas pelo CRM ao Jurídico) */}
-          <button
-            type="button"
+          />
+          {/* Solicitações encaminhadas pelo CRM ao Jurídico */}
+          <CartaoDeNumero
+            rotulo="Solicitações pendentes"
+            valor={pendingIntakeContracts.length}
+            detalhe={
+              inAnalysisIntakeContracts.length > 0
+                ? `+ ${inAnalysisIntakeContracts.length} em análise jurídica`
+                : unforwardedApprovedProposals.length > 0
+                ? `+ ${unforwardedApprovedProposals.length} aprovada(s) no CRM`
+                : 'Recebidas do CRM aguardando triagem'
+            }
+            icone={Inbox}
+            tom="marca"
+            corDoValor="marca"
+            seta
             onClick={() =>
-              navigateTo('juridico-contratos', {
+              navigateTo('juridico-pendentes', {
                 contractsTab: 'Cliente',
                 contractsStatusFilter:
                   pendingIntakeContracts.length > 0
@@ -1075,69 +1046,43 @@ export const LegalOverviewView: React.FC = () => {
                 contractsCompanyFilter: companyFilter,
               })
             }
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-sky-600 rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">Solicitações pendentes</span>
-              <Inbox className="w-4 h-4 text-sky-600 shrink-0" />
-            </div>
-            <div className="text-2xl font-bold text-sky-700 mt-1.5 tabular-nums">
-              {pendingIntakeContracts.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span className="truncate">
-                {inAnalysisIntakeContracts.length > 0
-                  ? `+ ${inAnalysisIntakeContracts.length} em análise jurídica`
-                  : unforwardedApprovedProposals.length > 0
-                  ? `+ ${unforwardedApprovedProposals.length} aprovada(s) no CRM`
-                  : 'Recebidas do CRM aguardando triagem'}
-              </span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 5: Contratos próximos do vencimento */}
-          <button
-            type="button"
-            onClick={() =>
-              goToContracts(
-                expiring90List.length > 0 ? expiring90List : expiredNotClosedList,
-                {
-                  expiry: expiring90List.length > 0 ? 'ate-90' : 'vencidos',
-                }
-              )
+          />
+          <CartaoDeNumero
+            rotulo="Próximos do vencimento"
+            valor={expiring90List.length}
+            detalhe={`Vencimento até 90d${
+              expiredNotClosedList.length > 0 ? ` · +${expiredNotClosedList.length} vencido(s)` : ''
+            }`}
+            icone={CalendarClock}
+            tom="atencao"
+            corDoValor={
+              expiring90List.length > 0 || expiredNotClosedList.length > 0 ? 'atencao' : 'padrao'
             }
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-amber-600 rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">
-                Próximos do vencimento
-              </span>
-              <CalendarClock className="w-4 h-4 text-amber-600 shrink-0" />
-            </div>
-            <div
-              className={`text-2xl font-bold mt-1.5 tabular-nums ${
-                expiring90List.length > 0 || expiredNotClosedList.length > 0
-                  ? 'text-amber-700'
-                  : 'text-slate-900'
-              }`}
-            >
-              {expiring90List.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>
-                Vencimento até 90d
-                {expiredNotClosedList.length > 0
-                  ? ` · +${expiredNotClosedList.length} vencido(s)`
-                  : ''}
-              </span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 6: Obrigações pendentes do Jurídico */}
-          <button
-            type="button"
+            seta
+            onClick={() =>
+              goToContracts(expiring90List.length > 0 ? expiring90List : expiredNotClosedList, {
+                expiry: expiring90List.length > 0 ? 'ate-90' : 'vencidos',
+              })
+            }
+          />
+          <CartaoDeNumero
+            rotulo="Obrigações pendentes (Jurídico)"
+            valor={openJuridicoObligations.length}
+            detalhe={
+              overdueJuridicoObligations.length > 0
+                ? `${overdueJuridicoObligations.length} atrasada(s) · Exclusivo Jurídico`
+                : 'Exclusivo departamento Jurídico'
+            }
+            icone={ClipboardList}
+            tom="urgente"
+            corDoValor={
+              overdueJuridicoObligations.length > 0
+                ? 'urgente'
+                : openJuridicoObligations.length > 0
+                ? 'atencao'
+                : 'padrao'
+            }
+            seta
             onClick={() =>
               goToControlSub(
                 openJuridicoObligations.map((o) => o.contratoId),
@@ -1145,38 +1090,15 @@ export const LegalOverviewView: React.FC = () => {
                 { obrStatus: 'PendentesTodas' }
               )
             }
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-red-600 rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">
-                Obrigações pendentes (Jurídico)
-              </span>
-              <ClipboardList className="w-4 h-4 text-red-600 shrink-0" />
-            </div>
-            <div
-              className={`text-2xl font-bold mt-1.5 tabular-nums ${
-                overdueJuridicoObligations.length > 0
-                  ? 'text-red-700'
-                  : openJuridicoObligations.length > 0
-                  ? 'text-amber-700'
-                  : 'text-slate-900'
-              }`}
-            >
-              {openJuridicoObligations.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>
-                {overdueJuridicoObligations.length > 0
-                  ? `${overdueJuridicoObligations.length} atrasada(s) · Exclusivo Jurídico`
-                  : 'Exclusivo departamento Jurídico'}
-              </span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 7: Reajustes pendentes */}
-          <button
-            type="button"
+          />
+          <CartaoDeNumero
+            rotulo="Reajustes pendentes"
+            valor={pendingAdjustmentsList.length}
+            detalhe="Aguardando análise de índice"
+            icone={RefreshCw}
+            tom="atencao"
+            corDoValor={pendingAdjustmentsList.length > 0 ? 'atencao' : 'padrao'}
+            seta
             onClick={() =>
               goToControlSub(
                 pendingAdjustmentsList.map((a) => a.contratoId),
@@ -1184,76 +1106,44 @@ export const LegalOverviewView: React.FC = () => {
                 { adjStatus: 'Pendente de análise' }
               )
             }
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-amber-600 rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">Reajustes pendentes</span>
-              <RefreshCw className="w-4 h-4 text-amber-600 shrink-0" />
-            </div>
-            <div
-              className={`text-2xl font-bold mt-1.5 tabular-nums ${
-                pendingAdjustmentsList.length > 0 ? 'text-amber-700' : 'text-slate-900'
-              }`}
-            >
-              {pendingAdjustmentsList.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>Aguardando análise de índice</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
-
-          {/* KPI 8: Decisões de continuidade pendentes */}
-          <button
-            type="button"
+          />
+          <CartaoDeNumero
+            rotulo="Continuidade pendente"
+            valor={pendingContinuityWindowList.length}
+            detalhe="Sem decisão formal (≤ 90d / análise)"
+            icone={Repeat}
+            tom="atencao"
+            corDoValor={pendingContinuityWindowList.length > 0 ? 'atencao' : 'padrao'}
+            seta
             onClick={() =>
               goToControlSub(
                 pendingContinuityWindowList.map((c) => c.id),
                 'continuidade'
               )
             }
-            className="text-left bg-white border border-slate-200 border-t-2 border-t-orange-600 rounded-lg p-4 hover:border-slate-300 hover:bg-slate-50/60 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B56B5]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">
-                Continuidade pendente
-              </span>
-              <Repeat className="w-4 h-4 text-orange-600 shrink-0" />
-            </div>
-            <div
-              className={`text-2xl font-bold mt-1.5 tabular-nums ${
-                pendingContinuityWindowList.length > 0 ? 'text-orange-700' : 'text-slate-900'
-              }`}
-            >
-              {pendingContinuityWindowList.length}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-              <span>Sem decisão formal (≤ 90d / análise)</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-[#1B56B5] shrink-0" />
-            </div>
-          </button>
+          />
         </div>
       </section>
 
       {/* ÁREA 2 — GRÁFICOS DE DISTRIBUIÇÃO DA CARTEIRA */}
       <section aria-label="Distribuição da carteira contratual" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Distribuição da Carteira
           </h2>
-          <span className="text-[11px] text-slate-500">
+          <span className="text-xs text-muted-foreground">
             Clique em qualquer segmento ou barra para abrir os registros filtrados
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Gráfico 1 — Contratos por situação (Rosca + solicitações pendentes separadas) */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2 mb-4">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Contratos por situação</h3>
-                  <p className="text-xs text-slate-500">
+                  <h3 className="text-sm font-semibold text-foreground">Contratos por situação</h3>
+                  <p className="text-xs text-muted-foreground">
                     Ciclo formal dos contratos cadastrados
                   </p>
                 </div>
@@ -1268,44 +1158,44 @@ export const LegalOverviewView: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                navigateTo('juridico-contratos', {
+                navigateTo('juridico-pendentes', {
                   contractsTab: 'Cliente',
                   contractsStatusFilter: 'Solicitação pendente',
                   contractsCompanyFilter: companyFilter,
                 })
               }
-              className="mt-4 pt-3 border-t border-slate-200 w-full flex items-center justify-between gap-2 text-left text-xs hover:text-[#1B56B5] group"
+              className="mt-4 pt-3 border-t border-border w-full flex items-center justify-between gap-2 text-left text-xs hover:text-primary group"
             >
-              <span className="flex items-center gap-2 text-slate-600 group-hover:text-[#1B56B5]">
-                <Inbox className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <span className="flex items-center gap-2 text-muted-foreground group-hover:text-primary">
+                <Inbox className="w-3.5 h-3.5 text-serie-b-texto shrink-0" />
                 <span>Solicitações pendentes / em análise (fora da carteira formal):</span>
               </span>
-              <span className="font-mono font-semibold text-sky-700 tabular-nums shrink-0">
+              <span className="font-mono font-semibold text-serie-b-texto tabular-nums shrink-0">
                 {pendingIntakeContracts.length + inAnalysisIntakeContracts.length}
               </span>
             </button>
           </article>
 
           {/* Gráfico 2 — Contratos por empresa (Barras verticais) */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Contratos por empresa</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-semibold text-foreground">Contratos por empresa</h3>
+                <p className="text-xs text-muted-foreground">
                   Concentração entre EBCO, Techscan e Seabox
                 </p>
               </div>
-              <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+              <Building2 className="w-4 h-4 text-muted-foreground/70 shrink-0" />
             </div>
             <VerticalBarChart data={companyChartData} />
           </article>
 
           {/* Gráfico 3 — Contratos por tipo (Barras horizontais dinâmicas) */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Contratos por tipo</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-semibold text-foreground">Contratos por tipo</h3>
+                <p className="text-xs text-muted-foreground">
                   Tipos contratuais efetivamente cadastrados
                 </p>
               </div>
@@ -1318,25 +1208,25 @@ export const LegalOverviewView: React.FC = () => {
       {/* ÁREA 3 — GRÁFICOS DE ACOMPANHAMENTO E CONTROLE */}
       <section aria-label="Acompanhamento e controle" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Acompanhamento e Controle
           </h2>
-          <span className="text-[11px] text-slate-500">
+          <span className="text-xs text-muted-foreground">
             Indicadores operacionais alinhados às regras de vigência, Jurídico e continuidade
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Gráfico 4 — Vencimentos contratuais */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Vencimentos contratuais</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-semibold text-foreground">Vencimentos contratuais</h3>
+                <p className="text-xs text-muted-foreground">
                   Distribuição por faixa de vencimento (exclui contratos encerrados)
                 </p>
               </div>
-              <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums">
+              <span className="text-xs font-mono font-semibold text-foreground tabular-nums">
                 {nonClosedContracts.length} ativo(s)
               </span>
             </div>
@@ -1344,18 +1234,18 @@ export const LegalOverviewView: React.FC = () => {
           </article>
 
           {/* Gráfico 5 — Obrigações contratuais (Exclusivo Jurídico) */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between gap-2 mb-4">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-semibold text-foreground">
                     Obrigações contratuais — Jurídico
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     Exclusivamente obrigações sob responsabilidade do departamento Jurídico
                   </p>
                 </div>
-                <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums">
+                <span className="text-xs font-mono font-semibold text-foreground tabular-nums">
                   {juridicoObligations.length} total
                 </span>
               </div>
@@ -1369,15 +1259,15 @@ export const LegalOverviewView: React.FC = () => {
           </article>
 
           {/* Gráfico 6 — Reajustes contratuais */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Reajustes contratuais</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-semibold text-foreground">Reajustes contratuais</h3>
+                <p className="text-xs text-muted-foreground">
                   Eventos de reajuste cadastrados nos contratos filtrados
                 </p>
               </div>
-              <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums">
+              <span className="text-xs font-mono font-semibold text-foreground tabular-nums">
                 {filteredAdjustments.length} registro(s)
               </span>
             </div>
@@ -1388,15 +1278,15 @@ export const LegalOverviewView: React.FC = () => {
           </article>
 
           {/* Gráfico 7 — Continuidade contratual */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Continuidade contratual</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-semibold text-foreground">Continuidade contratual</h3>
+                <p className="text-xs text-muted-foreground">
                   Separa contratos sem decisão registrada daqueles com definição formalizada
                 </p>
               </div>
-              <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums">
+              <span className="text-xs font-mono font-semibold text-foreground tabular-nums">
                 {filteredContracts.length} contrato(s)
               </span>
             </div>
@@ -1404,24 +1294,24 @@ export const LegalOverviewView: React.FC = () => {
           </article>
 
           {/* Gráfico 8 — Documentos controlados (largura total em 2 colunas ou card dedicado) */}
-          <article className="bg-white border border-slate-200 rounded-lg p-5 lg:col-span-2">
+          <article className="bg-card border border-border rounded-3xl shadow-cartao p-5 lg:col-span-2">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
               <div className="lg:col-span-5 space-y-2">
                 <div className="flex items-center gap-2">
-                  <FileCheck2 className="w-4 h-4 text-[#1B56B5]" />
-                  <h3 className="text-sm font-semibold text-slate-900">Documentos controlados</h3>
+                  <FileCheck2 className="w-4 h-4 text-primary" />
+                  <h3 className="text-sm font-semibold text-foreground">Documentos controlados</h3>
                 </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   Situação das apólices, certidões, garantias, ARTs e licenças vinculadas aos contratos filtrados. Documentos vencidos ou pendentes de atualização bloqueiam a regularidade no encerramento.
                 </p>
-                <div className="pt-2 flex flex-wrap items-center gap-4 text-xs text-slate-600 tabular-nums">
+                <div className="pt-2 flex flex-wrap items-center gap-4 text-xs text-muted-foreground tabular-nums">
                   <span>
                     Total monitorado:{' '}
-                    <strong className="text-slate-900">{filteredDocs.length}</strong>
+                    <strong className="text-foreground">{filteredDocs.length}</strong>
                   </span>
                   <span>
                     Exigem atenção:{' '}
-                    <strong className="text-red-700">
+                    <strong className="text-urgente-forte">
                       {docsVencidos.length + docsProx.length + docsPendente.length}
                     </strong>
                   </span>
@@ -1443,42 +1333,42 @@ export const LegalOverviewView: React.FC = () => {
       {/* ÁREA 4 — ALERTAS E INFORMAÇÕES QUE EXIGEM ATENÇÃO */}
       <section
         aria-label="Alertas prioritários do Jurídico"
-        className="bg-white border border-slate-200 rounded-lg overflow-hidden"
+        className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden"
       >
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-b border-border flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-red-600" />
-            <h2 className="text-sm font-semibold text-slate-900">
+            <ShieldAlert className="w-4 h-4 text-urgente" />
+            <h2 className="text-sm font-semibold text-foreground">
               Alertas e Informações que Exigem Atenção
             </h2>
           </div>
-          <span className="text-xs text-slate-500 tabular-nums">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {priorityAlerts.length} frente(s) ativa(s) de atenção
           </span>
         </div>
 
         {priorityAlerts.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
-            <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+          <div className="p-8 text-center text-sm text-muted-foreground flex flex-col items-center gap-2">
+            <CheckCircle2 className="w-6 h-6 text-bom" />
             <span>
               Nenhuma pendência crítica ou alerta operacional para os filtros selecionados.
             </span>
           </div>
         ) : (
-          <div className="divide-y divide-slate-200">
+          <div className="divide-y divide-border">
             {priorityAlerts.map((alert) => {
               const isCritical = alert.severity === 'Crítico';
               return (
                 <div
                   key={alert.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors"
+                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/40 transition-colors"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div
-                      className={`mt-0.5 p-1.5 rounded-md shrink-0 ${
+                      className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
                         isCritical
-                          ? 'bg-red-50 text-red-700'
-                          : 'bg-amber-50 text-amber-700'
+                          ? 'bg-urgente-suave text-urgente-forte'
+                          : 'bg-atencao-suave text-atencao-forte'
                       }`}
                     >
                       {isCritical ? (
@@ -1490,20 +1380,20 @@ export const LegalOverviewView: React.FC = () => {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`text-[11px] font-semibold uppercase tracking-wide ${
-                            isCritical ? 'text-red-700' : 'text-amber-700'
+                          className={`text-xs font-semibold uppercase tracking-wide ${
+                            isCritical ? 'text-urgente-forte' : 'text-atencao-forte'
                           }`}
                         >
                           {alert.severity}
                         </span>
-                        <span className="text-slate-300" aria-hidden="true">
+                        <span className="text-muted-foreground/50" aria-hidden="true">
                           ·
                         </span>
-                        <span className="text-sm font-semibold text-slate-900">
+                        <span className="text-sm font-semibold text-foreground">
                           {alert.title}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5">{alert.description}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">{alert.description}</p>
                     </div>
                   </div>
 
@@ -1511,12 +1401,12 @@ export const LegalOverviewView: React.FC = () => {
                     <div className="text-right">
                       <span
                         className={`text-lg font-bold tabular-nums ${
-                          isCritical ? 'text-red-700' : 'text-amber-700'
+                          isCritical ? 'text-urgente-forte' : 'text-atencao-forte'
                         }`}
                       >
                         {alert.count}
                       </span>
-                      <span className="text-[11px] text-slate-500 block">
+                      <span className="text-xs text-muted-foreground block">
                         {alert.count === 1 ? 'ocorrência' : 'ocorrências'}
                       </span>
                     </div>
@@ -1524,7 +1414,7 @@ export const LegalOverviewView: React.FC = () => {
                     <button
                       type="button"
                       onClick={alert.onClick}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-xl hover:bg-primary/12 transition-colors whitespace-nowrap"
                     >
                       <span>{alert.targetLabel}</span>
                       <ArrowRight className="w-3.5 h-3.5" />

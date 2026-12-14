@@ -36,13 +36,13 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
       size="xl"
       footer={
         <>
-          <span className="mr-auto text-xs text-amber-700">
+          <span className="mr-auto text-xs text-atencao-forte">
             Documento demonstrativo gerado em ambiente local — não representa envio ou arquivo definitivo.
           </span>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
           >
             <Printer className="w-4 h-4" />
             <span>Imprimir / Salvar PDF</span>
@@ -50,45 +50,45 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+            className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
           >
             Fechar
           </button>
         </>
       }
     >
-      <div className="border border-slate-300 rounded-md p-8 bg-white space-y-6 text-sm text-slate-800">
+      <div className="border border-input rounded-lg p-8 bg-card space-y-6 text-sm text-foreground">
         {/* Document Header */}
-        <div className="flex items-start justify-between border-b-2 border-[#14366B] pb-4">
+        <div className="flex items-start justify-between border-b-2 border-primary pb-4">
           <div>
-            <div className="font-display font-bold text-lg text-[#14366B]">
+            <div className="font-sans font-bold text-lg text-primary">
               {company.razaoSocial}
             </div>
-            <div className="text-xs text-slate-500 font-mono">CNPJ: {company.cnpj}</div>
+            <div className="text-xs text-muted-foreground font-mono">CNPJ: {company.cnpj}</div>
           </div>
           <div className="text-right">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Proposta Comercial
             </div>
-            <div className="font-mono font-bold text-base text-slate-900">
+            <div className="font-mono font-bold text-base text-foreground">
               {proposal.numero} · {proposal.versao}
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-muted-foreground">
               Emissão: {formatDateBR(proposal.dataEmissao)} · Validade: {formatDateBR(proposal.validade)}
             </div>
           </div>
         </div>
 
         {/* Client Info */}
-        <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded border border-slate-200 text-xs">
+        <div className="grid grid-cols-2 gap-4 bg-muted/50 p-4 rounded-md border border-border text-xs">
           <div>
-            <div className="font-semibold text-slate-700 mb-1">CONTRATANTE / CLIENTE</div>
-            <div className="font-medium text-slate-900">{client?.razaoSocial || '—'}</div>
+            <div className="font-semibold text-foreground mb-1">CONTRATANTE / CLIENTE</div>
+            <div className="font-medium text-foreground">{client?.razaoSocial || '—'}</div>
             <div>CNPJ: {client?.cnpj || '—'}</div>
             <div>{client?.cidadeUf || ''}</div>
           </div>
           <div>
-            <div className="font-semibold text-slate-700 mb-1">REFERÊNCIA COMERCIAL</div>
+            <div className="font-semibold text-foreground mb-1">REFERÊNCIA COMERCIAL</div>
             <div>Responsável: {proposal.responsavelComercial}</div>
             <div>Oportunidade: {opportunity ? `${opportunity.codigo} — ${opportunity.titulo}` : '—'}</div>
             <div>Situação atual: {proposal.situacao}</div>
@@ -97,17 +97,17 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
 
         {/* Object */}
         <div>
-          <h4 className="font-semibold text-slate-900 mb-1">1. Objeto da Proposta</h4>
-          <p className="font-medium text-slate-800 mb-1">{proposal.titulo}</p>
-          <p className="text-slate-600 leading-relaxed">{proposal.descricaoSolucao}</p>
+          <h4 className="font-semibold text-foreground mb-1">1. Objeto da Proposta</h4>
+          <p className="font-medium text-foreground mb-1">{proposal.titulo}</p>
+          <p className="text-muted-foreground leading-relaxed">{proposal.descricaoSolucao}</p>
         </div>
 
         {/* Scope table */}
         <div>
-          <h4 className="font-semibold text-slate-900 mb-2">2. Escopo e Valores</h4>
-          <table className="w-full text-left border-collapse border border-slate-200 text-xs">
+          <h4 className="font-semibold text-foreground mb-2">2. Escopo e Valores</h4>
+          <table className="w-full text-left border-collapse border border-border text-xs">
             <thead>
-              <tr className="bg-slate-100 border-b border-slate-200">
+              <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                 <th className="p-2">Tipo</th>
                 <th className="p-2">Descrição</th>
                 <th className="p-2 text-right">Qtd</th>
@@ -116,7 +116,7 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
                 <th className="p-2 text-right">Total</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-border">
               {proposal.itens.map((it) => {
                 const lineTotal =
                   it.quantidade * it.valorUnitario * (1 - (it.descontoPercentual || 0) / 100);
@@ -133,11 +133,11 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
               })}
             </tbody>
             <tfoot>
-              <tr className="bg-slate-50 font-semibold">
+              <tr className="bg-muted/50 font-semibold">
                 <td colSpan={5} className="p-2.5 text-right">
                   Valor Total da Proposta:
                 </td>
-                <td className="p-2.5 text-right font-mono text-sm text-[#14366B] tabular-nums">
+                <td className="p-2.5 text-right font-mono text-sm text-primary tabular-nums">
                   {formatCurrency(total)}
                 </td>
               </tr>
@@ -147,7 +147,7 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
 
         {/* Commercial terms */}
         <div className="space-y-1.5 text-xs">
-          <h4 className="text-sm font-semibold text-slate-900 mb-1">3. Condições Comerciais</h4>
+          <h4 className="text-sm font-semibold text-foreground mb-1">3. Condições Comerciais</h4>
           <p><span className="font-semibold">Precificação:</span> {proposal.modeloPrecificacao}</p>
           <p><span className="font-semibold">Pagamento:</span> {proposal.condicoesPagamento} ({proposal.parcelas})</p>
           <p><span className="font-semibold">Prazos de entrega:</span> {proposal.prazosEntrega}</p>

@@ -3,6 +3,9 @@ import { Eye, Pencil, Plus, Search, Truck } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { EntityStatus, Supplier } from '../../types/estos';
 import { StatusBadge } from '../ui/StatusBadge';
+import { EstadoVazio } from '../ui/EstadoVazio';
+import { Botao } from '../ui/Botao';
+import { Cabecalho } from '../layout/Cabecalho';
 import { SupplierFormModal } from './SupplierFormModal';
 
 export const SuppliersListView: React.FC = () => {
@@ -36,45 +39,40 @@ export const SuppliersListView: React.FC = () => {
   }, [suppliers, search, statusFilter, categoryFilter]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-            <span>CRM</span>
-            <span aria-hidden="true">·</span>
-            <span>Cadastro Central Compartilhado</span>
-          </div>
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Fornecedores</h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingSupplier(null);
-            setModalOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Novo fornecedor</span>
-        </button>
-      </div>
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        titulo="Fornecedores"
+        descricao="Cadastro Central Compartilhado"
+        acoes={
+          <Botao
+            variante="laranja" tamanho="grande"
+            onClick={() => {
+              setEditingSupplier(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus />
+            <span>Novo fornecedor</span>
+          </Botao>
+        }
+      />
 
       {/* Filters */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center gap-3">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[260px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por razão social, nome fantasia, CNPJ ou categoria..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+            className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
           />
         </div>
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+          className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
         >
           <option value="Todas">Todas as categorias</option>
           {categories.map((cat) => (
@@ -86,7 +84,7 @@ export const SuppliersListView: React.FC = () => {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'Todos' | EntityStatus)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+          className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
         >
           <option value="Todos">Todas as situações</option>
           <option value="Ativo">Ativo</option>
@@ -95,17 +93,14 @@ export const SuppliersListView: React.FC = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="py-14 px-6 text-center">
-            <Truck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="text-sm font-medium text-slate-700">Nenhum fornecedor encontrado</p>
-          </div>
+          <EstadoVazio semMoldura icone={Truck} titulo="Nenhum fornecedor encontrado" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="tabela w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-3 px-4">Razão social / Nome fantasia</th>
                   <th className="py-3 px-4">CNPJ</th>
                   <th className="py-3 px-4">Categoria</th>
@@ -116,20 +111,20 @@ export const SuppliersListView: React.FC = () => {
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-border text-sm">
                 {filtered.map((sup) => {
                   const primary = sup.contatos.find((c) => c.principal) || sup.contatos[0];
                   return (
-                    <tr key={sup.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr key={sup.id} className="hover:bg-muted/40 transition-colors">
                       <td className="py-3 px-4">
                         <button
                           type="button"
                           onClick={() => openSupplier(sup.id)}
-                          className="text-left font-medium text-[#1B56B5] hover:underline"
+                          className="text-left font-medium text-primary hover:underline"
                         >
                           {sup.razaoSocial}
                         </button>
-                        <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                        <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
                           <span>{sup.nomeFantasia}</span>
                           {sup.tambemClienteId && (
                             <>
@@ -137,7 +132,7 @@ export const SuppliersListView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openClient(sup.tambemClienteId!)}
-                                className="text-slate-600 hover:text-[#1B56B5] underline decoration-dotted"
+                                className="text-muted-foreground hover:text-primary underline decoration-dotted"
                               >
                                 Também cliente
                               </button>
@@ -145,13 +140,13 @@ export const SuppliersListView: React.FC = () => {
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono text-xs text-foreground tabular-nums whitespace-nowrap">
                         {sup.cnpj}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">{sup.categoria}</td>
-                      <td className="py-3 px-4 text-slate-800">{primary?.nome || '—'}</td>
-                      <td className="py-3 px-4 text-slate-600 text-xs">{primary?.email || '—'}</td>
-                      <td className="py-3 px-4 text-slate-600 text-xs tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-foreground">{sup.categoria}</td>
+                      <td className="py-3 px-4 text-foreground">{primary?.nome || '—'}</td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs">{primary?.email || '—'}</td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs tabular-nums whitespace-nowrap">
                         {primary?.telefone || '—'}
                       </td>
                       <td className="py-3 px-4">
@@ -162,7 +157,7 @@ export const SuppliersListView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openSupplier(sup.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>Abrir</span>
@@ -173,7 +168,7 @@ export const SuppliersListView: React.FC = () => {
                               setEditingSupplier(sup);
                               setModalOpen(true);
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Editar</span>

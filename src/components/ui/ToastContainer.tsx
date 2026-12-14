@@ -2,45 +2,47 @@ import React from 'react';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 
+// Aviso flutuante nos tons do estOS-base: cartão com cantos de 16px e sombra alta, o ícone
+// num ladrilho do tom. No celular fica acima da barra do pé.
+const TOM = {
+  success: { Icone: CheckCircle2, ladrilho: 'bg-bom/10 text-bom-forte', borda: 'border-bom/25' },
+  warning: { Icone: AlertTriangle, ladrilho: 'bg-atencao/10 text-atencao-forte', borda: 'border-atencao/30' },
+  error: { Icone: XCircle, ladrilho: 'bg-urgente/10 text-urgente-forte', borda: 'border-urgente/25' },
+  info: { Icone: Info, ladrilho: 'bg-primary/10 text-primary', borda: 'border-primary/15' },
+} as const;
+
 export const ToastContainer: React.FC = () => {
   const { toasts, dismissToast } = useEstOS();
 
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-md w-full pointer-events-none">
+    <div
+      className="pointer-events-none fixed right-4 bottom-[calc(1rem+var(--altura-da-barra-do-celular))] z-[60] flex w-[calc(100%-2rem)] max-w-md flex-col gap-2"
+      role="status"
+      aria-live="polite"
+    >
       {toasts.map((toast) => {
-        const iconMap = {
-          success: <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />,
-          warning: <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />,
-          error: <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />,
-          info: <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />,
-        };
-        const borderMap = {
-          success: 'border-emerald-200',
-          warning: 'border-amber-200',
-          error: 'border-red-200',
-          info: 'border-blue-200',
-        };
+        const { Icone, ladrilho, borda } = TOM[toast.type];
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto bg-white border ${borderMap[toast.type]} shadow-lg rounded-lg px-4 py-3 flex items-start gap-3`}
+            className={`janela-que-entra pointer-events-auto flex items-start gap-3 rounded-2xl border bg-card px-4 py-3 text-card-foreground shadow-cartao-alta ${borda}`}
           >
-            {iconMap[toast.type]}
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-slate-900">{toast.title}</p>
-              {toast.description && (
-                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{toast.description}</p>
-              )}
+            <span className={`grid size-8 shrink-0 place-items-center rounded-xl ${ladrilho}`}>
+              <Icone className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <p className="text-sm font-medium text-foreground">{toast.title}</p>
+              {toast.description && <p className="mt-0.5 text-xs text-muted-foreground">{toast.description}</p>}
             </div>
             <button
               type="button"
               onClick={() => dismissToast(toast.id)}
-              className="text-slate-400 hover:text-slate-600 p-0.5"
+              className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-4 focus-visible:ring-ring/25"
               aria-label="Fechar notificação"
             >
-              <X className="w-4 h-4" />
+              <X className="size-4" />
             </button>
           </div>
         );

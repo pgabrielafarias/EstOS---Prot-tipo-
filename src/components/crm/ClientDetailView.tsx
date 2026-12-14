@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -26,6 +25,8 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
+import { Botao } from '../ui/Botao';
+import { Cabecalho } from '../layout/Cabecalho';
 import { ClientFormModal } from './ClientFormModal';
 import { ProposalFormModal } from './ProposalFormModal';
 
@@ -34,12 +35,12 @@ const COLUMN_ITEMS_PER_PAGE = 2;
 const HISTORY_PER_PAGE = 3;
 
 const OPPORTUNITY_STAGE_STYLES: Record<Opportunity['estagio'], string> = {
-  Qualificação: 'bg-slate-100 text-slate-700 border-slate-200',
-  'Levantamento Técnico': 'bg-sky-50 text-sky-800 border-sky-200',
-  'Proposta em Elaboração': 'bg-blue-50 text-blue-800 border-blue-200',
-  Negociação: 'bg-amber-50 text-amber-800 border-amber-200',
-  Ganha: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  Perdida: 'bg-red-50 text-red-800 border-red-200',
+  Qualificação: 'bg-muted text-foreground border-border',
+  'Levantamento Técnico': 'bg-serie-b/10 text-serie-b-texto border-serie-b/30',
+  'Proposta em Elaboração': 'bg-primary/8 text-primary border-primary/20',
+  Negociação: 'bg-atencao-suave text-atencao-forte border-atencao/30',
+  Ganha: 'bg-bom-suave text-bom-forte border-bom/25',
+  Perdida: 'bg-urgente-suave text-urgente-forte border-urgente/25',
 };
 
 function parseHistoryTimestamp(value: string): number {
@@ -68,7 +69,7 @@ const CompactPager: React.FC<CompactPagerProps> = ({
   if (totalPages <= 1 && !onViewAll) return null;
 
   return (
-    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       {totalPages > 1 ? (
         <div className="inline-flex items-center gap-1">
           <button
@@ -76,11 +77,11 @@ const CompactPager: React.FC<CompactPagerProps> = ({
             onClick={() => onPageChange(Math.max(1, page - 1))}
             disabled={page <= 1}
             aria-label="Página anterior"
-            className="p-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="p-0.5 rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
-          <span className="px-1 font-mono tabular-nums text-slate-600">
+          <span className="px-1 font-mono tabular-nums text-muted-foreground">
             {page}/{totalPages}
           </span>
           <button
@@ -88,7 +89,7 @@ const CompactPager: React.FC<CompactPagerProps> = ({
             onClick={() => onPageChange(Math.min(totalPages, page + 1))}
             disabled={page >= totalPages}
             aria-label="Próxima página"
-            className="p-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="p-0.5 rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
@@ -103,7 +104,7 @@ const CompactPager: React.FC<CompactPagerProps> = ({
         <button
           type="button"
           onClick={onViewAll}
-          className="font-medium text-[#1B56B5] hover:underline whitespace-nowrap"
+          className="font-medium text-primary hover:underline whitespace-nowrap"
         >
           {viewAllLabel} ({totalItems})
         </button>
@@ -181,12 +182,12 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
 
   if (!client) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-8 text-center">
-        <p className="text-sm text-slate-600">Cliente não encontrado.</p>
+      <div className="bg-card border border-border rounded-3xl shadow-cartao p-8 text-center">
+        <p className="text-sm text-muted-foreground">Cliente não encontrado.</p>
         <button
           type="button"
           onClick={() => navigateTo('crm-clientes')}
-          className="mt-3 text-sm font-medium text-[#1B56B5] hover:underline"
+          className="mt-3 text-sm font-medium text-primary hover:underline"
         >
           Voltar para lista de clientes
         </button>
@@ -254,32 +255,19 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
   };
 
   return (
-    <div className="space-y-3">
-      {/* BLOCO 1 — Cabeçalho compacto do cliente */}
-      <header className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigateTo('crm-clientes')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#1B56B5] transition-colors shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Clientes</span>
-            </button>
-            <span className="text-slate-300 text-xs" aria-hidden="true">
-              /
-            </span>
-            <h1 className="text-lg lg:text-xl font-semibold text-slate-900 tracking-tight leading-tight truncate">
-              {client.razaoSocial}
-            </h1>
-            <StatusBadge status={client.situacao} />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1">
-            <span className="font-medium text-slate-700">{client.nomeFantasia}</span>
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        voltar={{
+          rotulo: 'Clientes',
+          aoVoltar: () => navigateTo('crm-clientes'),
+        }}
+        titulo={client.razaoSocial}
+        aoLadoDoTitulo={<StatusBadge status={client.situacao} />}
+        descricao={
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="font-medium text-foreground">{client.nomeFantasia}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono text-slate-700">{client.cnpj}</span>
+            <span className="font-mono text-foreground">{client.cnpj}</span>
             <span aria-hidden="true">·</span>
             <span>{client.segmento}</span>
             {client.tambemFornecedorId && (
@@ -288,79 +276,75 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 <button
                   type="button"
                   onClick={() => openSupplier(client.tambemFornecedorId!)}
-                  className="inline-flex items-center gap-1 text-[#1B56B5] font-medium hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                 >
-                  <Truck className="w-3.5 h-3.5" />
+                  <Truck className="size-3.5" />
                   <span>Abrir perfil como Fornecedor</span>
                 </button>
               </>
             )}
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setEditOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            <span>Editar cadastro</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedOppIdForProp(clientOpps[0]?.id);
-              setPropModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796] transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nova proposta</span>
-          </button>
-        </div>
-      </header>
+        }
+        acoes={
+          <>
+            <Botao variante="contorno" onClick={() => setEditOpen(true)}>
+              <Pencil />
+              <span>Editar cadastro</span>
+            </Botao>
+            <Botao
+              variante="laranja" tamanho="grande"
+              onClick={() => {
+                setSelectedOppIdForProp(clientOpps[0]?.id);
+                setPropModalOpen(true);
+              }}
+            >
+              <Plus />
+              <span>Nova proposta</span>
+            </Botao>
+          </>
+        }
+      />
 
       {/* BLOCO 2 — Dados cadastrais e Contatos lado a lado */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
         {/* Coluna esquerda — Dados cadastrais */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
-          <div className="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-              <Building2 className="w-4 h-4 text-[#14366B]" />
+        <div className="lg:col-span-5 bg-card border border-border rounded-3xl shadow-cartao overflow-hidden flex flex-col">
+          <div className="px-3.5 py-2 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+              <Building2 className="w-4 h-4 text-primary" />
               <h2>Dados cadastrais</h2>
             </div>
-            <span className="text-[11px] font-medium text-slate-500">
+            <span className="text-xs font-medium text-muted-foreground">
               {client.cidadeUf || 'Cadastro CRM'}
             </span>
           </div>
           <dl className="px-3.5 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs flex-1 content-start">
             <div className="min-w-0">
-              <dt className="text-[11px] text-slate-500">Razão social</dt>
-              <dd className="font-medium text-slate-900 truncate" title={client.razaoSocial}>
+              <dt className="text-xs text-muted-foreground">Razão social</dt>
+              <dd className="font-medium text-foreground truncate" title={client.razaoSocial}>
                 {client.razaoSocial}
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-slate-500">Nome fantasia</dt>
-              <dd className="font-medium text-slate-800 truncate" title={client.nomeFantasia}>
+              <dt className="text-xs text-muted-foreground">Nome fantasia</dt>
+              <dd className="font-medium text-foreground truncate" title={client.nomeFantasia}>
                 {client.nomeFantasia}
               </dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-slate-500">CNPJ</dt>
-              <dd className="font-mono text-slate-800">{client.cnpj}</dd>
+              <dt className="text-xs text-muted-foreground">CNPJ</dt>
+              <dd className="font-mono text-foreground">{client.cnpj}</dd>
             </div>
             <div className="min-w-0">
-              <dt className="text-[11px] text-slate-500">Segmento</dt>
-              <dd className="text-slate-800 truncate" title={client.segmento}>
+              <dt className="text-xs text-muted-foreground">Segmento</dt>
+              <dd className="text-foreground truncate" title={client.segmento}>
                 {client.segmento}
               </dd>
             </div>
             <div className="sm:col-span-2 min-w-0">
-              <dt className="text-[11px] text-slate-500">Endereço</dt>
+              <dt className="text-xs text-muted-foreground">Endereço</dt>
               <dd
-                className="text-slate-800 truncate"
+                className="text-foreground truncate"
                 title={`${client.endereco || '—'}${client.cidadeUf ? ` — ${client.cidadeUf}` : ''}`}
               >
                 {client.endereco || '—'}
@@ -371,12 +355,12 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         </div>
 
         {/* Coluna direita — Contatos */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col">
-          <div className="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
+        <div className="lg:col-span-7 bg-card border border-border rounded-3xl shadow-cartao overflow-hidden flex flex-col">
+          <div className="px-3.5 py-2 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
             <div className="flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-[#14366B]" />
-              <h2 className="text-sm font-semibold text-slate-900">Contatos</h2>
-              <span className="text-xs font-mono text-slate-500">({client.contatos.length})</span>
+              <Users className="w-4 h-4 text-primary" />
+              <h2 className="text-sm font-semibold text-foreground">Contatos</h2>
+              <span className="text-xs font-mono text-muted-foreground">({client.contatos.length})</span>
             </div>
             <div className="flex items-center gap-3">
               <CompactPager
@@ -393,7 +377,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               <button
                 type="button"
                 onClick={() => setEditOpen(true)}
-                className="text-[11px] font-medium text-[#1B56B5] hover:underline whitespace-nowrap"
+                className="text-xs font-medium text-primary hover:underline whitespace-nowrap"
               >
                 Gerenciar contatos
               </button>
@@ -403,7 +387,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 bg-slate-50/40">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-1.5 px-3.5">Nome</th>
                   <th className="py-1.5 px-2.5">Cargo</th>
                   <th className="py-1.5 px-2.5">E-mail</th>
@@ -411,27 +395,27 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   <th className="py-1.5 px-3.5 text-right">Tipo</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-border/60">
                 {visibleContacts.map((ct) => (
-                  <tr key={ct.id} className="hover:bg-slate-50/60">
-                    <td className="py-2 px-3.5 font-medium text-slate-900 whitespace-nowrap">
+                  <tr key={ct.id} className="hover:bg-muted/30">
+                    <td className="py-2 px-3.5 font-medium text-foreground whitespace-nowrap">
                       {ct.nome}
                     </td>
-                    <td className="py-2 px-2.5 text-slate-600 max-w-[160px] truncate" title={ct.cargo}>
+                    <td className="py-2 px-2.5 text-muted-foreground max-w-[160px] truncate" title={ct.cargo}>
                       {ct.cargo || '—'}
                     </td>
-                    <td className="py-2 px-2.5 text-slate-600 max-w-[210px] truncate" title={ct.email}>
+                    <td className="py-2 px-2.5 text-muted-foreground max-w-[210px] truncate" title={ct.email}>
                       {ct.email || '—'}
                     </td>
-                    <td className="py-2 px-2.5 text-slate-600 tabular-nums whitespace-nowrap">
+                    <td className="py-2 px-2.5 text-muted-foreground tabular-nums whitespace-nowrap">
                       {ct.telefone || '—'}
                     </td>
                     <td className="py-2 px-3.5 text-right whitespace-nowrap">
                       <span
-                        className={`inline-block text-[11px] font-medium px-1.5 py-0.5 rounded ${
+                        className={`inline-block text-xs font-medium px-1.5 py-0.5 rounded-md ${
                           ct.principal
-                            ? 'bg-blue-50 text-[#1B56B5] border border-blue-200'
-                            : 'text-slate-500 bg-slate-100'
+                            ? 'bg-primary/8 text-primary border border-primary/20'
+                            : 'text-muted-foreground bg-muted'
                         }`}
                       >
                         {ct.principal ? 'Principal' : 'Secundário'}
@@ -448,49 +432,49 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
       {/* BLOCO 3 — Oportunidades, Propostas e Contratos em 3 colunas lado a lado */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
         {/* Coluna 1 — Oportunidades comerciais */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col min-w-0">
-          <div className="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
+        <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden flex flex-col min-w-0">
+          <div className="px-3.5 py-2 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
             <div className="flex items-center gap-1.5 min-w-0">
-              <Target className="w-4 h-4 text-[#14366B] shrink-0" />
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
+              <Target className="w-4 h-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground truncate">
                 Oportunidades comerciais
               </h2>
-              <span className="text-xs font-mono text-slate-500 shrink-0">
+              <span className="text-xs font-mono text-muted-foreground shrink-0">
                 ({clientOpps.length})
               </span>
             </div>
             <button
               type="button"
               onClick={() => setOppModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 shrink-0"
             >
               <Plus className="w-3 h-3" />
               <span>Nova oportunidade</span>
             </button>
           </div>
 
-          <div className="flex-1 divide-y divide-slate-100">
+          <div className="flex-1 divide-y divide-border/60">
             {clientOpps.length === 0 ? (
-              <div className="p-5 text-center text-xs text-slate-500">
+              <div className="p-5 text-center text-xs text-muted-foreground">
                 Nenhuma oportunidade registrada para este cliente.
               </div>
             ) : (
               visibleOpps.map((opp) => (
                 <div
                   key={opp.id}
-                  className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors min-w-0"
+                  className="px-3.5 py-2.5 hover:bg-muted/40 transition-colors min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-mono text-[11px] font-semibold text-slate-700">
+                      <span className="font-mono text-xs font-semibold text-foreground">
                         {opp.codigo}
                       </span>
-                      <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                      <span className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-muted text-foreground">
                         {opp.empresaGrupo}
                       </span>
                     </div>
                     <span
-                      className={`text-[11px] font-medium px-2 py-0.5 rounded border whitespace-nowrap ${
+                      className={`text-xs font-medium px-2 py-0.5 rounded-md border whitespace-nowrap ${
                         OPPORTUNITY_STAGE_STYLES[opp.estagio]
                       }`}
                     >
@@ -499,19 +483,19 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   </div>
 
                   <p
-                    className="mt-1 text-xs font-medium text-slate-900 truncate"
+                    className="mt-1 text-xs font-medium text-foreground truncate"
                     title={opp.titulo}
                   >
                     {opp.titulo}
                   </p>
 
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="text-slate-500 truncate min-w-0">
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="text-muted-foreground truncate min-w-0">
                       <span>{opp.responsavel}</span>
                       <span className="mx-1" aria-hidden="true">
                         ·
                       </span>
-                      <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
                         {formatCurrency(opp.valorEstimado)}
                       </span>
                     </div>
@@ -521,7 +505,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                         setSelectedOppIdForProp(opp.id);
                         setPropModalOpen(true);
                       }}
-                      className="font-medium text-[#1B56B5] hover:underline whitespace-nowrap shrink-0"
+                      className="font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                     >
                       + Gerar proposta
                     </button>
@@ -531,7 +515,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
             )}
           </div>
 
-          <div className="px-3.5 py-1.5 border-t border-slate-100 bg-slate-50/40 min-h-[30px] flex items-center justify-between">
+          <div className="px-3.5 py-1.5 border-t border-border/60 bg-muted/20 min-h-[30px] flex items-center justify-between">
             {clientOpps.length > COLUMN_ITEMS_PER_PAGE ? (
               <div className="w-full">
                 <CompactPager
@@ -543,7 +527,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 />
               </div>
             ) : (
-              <span className="text-[11px] text-slate-400">
+              <span className="text-xs text-muted-foreground/70">
                 Pipeline vinculado no CRM
               </span>
             )}
@@ -551,14 +535,14 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         </div>
 
         {/* Coluna 2 — Propostas comerciais */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col min-w-0">
-          <div className="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
+        <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden flex flex-col min-w-0">
+          <div className="px-3.5 py-2 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
             <div className="flex items-center gap-1.5 min-w-0">
-              <FileText className="w-4 h-4 text-[#14366B] shrink-0" />
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
+              <FileText className="w-4 h-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground truncate">
                 Propostas comerciais
               </h2>
-              <span className="text-xs font-mono text-slate-500 shrink-0">
+              <span className="text-xs font-mono text-muted-foreground shrink-0">
                 ({clientProposals.length})
               </span>
             </div>
@@ -568,29 +552,29 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 setSelectedOppIdForProp(clientOpps[0]?.id);
                 setPropModalOpen(true);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#1B56B5] bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 shrink-0"
             >
               <Plus className="w-3 h-3" />
               <span>Nova proposta</span>
             </button>
           </div>
 
-          <div className="flex-1 divide-y divide-slate-100">
+          <div className="flex-1 divide-y divide-border/60">
             {clientProposals.length === 0 ? (
-              <div className="p-5 text-center text-xs text-slate-500">
+              <div className="p-5 text-center text-xs text-muted-foreground">
                 Nenhuma proposta vinculada a este cliente.
               </div>
             ) : (
               visibleProps.map((p) => (
                 <div
                   key={p.id}
-                  className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors min-w-0"
+                  className="px-3.5 py-2.5 hover:bg-muted/40 transition-colors min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => openProposal(p.id)}
-                      className="font-mono text-[11px] font-semibold text-[#1B56B5] hover:underline truncate"
+                      className="font-mono text-xs font-semibold text-primary hover:underline truncate"
                     >
                       {p.numero} ({p.versao})
                     </button>
@@ -600,15 +584,15 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   <button
                     type="button"
                     onClick={() => openProposal(p.id)}
-                    className="mt-1 text-left text-xs font-medium text-slate-900 hover:text-[#1B56B5] truncate block w-full"
+                    className="mt-1 text-left text-xs font-medium text-foreground hover:text-primary truncate block w-full"
                     title={p.titulo}
                   >
                     {p.titulo}
                   </button>
 
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="text-slate-500 tabular-nums truncate min-w-0">
-                      <span className="font-mono font-semibold text-slate-800">
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="text-muted-foreground tabular-nums truncate min-w-0">
+                      <span className="font-mono font-semibold text-foreground">
                         {formatCurrency(getProposalTotal(p))}
                       </span>
                       <span className="mx-1" aria-hidden="true">
@@ -619,7 +603,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                     <button
                       type="button"
                       onClick={() => openProposal(p.id)}
-                      className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                     >
                       <span>Abrir proposta</span>
                       <ExternalLink className="w-3 h-3" />
@@ -630,7 +614,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
             )}
           </div>
 
-          <div className="px-3.5 py-1.5 border-t border-slate-100 bg-slate-50/40 min-h-[30px] flex items-center justify-between">
+          <div className="px-3.5 py-1.5 border-t border-border/60 bg-muted/20 min-h-[30px] flex items-center justify-between">
             {clientProposals.length > COLUMN_ITEMS_PER_PAGE ? (
               <div className="w-full">
                 <CompactPager
@@ -642,7 +626,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 />
               </div>
             ) : (
-              <span className="text-[11px] text-slate-400">
+              <span className="text-xs text-muted-foreground/70">
                 Clique na proposta para abrir detalhes
               </span>
             )}
@@ -650,36 +634,36 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         </div>
 
         {/* Coluna 3 — Contratos vinculados */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden flex flex-col min-w-0">
-          <div className="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
+        <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden flex flex-col min-w-0">
+          <div className="px-3.5 py-2 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
             <div className="flex items-center gap-1.5 min-w-0">
-              <FileSignature className="w-4 h-4 text-[#14366B] shrink-0" />
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
+              <FileSignature className="w-4 h-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground truncate">
                 Contratos vinculados
               </h2>
-              <span className="text-xs font-mono text-slate-500 shrink-0">
+              <span className="text-xs font-mono text-muted-foreground shrink-0">
                 ({clientContracts.length})
               </span>
             </div>
-            <span className="text-[11px] font-medium text-slate-500 shrink-0">Jurídico</span>
+            <span className="text-xs font-medium text-muted-foreground shrink-0">Jurídico</span>
           </div>
 
-          <div className="flex-1 divide-y divide-slate-100">
+          <div className="flex-1 divide-y divide-border/60">
             {clientContracts.length === 0 ? (
-              <div className="p-5 text-center text-xs text-slate-500">
+              <div className="p-5 text-center text-xs text-muted-foreground">
                 Nenhum contrato formalizado para este cliente até o momento.
               </div>
             ) : (
               visibleContracts.map((ct) => (
                 <div
                   key={ct.id}
-                  className="px-3.5 py-2.5 hover:bg-slate-50/70 transition-colors min-w-0"
+                  className="px-3.5 py-2.5 hover:bg-muted/40 transition-colors min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => openContract(ct.id)}
-                      className="font-mono text-[11px] font-semibold text-[#1B56B5] hover:underline truncate"
+                      className="font-mono text-xs font-semibold text-primary hover:underline truncate"
                     >
                       {getContractDisplayCode(ct)}
                     </button>
@@ -689,15 +673,15 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   <button
                     type="button"
                     onClick={() => openContract(ct.id)}
-                    className="mt-1 text-left text-xs font-medium text-slate-900 hover:text-[#1B56B5] truncate block w-full"
+                    className="mt-1 text-left text-xs font-medium text-foreground hover:text-primary truncate block w-full"
                     title={ct.titulo}
                   >
                     {ct.titulo}
                   </button>
 
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="text-slate-500 tabular-nums truncate min-w-0">
-                      <span className="font-mono font-semibold text-slate-800">
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="text-muted-foreground tabular-nums truncate min-w-0">
+                      <span className="font-mono font-semibold text-foreground">
                         {formatCurrency(ct.valorTotal)}
                       </span>
                       <span className="mx-1" aria-hidden="true">
@@ -712,7 +696,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                     <button
                       type="button"
                       onClick={() => openContract(ct.id)}
-                      className="inline-flex items-center gap-1 font-medium text-[#1B56B5] hover:underline whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                     >
                       <span>Abrir contrato</span>
                       <ExternalLink className="w-3 h-3" />
@@ -723,7 +707,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
             )}
           </div>
 
-          <div className="px-3.5 py-1.5 border-t border-slate-100 bg-slate-50/40 min-h-[30px] flex items-center justify-between">
+          <div className="px-3.5 py-1.5 border-t border-border/60 bg-muted/20 min-h-[30px] flex items-center justify-between">
             {clientContracts.length > COLUMN_ITEMS_PER_PAGE ? (
               <div className="w-full">
                 <CompactPager
@@ -735,7 +719,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 />
               </div>
             ) : (
-              <span className="text-[11px] text-slate-400">
+              <span className="text-xs text-muted-foreground/70">
                 Sincronizado com o módulo Jurídico
               </span>
             )}
@@ -744,12 +728,12 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
       </section>
 
       {/* BLOCO 4 — Histórico do cliente (largura total na parte inferior) */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-2 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/50">
+      <section className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
+        <div className="px-4 py-2 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
           <div className="flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-[#14366B]" />
-            <h2 className="text-sm font-semibold text-slate-900">Histórico do cliente</h2>
-            <span className="text-xs font-mono text-slate-500">({sortedHistory.length})</span>
+            <Clock className="w-4 h-4 text-primary" />
+            <h2 className="text-sm font-semibold text-foreground">Histórico do cliente</h2>
+            <span className="text-xs font-mono text-muted-foreground">({sortedHistory.length})</span>
           </div>
           <CompactPager
             page={safeHistoryPage}
@@ -766,36 +750,36 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         </div>
 
         {sortedHistory.length === 0 ? (
-          <div className="p-4 text-center text-xs text-slate-500">
+          <div className="p-4 text-center text-xs text-muted-foreground">
             Nenhum evento registrado no histórico deste cliente.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 bg-slate-50/40">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-1.5 px-4 w-36 whitespace-nowrap">Data / Hora</th>
                   <th className="py-1.5 px-3 w-72">Evento</th>
                   <th className="py-1.5 px-3">Descrição</th>
                   <th className="py-1.5 px-4 text-right w-44 whitespace-nowrap">Responsável</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-border/60">
                 {visibleHistory.map((h) => (
-                  <tr key={h.id} className="hover:bg-slate-50/60">
-                    <td className="py-1.5 px-4 font-mono text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
+                  <tr key={h.id} className="hover:bg-muted/30">
+                    <td className="py-1.5 px-4 font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                       {formatDateTimeBR(h.data)}
                     </td>
-                    <td className="py-1.5 px-3 font-medium text-slate-900 whitespace-nowrap">
+                    <td className="py-1.5 px-3 font-medium text-foreground whitespace-nowrap">
                       {h.acao}
                     </td>
                     <td
-                      className="py-1.5 px-3 text-slate-600 max-w-[460px] truncate"
+                      className="py-1.5 px-3 text-muted-foreground max-w-[460px] truncate"
                       title={h.detalhe || '—'}
                     >
                       {h.detalhe || '—'}
                     </td>
-                    <td className="py-1.5 px-4 text-right text-slate-600 whitespace-nowrap">
+                    <td className="py-1.5 px-4 text-right text-muted-foreground whitespace-nowrap">
                       {h.usuario}
                     </td>
                   </tr>
@@ -815,9 +799,9 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         size="xl"
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="tabela w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+              <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                 <th className="pb-2 pr-3">Nome</th>
                 <th className="pb-2 pr-3">Cargo</th>
                 <th className="pb-2 pr-3">E-mail</th>
@@ -825,16 +809,16 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 <th className="pb-2 text-right">Tipo</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-border/60">
               {client.contatos.map((ct) => (
                 <tr key={ct.id}>
-                  <td className="py-2.5 pr-3 font-medium text-slate-900">{ct.nome}</td>
-                  <td className="py-2.5 pr-3 text-slate-600">{ct.cargo || '—'}</td>
-                  <td className="py-2.5 pr-3 text-slate-600 text-xs">{ct.email || '—'}</td>
-                  <td className="py-2.5 pr-3 text-slate-600 text-xs tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 pr-3 font-medium text-foreground">{ct.nome}</td>
+                  <td className="py-2.5 pr-3 text-muted-foreground">{ct.cargo || '—'}</td>
+                  <td className="py-2.5 pr-3 text-muted-foreground text-xs">{ct.email || '—'}</td>
+                  <td className="py-2.5 pr-3 text-muted-foreground text-xs tabular-nums whitespace-nowrap">
                     {ct.telefone || '—'}
                   </td>
-                  <td className="py-2.5 text-right text-xs text-slate-600">
+                  <td className="py-2.5 text-right text-xs text-muted-foreground">
                     {ct.principal ? 'Principal' : 'Secundário'}
                   </td>
                 </tr>
@@ -852,9 +836,9 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         size="xl"
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="tabela w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50/70 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                 <th className="py-2 px-3">Código</th>
                 <th className="py-2 px-3">Título</th>
                 <th className="py-2 px-3">Empresa</th>
@@ -864,17 +848,17 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 <th className="py-2 px-3 text-right">Ação</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-border">
               {clientOpps.map((opp) => (
-                <tr key={opp.id} className="hover:bg-slate-50/60">
-                  <td className="py-2.5 px-3 font-mono text-xs text-slate-700">{opp.codigo}</td>
-                  <td className="py-2.5 px-3 font-medium text-slate-900">{opp.titulo}</td>
-                  <td className="py-2.5 px-3 text-slate-700">{opp.empresaGrupo}</td>
-                  <td className="py-2.5 px-3 text-slate-600">{opp.responsavel}</td>
+                <tr key={opp.id} className="hover:bg-muted/30">
+                  <td className="py-2.5 px-3 font-mono text-xs text-foreground">{opp.codigo}</td>
+                  <td className="py-2.5 px-3 font-medium text-foreground">{opp.titulo}</td>
+                  <td className="py-2.5 px-3 text-foreground">{opp.empresaGrupo}</td>
+                  <td className="py-2.5 px-3 text-muted-foreground">{opp.responsavel}</td>
                   <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
                     {formatCurrency(opp.valorEstimado)}
                   </td>
-                  <td className="py-2.5 px-3 text-xs font-medium text-slate-700">{opp.estagio}</td>
+                  <td className="py-2.5 px-3 text-xs font-medium text-foreground">{opp.estagio}</td>
                   <td className="py-2.5 px-3 text-right">
                     <button
                       type="button"
@@ -883,7 +867,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                         setSelectedOppIdForProp(opp.id);
                         setPropModalOpen(true);
                       }}
-                      className="text-xs font-medium text-[#1B56B5] hover:underline whitespace-nowrap"
+                      className="text-xs font-medium text-primary hover:underline whitespace-nowrap"
                     >
                       + Gerar proposta
                     </button>
@@ -903,9 +887,9 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         size="xl"
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="tabela w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50/70 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                 <th className="py-2 px-3">Número</th>
                 <th className="py-2 px-3">Título</th>
                 <th className="py-2 px-3 text-right">Valor</th>
@@ -914,10 +898,10 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 <th className="py-2 px-3 text-right">Registro</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-border">
               {clientProposals.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/60">
-                  <td className="py-2.5 px-3 font-mono text-xs font-medium text-[#1B56B5]">
+                <tr key={p.id} className="hover:bg-muted/30">
+                  <td className="py-2.5 px-3 font-mono text-xs font-medium text-primary">
                     <button
                       type="button"
                       onClick={() => {
@@ -929,11 +913,11 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                       {p.numero} ({p.versao})
                     </button>
                   </td>
-                  <td className="py-2.5 px-3 font-medium text-slate-900">{p.titulo}</td>
+                  <td className="py-2.5 px-3 font-medium text-foreground">{p.titulo}</td>
                   <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
                     {formatCurrency(getProposalTotal(p))}
                   </td>
-                  <td className="py-2.5 px-3 text-xs text-slate-600 tabular-nums">
+                  <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">
                     {formatDateBR(p.dataEmissao)}
                   </td>
                   <td className="py-2.5 px-3">
@@ -946,7 +930,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                         setAllListModal(null);
                         openProposal(p.id);
                       }}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
                       <span>Abrir proposta</span>
                       <ExternalLink className="w-3 h-3" />
@@ -967,9 +951,9 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         size="xl"
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="tabela w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50/70 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                 <th className="py-2 px-3">Número</th>
                 <th className="py-2 px-3">Objeto</th>
                 <th className="py-2 px-3 text-right">Valor</th>
@@ -978,10 +962,10 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 <th className="py-2 px-3 text-right">Registro</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-border">
               {clientContracts.map((ct) => (
-                <tr key={ct.id} className="hover:bg-slate-50/60">
-                  <td className="py-2.5 px-3 font-mono text-xs font-medium text-[#1B56B5]">
+                <tr key={ct.id} className="hover:bg-muted/30">
+                  <td className="py-2.5 px-3 font-mono text-xs font-medium text-primary">
                     <button
                       type="button"
                       onClick={() => {
@@ -993,11 +977,11 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                       {getContractDisplayCode(ct)}
                     </button>
                   </td>
-                  <td className="py-2.5 px-3 font-medium text-slate-900">{ct.titulo}</td>
+                  <td className="py-2.5 px-3 font-medium text-foreground">{ct.titulo}</td>
                   <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
                     {formatCurrency(ct.valorTotal)}
                   </td>
-                  <td className="py-2.5 px-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                     {ct.dataInicio && ct.dataTermino
                       ? `${formatDateBR(ct.dataInicio)} a ${formatDateBR(ct.dataTermino)}`
                       : 'Vigência a definir'}
@@ -1012,7 +996,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                         setAllListModal(null);
                         openContract(ct.id);
                       }}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
                       <span>Abrir contrato</span>
                       <ExternalLink className="w-3 h-3" />
@@ -1032,17 +1016,17 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         subtitle={client.razaoSocial}
         size="xl"
       >
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-border/60">
           {sortedHistory.map((h) => (
             <div
               key={h.id}
               className="py-2.5 flex flex-wrap items-baseline justify-between gap-2 text-sm"
             >
               <div>
-                <span className="font-medium text-slate-900">{h.acao}</span>
-                {h.detalhe && <span className="text-slate-600"> — {h.detalhe}</span>}
+                <span className="font-medium text-foreground">{h.acao}</span>
+                {h.detalhe && <span className="text-muted-foreground"> — {h.detalhe}</span>}
               </div>
-              <div className="text-xs text-slate-500 tabular-nums">
+              <div className="text-xs text-muted-foreground tabular-nums">
                 {h.usuario} · {formatDateTimeBR(h.data)}
               </div>
             </div>
@@ -1067,14 +1051,14 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
             <button
               type="button"
               onClick={() => setOppModalOpen(false)}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+              className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
             >
               Cancelar
             </button>
             <button
               type="submit"
               form="opp-form"
-              className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
             >
               Registrar oportunidade
             </button>
@@ -1082,30 +1066,30 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
         }
       >
         <form id="opp-form" onSubmit={handleCreateOpp} className="space-y-4">
-          <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600 flex items-center justify-between">
+          <div className="px-3 py-2 bg-muted/50 border border-border rounded-lg text-xs text-muted-foreground flex items-center justify-between">
             <span>Código da oportunidade</span>
-            <span className="font-mono font-medium text-slate-800">
+            <span className="font-mono font-medium text-foreground">
               Gerado automaticamente (OPP-2026-XXX)
             </span>
           </div>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Título da oportunidade *</span>
+            <span className="text-xs font-medium text-foreground">Título da oportunidade *</span>
             <input
               type="text"
               value={oppTitle}
               onChange={(e) => setOppTitle(e.target.value)}
               placeholder="Ex.: Fornecimento de scanner de bagagens Gate 4"
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               required
             />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Empresa fornecedora</span>
+              <span className="text-xs font-medium text-foreground">Empresa fornecedora</span>
               <select
                 value={oppCompany}
                 onChange={(e) => setOppCompany(e.target.value as GroupCompany)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="EBCO">EBCO</option>
                 <option value="Techscan">Techscan</option>
@@ -1113,11 +1097,11 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Responsável comercial</span>
+              <span className="text-xs font-medium text-foreground">Responsável comercial</span>
               <select
                 value={oppOwner}
                 onChange={(e) => setOppOwner(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 {users.map((u) => (
                   <option key={u.id} value={u.nome}>
@@ -1127,20 +1111,20 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Valor estimado (R$)</span>
+              <span className="text-xs font-medium text-foreground">Valor estimado (R$)</span>
               <input
                 type="number"
                 value={oppValue}
                 onChange={(e) => setOppValue(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Estágio</span>
+              <span className="text-xs font-medium text-foreground">Estágio</span>
               <select
                 value={oppStage}
                 onChange={(e) => setOppStage(e.target.value as Opportunity['estagio'])}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="Qualificação">Qualificação</option>
                 <option value="Levantamento Técnico">Levantamento Técnico</option>

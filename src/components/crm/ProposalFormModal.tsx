@@ -213,23 +213,23 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       size="2xl"
       footer={
         <>
-          <div className="mr-auto text-sm text-slate-600">
+          <div className="mr-auto text-sm text-muted-foreground">
             Valor total da proposta:{' '}
-            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+            <span className="font-mono font-semibold text-foreground tabular-nums">
               {formatCurrency(totalGeral)}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
           >
             Cancelar
           </button>
           <button
             type="submit"
             form="proposal-form"
-            className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md hover:bg-[#164796]"
+            className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
           >
             {editingProposal ? 'Salvar alterações' : 'Salvar proposta'}
           </button>
@@ -238,35 +238,35 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     >
       <form id="proposal-form" onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-md">
+          <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
             {error}
           </div>
         )}
 
         {/* Grupo A */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             A. Identificação da proposta
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div>
-              <span className="text-xs font-medium text-slate-700">Número da proposta</span>
-              <div className="mt-1 px-3 py-2 text-sm font-mono border border-slate-200 rounded-md bg-slate-50 text-slate-700">
+              <span className="text-xs font-medium text-foreground">Número da proposta</span>
+              <div className="mt-1 px-3 py-2 text-sm font-mono border border-border rounded-lg bg-muted/50 text-foreground">
                 {editingProposal ? editingProposal.numero : 'Gerado automaticamente ao salvar'}
               </div>
             </div>
             <div>
-              <span className="text-xs font-medium text-slate-700">Versão</span>
-              <div className="mt-1 px-3 py-2 text-sm font-mono border border-slate-200 rounded-md bg-slate-50 text-slate-700">
+              <span className="text-xs font-medium text-foreground">Versão</span>
+              <div className="mt-1 px-3 py-2 text-sm font-mono border border-border rounded-lg bg-muted/50 text-foreground">
                 {editingProposal ? editingProposal.versao : 'v1.0'}
               </div>
             </div>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Situação</span>
+              <span className="text-xs font-medium text-foreground">Situação</span>
               <select
                 value={situacao}
                 onChange={(e) => setSituacao(e.target.value as ProposalStatus)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="Rascunho">Rascunho</option>
                 <option value="Em elaboração">Em elaboração</option>
@@ -278,7 +278,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </label>
 
             <label className="block md:col-span-2">
-              <span className="text-xs font-medium text-slate-700">Cliente *</span>
+              <span className="text-xs font-medium text-foreground">Cliente *</span>
               <select
                 value={clienteId}
                 onChange={(e) => {
@@ -287,7 +287,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                   const firstOpp = opportunities.find((o) => o.clienteId === nextCid);
                   setOportunidadeId(firstOpp?.id || '');
                 }}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
                 required
               >
                 <option value="">Selecione um cliente</option>
@@ -300,11 +300,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Oportunidade vinculada</span>
+              <span className="text-xs font-medium text-foreground">Oportunidade vinculada</span>
               <select
                 value={oportunidadeId}
                 onChange={(e) => setOportunidadeId(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="">Sem oportunidade específica</option>
                 {availableOpps.map((o) => (
@@ -316,11 +316,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Empresa fornecedora (Grupo)</span>
+              <span className="text-xs font-medium text-foreground">Empresa fornecedora (Grupo)</span>
               <select
                 value={empresaFornecedora}
                 onChange={(e) => setEmpresaFornecedora(e.target.value as GroupCompany)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="EBCO">EBCO</option>
                 <option value="Techscan">Techscan</option>
@@ -329,11 +329,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Responsável comercial</span>
+              <span className="text-xs font-medium text-foreground">Responsável comercial</span>
               <select
                 value={responsavelComercial}
                 onChange={(e) => setResponsavelComercial(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 {users.map((u) => (
                   <option key={u.id} value={u.nome}>
@@ -345,21 +345,21 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
 
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Emissão</span>
+                <span className="text-xs font-medium text-foreground">Emissão</span>
                 <input
                   type="date"
                   value={dataEmissao}
                   onChange={(e) => setDataEmissao(e.target.value)}
-                  className="mt-1 w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md"
+                  className="mt-1 w-full px-2.5 h-10 py-2 text-xs border border-input rounded-xl"
                 />
               </label>
               <label className="block">
-                <span className="text-xs font-medium text-slate-700">Validade</span>
+                <span className="text-xs font-medium text-foreground">Validade</span>
                 <input
                   type="date"
                   value={validade}
                   onChange={(e) => setValidade(e.target.value)}
-                  className="mt-1 w-full px-2.5 py-2 text-xs border border-slate-300 rounded-md"
+                  className="mt-1 w-full px-2.5 h-10 py-2 text-xs border border-input rounded-xl"
                 />
               </label>
             </div>
@@ -368,42 +368,42 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
 
         {/* Grupo B */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             B. Objeto da proposta
           </h3>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Título da proposta *</span>
+            <span className="text-xs font-medium text-foreground">Título da proposta *</span>
             <input
               type="text"
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
               placeholder="Ex.: Fornecimento de scanner de raio X SVX 6040"
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               required
             />
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">Descrição da solução ofertada</span>
+            <span className="text-xs font-medium text-foreground">Descrição da solução ofertada</span>
             <textarea
               rows={2}
               value={descricaoSolucao}
               onChange={(e) => setDescricaoSolucao(e.target.value)}
               placeholder="Descreva a solução técnica e o escopo ofertado..."
-              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
             />
           </label>
         </section>
 
         {/* Grupo C */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <div className="flex items-center justify-between border-b border-border pb-1.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               C. Itens da proposta (escopo)
             </h3>
             <button
               type="button"
               onClick={handleAddItem}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#1B56B5] hover:text-[#164796]"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Adicionar item</span>
@@ -416,16 +416,16 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
               return (
                 <div
                   key={item.id}
-                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end p-3 bg-slate-50 border border-slate-200 rounded-md"
+                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end p-3 bg-muted/50 border border-border rounded-lg"
                 >
                   <label className="md:col-span-2 block">
-                    <span className="text-[11px] font-medium text-slate-600">Tipo</span>
+                    <span className="text-xs font-medium text-muted-foreground">Tipo</span>
                     <select
                       value={item.categoria}
                       onChange={(e) =>
                         handleUpdateItem(idx, { categoria: e.target.value as ItemCategory })
                       }
-                      className="mt-1 w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                      className="mt-1 w-full px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                     >
                       <option value="Produto">Produto</option>
                       <option value="Equipamento">Equipamento</option>
@@ -433,17 +433,17 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                     </select>
                   </label>
                   <label className="md:col-span-4 block">
-                    <span className="text-[11px] font-medium text-slate-600">Descrição *</span>
+                    <span className="text-xs font-medium text-muted-foreground">Descrição *</span>
                     <input
                       type="text"
                       value={item.descricao}
                       onChange={(e) => handleUpdateItem(idx, { descricao: e.target.value })}
                       placeholder="Ex.: Scanner SVX 6040"
-                      className="mt-1 w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                      className="mt-1 w-full px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                     />
                   </label>
                   <label className="md:col-span-1 block">
-                    <span className="text-[11px] font-medium text-slate-600">Qtd</span>
+                    <span className="text-xs font-medium text-muted-foreground">Qtd</span>
                     <input
                       type="number"
                       min={1}
@@ -451,20 +451,20 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                       onChange={(e) =>
                         handleUpdateItem(idx, { quantidade: Math.max(1, Number(e.target.value)) })
                       }
-                      className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                      className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                     />
                   </label>
                   <label className="md:col-span-1 block">
-                    <span className="text-[11px] font-medium text-slate-600">UN</span>
+                    <span className="text-xs font-medium text-muted-foreground">UN</span>
                     <input
                       type="text"
                       value={item.unidade}
                       onChange={(e) => handleUpdateItem(idx, { unidade: e.target.value })}
-                      className="mt-1 w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded"
+                      className="mt-1 w-full px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                     />
                   </label>
                   <label className="md:col-span-2 block">
-                    <span className="text-[11px] font-medium text-slate-600">Valor unit. (R$)</span>
+                    <span className="text-xs font-medium text-muted-foreground">Valor unit. (R$)</span>
                     <input
                       type="number"
                       min={0}
@@ -473,11 +473,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                       onChange={(e) =>
                         handleUpdateItem(idx, { valorUnitario: Number(e.target.value) || 0 })
                       }
-                      className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                      className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                     />
                   </label>
                   <label className="md:col-span-1 block">
-                    <span className="text-[11px] font-medium text-slate-600">Desc %</span>
+                    <span className="text-xs font-medium text-muted-foreground">Desc %</span>
                     <input
                       type="number"
                       min={0}
@@ -486,18 +486,18 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                       onChange={(e) =>
                         handleUpdateItem(idx, { descontoPercentual: Number(e.target.value) || 0 })
                       }
-                      className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded"
+                      className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                     />
                   </label>
                   <div className="md:col-span-1 flex items-center justify-between gap-1 pb-1">
-                    <span className="text-xs font-mono font-semibold text-slate-800 truncate" title={formatCurrency(itemTotal)}>
+                    <span className="text-xs font-mono font-semibold text-foreground truncate" title={formatCurrency(itemTotal)}>
                       {formatCurrency(itemTotal)}
                     </span>
                     {itens.length > 1 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveItem(idx)}
-                        className="text-slate-400 hover:text-red-600 p-0.5 shrink-0"
+                        className="text-muted-foreground/70 hover:text-urgente p-0.5 shrink-0"
                         title="Remover item"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -511,7 +511,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                         onChange={(e) =>
                           handleUpdateItem(idx, { equipamentoEstOSId: e.target.value || undefined })
                         }
-                        className="w-full md:w-1/2 px-2 py-1 text-xs bg-white border border-slate-200 rounded text-slate-600"
+                        className="w-full md:w-1/2 px-2 py-1 text-xs bg-card border border-border rounded-lg text-muted-foreground"
                       >
                         <option value="">Equipamento de catálogo / novo (sem vínculo de patrimônio)</option>
                         {equipments.map((eq) => (
@@ -530,74 +530,74 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
 
         {/* Grupo D */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             D. Condições comerciais
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <label className="block md:col-span-2">
-              <span className="text-xs font-medium text-slate-700">Precificação</span>
+              <span className="text-xs font-medium text-foreground">Precificação</span>
               <input
                 type="text"
                 value={modeloPrecificacao}
                 onChange={(e) => setModeloPrecificacao(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Desconto geral (%)</span>
+              <span className="text-xs font-medium text-foreground">Desconto geral (%)</span>
               <input
                 type="number"
                 min={0}
                 max={100}
                 value={descontoGeralPercentual}
                 onChange={(e) => setDescontoGeralPercentual(Number(e.target.value) || 0)}
-                className="mt-1 w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
             </label>
             <label className="block md:col-span-2">
-              <span className="text-xs font-medium text-slate-700">Condições de pagamento</span>
+              <span className="text-xs font-medium text-foreground">Condições de pagamento</span>
               <input
                 type="text"
                 value={condicoesPagamento}
                 onChange={(e) => setCondicoesPagamento(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Parcelas</span>
+              <span className="text-xs font-medium text-foreground">Parcelas</span>
               <input
                 type="text"
                 value={parcelas}
                 onChange={(e) => setParcelas(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Prazos de entrega</span>
+              <span className="text-xs font-medium text-foreground">Prazos de entrega</span>
               <input
                 type="text"
                 value={prazosEntrega}
                 onChange={(e) => setPrazosEntrega(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Garantias</span>
+              <span className="text-xs font-medium text-foreground">Garantias</span>
               <input
                 type="text"
                 value={garantias}
                 onChange={(e) => setGarantias(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-slate-700">Condições específicas</span>
+              <span className="text-xs font-medium text-foreground">Condições específicas</span>
               <input
                 type="text"
                 value={condicoesEspecificas}
                 onChange={(e) => setCondicoesEspecificas(e.target.value)}
                 placeholder="Ex.: Seguro garantia / ART..."
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
           </div>
@@ -605,26 +605,26 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
 
         {/* Grupo E */}
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
             E. Documentos vinculados para anexo (simulação local)
           </h3>
           <div className="flex flex-wrap items-end gap-2.5">
             <label className="flex-1 min-w-[200px] block">
-              <span className="text-xs font-medium text-slate-700">Nome do arquivo demonstrativo</span>
+              <span className="text-xs font-medium text-foreground">Nome do arquivo demonstrativo</span>
               <input
                 type="text"
                 value={newFileName}
                 onChange={(e) => setNewFileName(e.target.value)}
                 placeholder="Ex.: Proposta_Comercial_Techscan.docx"
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
             <label className="w-52 block">
-              <span className="text-xs font-medium text-slate-700">Categoria</span>
+              <span className="text-xs font-medium text-foreground">Categoria</span>
               <select
                 value={newFileCategory}
                 onChange={(e) => setNewFileCategory(e.target.value)}
-                className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
                 <option value="Proposta Word">Proposta Word</option>
                 <option value="Fichas técnicas">Fichas técnicas</option>
@@ -634,7 +634,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             <button
               type="button"
               onClick={handleSimulateAttach}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-slate-700 bg-slate-100 border border-slate-300 rounded-md hover:bg-slate-200"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-foreground bg-muted border border-border rounded-xl hover:bg-muted"
             >
               <FilePlus2 className="w-4 h-4" />
               <span>Simular anexo</span>
@@ -642,19 +642,19 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
           </div>
 
           {arquivos.length > 0 && (
-            <ul className="divide-y divide-slate-200 border border-slate-200 rounded-md text-xs">
+            <ul className="divide-y divide-border border border-border rounded-lg text-xs">
               {arquivos.map((arq) => (
-                <li key={arq.id} className="px-3 py-2 flex items-center justify-between gap-2 bg-slate-50/50">
+                <li key={arq.id} className="px-3 py-2 flex items-center justify-between gap-2 bg-muted/30">
                   <div>
-                    <span className="font-medium text-slate-800">{arq.nome}</span>
-                    <span className="text-slate-500 ml-2">
+                    <span className="font-medium text-foreground">{arq.nome}</span>
+                    <span className="text-muted-foreground ml-2">
                       {arq.categoria} · {arq.versao} · (anexo simulado localmente)
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setArquivos((prev) => prev.filter((a) => a.id !== arq.id))}
-                    className="text-slate-400 hover:text-red-600"
+                    className="text-muted-foreground/70 hover:text-urgente"
                   >
                     Remover
                   </button>

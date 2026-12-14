@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   CopyPlus,
   ExternalLink,
@@ -22,6 +21,8 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
+import { Botao } from '../ui/Botao';
+import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { ProposalDocPreviewModal } from './ProposalDocPreviewModal';
 import { ProposalFormModal } from './ProposalFormModal';
 
@@ -62,12 +63,12 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
 
   if (!proposal) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-8 text-center">
-        <p className="text-sm text-slate-600">Proposta não encontrada.</p>
+      <div className="bg-card border border-border rounded-3xl shadow-cartao p-8 text-center">
+        <p className="text-sm text-muted-foreground">Proposta não encontrada.</p>
         <button
           type="button"
           onClick={() => navigateTo('crm-propostas')}
-          className="mt-3 text-sm font-medium text-[#1B56B5] hover:underline"
+          className="mt-3 text-sm font-medium text-primary hover:underline"
         >
           Voltar para propostas
         </button>
@@ -93,26 +94,17 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   ];
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <button
-            type="button"
-            onClick={() => navigateTo('crm-propostas')}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 mb-2"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Propostas</span>
-          </button>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-              {proposal.titulo}
-            </h1>
-            <StatusBadge status={proposal.situacao} />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
-            <span className="font-mono font-medium text-slate-700">
+    <div className="entrada-em-cascata space-y-6">
+      <Cabecalho
+        voltar={{
+          rotulo: 'Propostas',
+          aoVoltar: () => navigateTo('crm-propostas'),
+        }}
+        titulo={proposal.titulo}
+        aoLadoDoTitulo={<StatusBadge status={proposal.situacao} />}
+        descricao={
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="font-mono font-medium text-foreground">
               {proposal.numero} · {proposal.versao}
             </span>
             <span aria-hidden="true">·</span>
@@ -122,7 +114,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
               <button
                 type="button"
                 onClick={() => openClient(client.id)}
-                className="text-[#1B56B5] hover:underline font-medium"
+                className="font-medium text-primary hover:underline"
               >
                 {client.razaoSocial}
               </button>
@@ -130,133 +122,122 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <span aria-hidden="true">·</span>
             <span>Responsável: {proposal.responsavelComercial}</span>
           </div>
-        </div>
-
-        {/* Demonstrative actions */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setEditOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            <span>Editar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setDocPreviewOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Gerar documento</span>
-          </button>
-          {proposal.situacao !== 'Aprovada' && proposal.situacao !== 'Recusada' && (
-            <button
-              type="button"
-              onClick={() =>
-                changeProposalStatus(
-                  proposal.id,
-                  'Enviada',
-                  'Envio comercial registrado no protótipo (sem disparo real de e-mail).'
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Registrar envio</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setVersionNote('');
-              setVersionModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
-          >
-            <CopyPlus className="w-3.5 h-3.5" />
-            <span>Criar nova versão</span>
-          </button>
-          {proposal.situacao !== 'Aprovada' && (
-            <button
-              type="button"
-              onClick={() =>
-                changeProposalStatus(proposal.id, 'Aprovada', 'Aprovação comercial simulada pelo usuário.')
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-md hover:bg-emerald-100 whitespace-nowrap"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Aprovar</span>
-            </button>
-          )}
-          {proposal.situacao !== 'Recusada' && proposal.situacao !== 'Aprovada' && (
-            <button
-              type="button"
+        }
+        abas={tabs.map((tab) => (
+          <Aba key={tab.id} ativa={activeTab === tab.id} onClick={() => setActiveTab(tab.id)} contador={tab.count}>
+            {tab.label}
+          </Aba>
+        ))}
+        acoes={
+          <>
+            <Botao variante="contorno" onClick={() => setEditOpen(true)}>
+              <Pencil />
+              <span>Editar</span>
+            </Botao>
+            <Botao variante="contorno" onClick={() => setDocPreviewOpen(true)}>
+              <FileText />
+              <span>Gerar documento</span>
+            </Botao>
+            {proposal.situacao !== 'Aprovada' && proposal.situacao !== 'Recusada' && (
+              <Botao
+                variante="contorno"
+                onClick={() =>
+                  changeProposalStatus(
+                    proposal.id,
+                    'Enviada',
+                    'Envio comercial registrado no protótipo (sem disparo real de e-mail).'
+                  )
+                }
+              >
+                <Send />
+                <span>Registrar envio</span>
+              </Botao>
+            )}
+            <Botao
+              variante="contorno"
               onClick={() => {
-                setRefuseNote('');
-                setRefuseModalOpen(true);
+                setVersionNote('');
+                setVersionModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 whitespace-nowrap"
             >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>Recusar</span>
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={!isApproved || hasLinkedContractOrRequest}
-            onClick={() => forwardProposalToContracts(proposal.id)}
-            title={
-              hasLinkedContractOrRequest
-                ? 'Esta proposta já foi encaminhada e possui solicitação ou contrato vinculado'
-                : isApproved
-                ? 'Encaminhar proposta aprovada diretamente para Gestão de Contratos'
-                : 'Somente propostas aprovadas podem ser encaminhadas para Contratos'
-            }
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
-              isApproved && !hasLinkedContractOrRequest
-                ? 'bg-[#1B56B5] text-white hover:bg-[#164796]'
-                : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-            }`}
-          >
-            <FileCheck2 className="w-3.5 h-3.5" />
-            <span>
-              {hasLinkedContractOrRequest ? 'Encaminhada para Contratos' : 'Encaminhar para Contratos'}
-            </span>
-          </button>
-        </div>
-      </div>
+              <CopyPlus />
+              <span>Criar nova versão</span>
+            </Botao>
+            {proposal.situacao !== 'Aprovada' && (
+              <Botao
+                variante="contorno"
+                className="text-bom-forte [&_svg]:text-bom"
+                onClick={() =>
+                  changeProposalStatus(proposal.id, 'Aprovada', 'Aprovação comercial simulada pelo usuário.')
+                }
+              >
+                <CheckCircle2 />
+                <span>Aprovar</span>
+              </Botao>
+            )}
+            {proposal.situacao !== 'Recusada' && proposal.situacao !== 'Aprovada' && (
+              <Botao
+                variante="excluir"
+                onClick={() => {
+                  setRefuseNote('');
+                  setRefuseModalOpen(true);
+                }}
+              >
+                <XCircle />
+                <span>Recusar</span>
+              </Botao>
+            )}
+            <Botao
+              variante="laranja" tamanho="grande"
+              disabled={!isApproved || hasLinkedContractOrRequest}
+              onClick={() => forwardProposalToContracts(proposal.id)}
+              title={
+                hasLinkedContractOrRequest
+                  ? 'Esta proposta já foi encaminhada e possui solicitação ou contrato vinculado'
+                  : isApproved
+                  ? 'Encaminhar proposta aprovada diretamente para Gestão de Contratos'
+                  : 'Somente propostas aprovadas podem ser encaminhadas para Contratos'
+              }
+            >
+              <FileCheck2 />
+              <span>
+                {hasLinkedContractOrRequest ? 'Encaminhada para Contratos' : 'Encaminhar para Contratos'}
+              </span>
+            </Botao>
+          </>
+        }
+      />
 
       {/* Summary strip */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div className="bg-card border border-border rounded-3xl shadow-cartao p-4 sm:p-5 grid grid-cols-2 md:grid-cols-5 gap-4 [&>div]:min-w-0">
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Cliente</div>
-          <div className="text-sm font-medium text-slate-900 mt-0.5 truncate">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Cliente</div>
+          <div className="text-sm font-medium text-foreground mt-0.5 truncate">
             {client?.nomeFantasia || '—'}
           </div>
-          <div className="text-xs text-slate-500 truncate">{opportunity?.codigo || 'Sem oportunidade'}</div>
+          <div className="text-xs text-muted-foreground truncate">{opportunity?.codigo || 'Sem oportunidade'}</div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Valor Total</div>
-          <div className="text-sm font-mono font-semibold text-slate-900 mt-0.5 tabular-nums">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Valor Total</div>
+          <div className="text-sm font-mono font-semibold text-foreground mt-0.5 tabular-nums">
             {formatCurrency(total)}
           </div>
-          <div className="text-xs text-slate-500">{proposal.itens.length} item(ns) no escopo</div>
+          <div className="text-xs text-muted-foreground">{proposal.itens.length} item(ns) no escopo</div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Emissão / Validade</div>
-          <div className="text-sm font-medium text-slate-900 mt-0.5 tabular-nums">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Emissão / Validade</div>
+          <div className="text-sm font-medium text-foreground mt-0.5 tabular-nums">
             {formatDateBR(proposal.dataEmissao)} · {formatDateBR(proposal.validade)}
           </div>
-          <div className="text-xs text-slate-500">Versão {proposal.versao}</div>
+          <div className="text-xs text-muted-foreground">Versão {proposal.versao}</div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Fornecedora</div>
-          <div className="text-sm font-medium text-slate-900 mt-0.5">{proposal.empresaFornecedora}</div>
-          <div className="text-xs text-slate-500">{proposal.responsavelComercial}</div>
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Fornecedora</div>
+          <div className="text-sm font-medium text-foreground mt-0.5">{proposal.empresaFornecedora}</div>
+          <div className="text-xs text-muted-foreground">{proposal.responsavelComercial}</div>
         </div>
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Solicitação / Contrato
           </div>
           {linkedContracts.length > 0 ? (
@@ -266,17 +247,17 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                   <button
                     type="button"
                     onClick={() => openContract(ct.id)}
-                    className="inline-flex items-center gap-1 text-sm font-mono font-medium text-[#1B56B5] hover:underline"
+                    className="inline-flex items-center gap-1 text-sm font-mono font-medium text-primary hover:underline"
                   >
                     <span>{getContractDisplayCode(ct)}</span>
                     <ExternalLink className="w-3 h-3" />
                   </button>
-                  <span className="text-[11px] text-slate-500">{ct.situacao}</span>
+                  <span className="text-xs text-muted-foreground">{ct.situacao}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-xs text-slate-500 mt-1">
+            <div className="text-xs text-muted-foreground mt-1">
               {isApproved
                 ? 'Pronta para encaminhar para Contratos'
                 : 'Aguardando aprovação comercial'}
@@ -287,14 +268,14 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
 
       {/* Confirmation banner when already forwarded */}
       {primaryLinked && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-bom-suave border border-bom/25 rounded-lg text-xs text-bom-forte">
           <div className="flex items-start sm:items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
+            <CheckCircle2 className="w-4 h-4 text-bom-forte shrink-0 mt-0.5 sm:mt-0" />
             <div>
               <span className="font-semibold">
                 Solicitação vinculada em Gestão de Contratos ({getContractDisplayCode(primaryLinked)})
               </span>
-              <span className="text-emerald-800 ml-1.5">
+              <span className="text-bom-forte ml-1.5">
                 · Situação atual: <strong>{primaryLinked.situacao}</strong>
                 {primaryLinked.dataEncaminhamento
                   ? ` · Encaminhada em ${formatDateTimeBR(primaryLinked.dataEncaminhamento)} por ${primaryLinked.responsavelEncaminhamento}`
@@ -305,7 +286,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
           <button
             type="button"
             onClick={() => openContract(primaryLinked.id)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded hover:bg-emerald-100 shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-bom-forte bg-card border border-bom/40 rounded-lg hover:bg-bom/15 shrink-0"
           >
             <span>Abrir em Gestão de Contratos</span>
             <ExternalLink className="w-3 h-3" />
@@ -315,8 +296,8 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
 
       {/* Guardrail notice if not approved */}
       {!isApproved && (
-        <div className="flex items-center gap-2.5 px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-900">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+        <div className="flex items-center gap-2.5 px-4 py-2.5 bg-atencao-suave border border-atencao/30 rounded-lg text-xs text-atencao-forte">
+          <AlertTriangle className="w-4 h-4 text-atencao shrink-0" />
           <span>
             Regra comercial: o encaminhamento para Gestão de Contratos só é habilitado após a proposta atingir a situação{' '}
             <strong>Aprovada</strong>.
@@ -324,63 +305,37 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-1 overflow-x-auto">
-        {tabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                active
-                  ? 'border-[#1B56B5] text-[#1B56B5]'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{tab.label}</span>
-              {typeof tab.count === 'number' && (
-                <span className="text-[11px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded tabular-nums">
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Tab Content */}
       {activeTab === 'resumo' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-slate-900">Objeto e Solução Ofertada</h2>
-            <p className="text-sm text-slate-700 leading-relaxed">{proposal.descricaoSolucao}</p>
-            <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+          <div className="lg:col-span-2 bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-foreground">Objeto e Solução Ofertada</h2>
+            <p className="text-sm text-foreground leading-relaxed">{proposal.descricaoSolucao}</p>
+            <div className="pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <div className="text-xs text-slate-500">Condições de pagamento</div>
-                <div className="font-medium text-slate-800 mt-0.5">{proposal.condicoesPagamento}</div>
+                <div className="text-xs text-muted-foreground">Condições de pagamento</div>
+                <div className="font-medium text-foreground mt-0.5">{proposal.condicoesPagamento}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">Prazo de entrega e garantia</div>
-                <div className="font-medium text-slate-800 mt-0.5">
+                <div className="text-xs text-muted-foreground">Prazo de entrega e garantia</div>
+                <div className="font-medium text-foreground mt-0.5">
                   {proposal.prazosEntrega} · {proposal.garantias}
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-900">Vínculos e Origem</h2>
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-foreground">Vínculos e Origem</h2>
             <dl className="space-y-2.5 text-sm">
               <div>
-                <dt className="text-xs text-slate-500">Cliente</dt>
+                <dt className="text-xs text-muted-foreground">Cliente</dt>
                 <dd>
                   {client ? (
                     <button
                       type="button"
                       onClick={() => openClient(client.id)}
-                      className="font-medium text-[#1B56B5] hover:underline text-left"
+                      className="font-medium text-primary hover:underline text-left"
                     >
                       {client.razaoSocial}
                     </button>
@@ -390,16 +345,16 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Oportunidade</dt>
-                <dd className="text-slate-800">
+                <dt className="text-xs text-muted-foreground">Oportunidade</dt>
+                <dd className="text-foreground">
                   {opportunity ? `${opportunity.codigo} — ${opportunity.titulo}` : '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Solicitação / Contrato vinculado</dt>
+                <dt className="text-xs text-muted-foreground">Solicitação / Contrato vinculado</dt>
                 <dd className="mt-1">
                   {linkedContracts.length === 0 ? (
-                    <span className="text-xs text-slate-500">Ainda não encaminhada para Contratos</span>
+                    <span className="text-xs text-muted-foreground">Ainda não encaminhada para Contratos</span>
                   ) : (
                     <div className="space-y-1">
                       {linkedContracts.map((c) => (
@@ -407,7 +362,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                           key={c.id}
                           type="button"
                           onClick={() => openContract(c.id)}
-                          className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-[#1B56B5] hover:underline"
+                          className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-primary hover:underline"
                         >
                           <span>{getContractDisplayCode(c)} — {c.situacao}</span>
                           <ExternalLink className="w-3 h-3" />
@@ -423,61 +378,61 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
       )}
 
       {activeTab === 'dados' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-900 mb-4">Identificação e Objeto da Proposta</h2>
+        <div className="bg-card border border-border rounded-3xl shadow-cartao p-5">
+          <h2 className="text-sm font-semibold text-foreground mb-4">Identificação e Objeto da Proposta</h2>
           <dl className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
             <div>
-              <dt className="text-xs text-slate-500">Número</dt>
-              <dd className="font-mono font-medium text-slate-900">{proposal.numero}</dd>
+              <dt className="text-xs text-muted-foreground">Número</dt>
+              <dd className="font-mono font-medium text-foreground">{proposal.numero}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Versão ativa</dt>
-              <dd className="font-mono text-slate-900">{proposal.versao}</dd>
+              <dt className="text-xs text-muted-foreground">Versão ativa</dt>
+              <dd className="font-mono text-foreground">{proposal.versao}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Empresa fornecedora</dt>
-              <dd className="text-slate-900">{proposal.empresaFornecedora}</dd>
+              <dt className="text-xs text-muted-foreground">Empresa fornecedora</dt>
+              <dd className="text-foreground">{proposal.empresaFornecedora}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Responsável comercial</dt>
-              <dd className="text-slate-900">{proposal.responsavelComercial}</dd>
+              <dt className="text-xs text-muted-foreground">Responsável comercial</dt>
+              <dd className="text-foreground">{proposal.responsavelComercial}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Data de emissão</dt>
-              <dd className="tabular-nums text-slate-900">{formatDateBR(proposal.dataEmissao)}</dd>
+              <dt className="text-xs text-muted-foreground">Data de emissão</dt>
+              <dd className="tabular-nums text-foreground">{formatDateBR(proposal.dataEmissao)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Validade</dt>
-              <dd className="tabular-nums text-slate-900">{formatDateBR(proposal.validade)}</dd>
+              <dt className="text-xs text-muted-foreground">Validade</dt>
+              <dd className="tabular-nums text-foreground">{formatDateBR(proposal.validade)}</dd>
             </div>
             <div className="md:col-span-3">
-              <dt className="text-xs text-slate-500">Título</dt>
-              <dd className="font-medium text-slate-900">{proposal.titulo}</dd>
+              <dt className="text-xs text-muted-foreground">Título</dt>
+              <dd className="font-medium text-foreground">{proposal.titulo}</dd>
             </div>
             <div className="md:col-span-3">
-              <dt className="text-xs text-slate-500">Descrição da solução ofertada</dt>
-              <dd className="text-slate-700 mt-1 leading-relaxed">{proposal.descricaoSolucao}</dd>
+              <dt className="text-xs text-muted-foreground">Descrição da solução ofertada</dt>
+              <dd className="text-foreground mt-1 leading-relaxed">{proposal.descricaoSolucao}</dd>
             </div>
           </dl>
         </div>
       )}
 
       {activeTab === 'itens' && (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">Produtos, Serviços e Equipamentos</h2>
+        <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">Produtos, Serviços e Equipamentos</h2>
             <button
               type="button"
               onClick={() => setEditOpen(true)}
-              className="text-xs font-medium text-[#1B56B5] hover:underline"
+              className="text-xs font-medium text-primary hover:underline"
             >
               Alterar itens
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+            <table className="tabela w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-2.5 px-4">Categoria</th>
                   <th className="py-2.5 px-4">Descrição / Equipamento EstOS</th>
                   <th className="py-2.5 px-4 text-right">Qtd</th>
@@ -487,31 +442,31 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                   <th className="py-2.5 px-4 text-right">Total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-border">
                 {proposal.itens.map((it) => {
                   const eq = equipments.find((e) => e.id === it.equipamentoEstOSId);
                   const lineTotal =
                     it.quantidade * it.valorUnitario * (1 - (it.descontoPercentual || 0) / 100);
                   return (
                     <tr key={it.id}>
-                      <td className="py-2.5 px-4 text-xs font-medium text-slate-700">{it.categoria}</td>
+                      <td className="py-2.5 px-4 text-xs font-medium text-foreground">{it.categoria}</td>
                       <td className="py-2.5 px-4">
-                        <div className="font-medium text-slate-900">{it.descricao}</div>
+                        <div className="font-medium text-foreground">{it.descricao}</div>
                         {eq && (
-                          <div className="text-xs text-slate-500">
+                          <div className="text-xs text-muted-foreground">
                             Patrimônio EstOS: {eq.patrimonio} · {eq.modelo}
                           </div>
                         )}
                       </td>
                       <td className="py-2.5 px-4 text-right tabular-nums">{it.quantidade}</td>
-                      <td className="py-2.5 px-4 text-xs text-slate-600">{it.unidade}</td>
+                      <td className="py-2.5 px-4 text-xs text-muted-foreground">{it.unidade}</td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
                         {formatCurrency(it.valorUnitario)}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
                         {it.descontoPercentual}%
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                      <td className="py-2.5 px-4 text-right font-mono text-xs font-semibold text-foreground tabular-nums">
                         {formatCurrency(lineTotal)}
                       </td>
                     </tr>
@@ -519,11 +474,11 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 })}
               </tbody>
               <tfoot>
-                <tr className="bg-slate-50 border-t border-slate-200 font-semibold">
-                  <td colSpan={6} className="py-3 px-4 text-right text-xs text-slate-600">
+                <tr className="bg-muted/50 border-t border-border font-semibold">
+                  <td colSpan={6} className="py-3 px-4 text-right text-xs text-muted-foreground">
                     Total geral ({proposal.descontoGeralPercentual > 0 ? `desconto global ${proposal.descontoGeralPercentual}%` : 'sem desconto global'}):
                   </td>
-                  <td className="py-3 px-4 text-right font-mono text-sm text-[#14366B] tabular-nums">
+                  <td className="py-3 px-4 text-right font-mono text-sm text-primary tabular-nums">
                     {formatCurrency(total)}
                   </td>
                 </tr>
@@ -534,69 +489,69 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
       )}
 
       {activeTab === 'condicoes' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-900 mb-4">Condições Comerciais</h2>
+        <div className="bg-card border border-border rounded-3xl shadow-cartao p-5">
+          <h2 className="text-sm font-semibold text-foreground mb-4">Condições Comerciais</h2>
           <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             <div>
-              <dt className="text-xs text-slate-500">Modelo de precificação</dt>
-              <dd className="font-medium text-slate-900 mt-0.5">{proposal.modeloPrecificacao}</dd>
+              <dt className="text-xs text-muted-foreground">Modelo de precificação</dt>
+              <dd className="font-medium text-foreground mt-0.5">{proposal.modeloPrecificacao}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Desconto geral aplicado</dt>
-              <dd className="font-mono text-slate-900 mt-0.5">{proposal.descontoGeralPercentual}%</dd>
+              <dt className="text-xs text-muted-foreground">Desconto geral aplicado</dt>
+              <dd className="font-mono text-foreground mt-0.5">{proposal.descontoGeralPercentual}%</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Condições de pagamento</dt>
-              <dd className="text-slate-900 mt-0.5">{proposal.condicoesPagamento}</dd>
+              <dt className="text-xs text-muted-foreground">Condições de pagamento</dt>
+              <dd className="text-foreground mt-0.5">{proposal.condicoesPagamento}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Parcelas</dt>
-              <dd className="text-slate-900 mt-0.5">{proposal.parcelas}</dd>
+              <dt className="text-xs text-muted-foreground">Parcelas</dt>
+              <dd className="text-foreground mt-0.5">{proposal.parcelas}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Prazos de entrega</dt>
-              <dd className="text-slate-900 mt-0.5">{proposal.prazosEntrega}</dd>
+              <dt className="text-xs text-muted-foreground">Prazos de entrega</dt>
+              <dd className="text-foreground mt-0.5">{proposal.prazosEntrega}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Garantias</dt>
-              <dd className="text-slate-900 mt-0.5">{proposal.garantias}</dd>
+              <dt className="text-xs text-muted-foreground">Garantias</dt>
+              <dd className="text-foreground mt-0.5">{proposal.garantias}</dd>
             </div>
             <div className="md:col-span-2">
-              <dt className="text-xs text-slate-500">Condições específicas</dt>
-              <dd className="text-slate-800 mt-0.5">{proposal.condicoesEspecificas || 'Nenhuma condição específica registrada.'}</dd>
+              <dt className="text-xs text-muted-foreground">Condições específicas</dt>
+              <dd className="text-foreground mt-0.5">{proposal.condicoesEspecificas || 'Nenhuma condição específica registrada.'}</dd>
             </div>
           </dl>
         </div>
       )}
 
       {activeTab === 'arquivos' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Arquivos da Proposta</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="text-sm font-semibold text-foreground">Arquivos da Proposta</h2>
+              <p className="text-xs text-muted-foreground">
                 Proposta Word, fichas técnicas e documentos complementares (armazenamento simulado localmente — versões anteriores preservadas)
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-md">
+          <div className="flex flex-wrap items-end gap-2.5 p-3 bg-muted/50 border border-border rounded-lg">
             <label className="flex-1 min-w-[220px] block">
-              <span className="text-xs font-medium text-slate-700">Simular novo anexo</span>
+              <span className="text-xs font-medium text-foreground">Simular novo anexo</span>
               <input
                 type="text"
                 value={newAttachName}
                 onChange={(e) => setNewAttachName(e.target.value)}
                 placeholder="Ex.: Ficha_Tecnica_Atualizada.pdf"
-                className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
               />
             </label>
             <label className="w-52 block">
-              <span className="text-xs font-medium text-slate-700">Categoria</span>
+              <span className="text-xs font-medium text-foreground">Categoria</span>
               <select
                 value={newAttachCat}
                 onChange={(e) => setNewAttachCat(e.target.value)}
-                className="mt-1 w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded"
+                className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
               >
                 <option value="Proposta Word">Proposta Word</option>
                 <option value="Fichas técnicas">Fichas técnicas</option>
@@ -615,7 +570,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 });
                 setNewAttachName('');
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-white bg-[#1B56B5] rounded hover:bg-[#164796]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
             >
               <FilePlus2 className="w-4 h-4" />
               <span>Anexar (simulado)</span>
@@ -623,11 +578,11 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
           </div>
 
           {proposal.arquivos.length === 0 ? (
-            <p className="text-sm text-slate-500 text-center py-6">Nenhum arquivo anexado.</p>
+            <p className="text-sm text-muted-foreground text-center py-6">Nenhum arquivo anexado.</p>
           ) : (
-            <table className="w-full text-left border-collapse text-sm">
+            <table className="tabela w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-600">
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-2 px-3">Arquivo</th>
                   <th className="py-2 px-3">Categoria</th>
                   <th className="py-2 px-3">Versão</th>
@@ -636,20 +591,20 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                   <th className="py-2 px-3 text-right">Tamanho</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-border/60">
                 {proposal.arquivos.map((arq) => (
                   <tr key={arq.id}>
-                    <td className="py-2.5 px-3 font-medium text-slate-900">
+                    <td className="py-2.5 px-3 font-medium text-foreground">
                       {arq.nome}
-                      <span className="ml-2 text-[11px] font-normal text-slate-400">
+                      <span className="ml-2 text-xs font-normal text-muted-foreground/70">
                         (simulado)
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-xs text-slate-600">{arq.categoria}</td>
-                    <td className="py-2.5 px-3 font-mono text-xs text-slate-700">{arq.versao}</td>
-                    <td className="py-2.5 px-3 text-xs text-slate-600 tabular-nums">{formatDateBR(arq.dataUpload)}</td>
-                    <td className="py-2.5 px-3 text-xs text-slate-600">{arq.usuario}</td>
-                    <td className="py-2.5 px-3 text-right text-xs text-slate-500 tabular-nums">{arq.tamanho}</td>
+                    <td className="py-2.5 px-3 text-xs text-muted-foreground">{arq.categoria}</td>
+                    <td className="py-2.5 px-3 font-mono text-xs text-foreground">{arq.versao}</td>
+                    <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">{formatDateBR(arq.dataUpload)}</td>
+                    <td className="py-2.5 px-3 text-xs text-muted-foreground">{arq.usuario}</td>
+                    <td className="py-2.5 px-3 text-right text-xs text-muted-foreground tabular-nums">{arq.tamanho}</td>
                   </tr>
                 ))}
               </tbody>
@@ -660,33 +615,33 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
 
       {activeTab === 'historico' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="bg-white border border-slate-200 rounded-lg p-5">
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Versionamento da proposta</h2>
-            <div className="divide-y divide-slate-100">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-5">
+            <h2 className="text-sm font-semibold text-foreground mb-3">Versionamento da proposta</h2>
+            <div className="divide-y divide-border/60">
               {proposal.versoes.map((v, idx) => (
                 <div key={idx} className="py-3 space-y-1 text-sm">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-semibold text-slate-900">{v.versao}</span>
+                    <span className="font-mono font-semibold text-foreground">{v.versao}</span>
                     <StatusBadge status={v.situacao} />
                   </div>
-                  <p className="text-xs text-slate-700">{v.resumoAlteracao}</p>
-                  <div className="text-xs text-slate-500 flex items-center justify-between tabular-nums">
+                  <p className="text-xs text-foreground">{v.resumoAlteracao}</p>
+                  <div className="text-xs text-muted-foreground flex items-center justify-between tabular-nums">
                     <span>{v.usuario} · {formatDateBR(v.data)}</span>
-                    <span className="font-mono font-medium text-slate-800">{formatCurrency(v.valorTotal)}</span>
+                    <span className="font-mono font-medium text-foreground">{formatCurrency(v.valorTotal)}</span>
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-5">
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Histórico de eventos</h2>
-            <div className="divide-y divide-slate-100">
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-5">
+            <h2 className="text-sm font-semibold text-foreground mb-3">Histórico de eventos</h2>
+            <div className="divide-y divide-border/60">
               {proposal.historico.map((h) => (
                 <div key={h.id} className="py-2.5 text-sm">
-                  <div className="font-medium text-slate-900">{h.acao}</div>
-                  {h.detalhe && <div className="text-xs text-slate-600 mt-0.5">{h.detalhe}</div>}
-                  <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                  <div className="font-medium text-foreground">{h.acao}</div>
+                  {h.detalhe && <div className="text-xs text-muted-foreground mt-0.5">{h.detalhe}</div>}
+                  <div className="text-xs text-muted-foreground/70 mt-0.5 tabular-nums">
                     {h.usuario} · {formatDateTimeBR(h.data)}
                   </div>
                 </div>
@@ -722,7 +677,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <button
               type="button"
               onClick={() => setVersionModalOpen(false)}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+              className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
             >
               Cancelar
             </button>
@@ -735,7 +690,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 );
                 setVersionModalOpen(false);
               }}
-              className="px-4 py-2 text-sm font-medium text-white bg-[#1B56B5] rounded-md"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl"
             >
               Gerar nova versão
             </button>
@@ -743,13 +698,13 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         }
       >
         <label className="block">
-          <span className="text-xs font-medium text-slate-700">Resumo da alteração nesta versão</span>
+          <span className="text-xs font-medium text-foreground">Resumo da alteração nesta versão</span>
           <textarea
             rows={3}
             value={versionNote}
             onChange={(e) => setVersionNote(e.target.value)}
             placeholder="Ex.: Ajuste de desconto comercial e prazo de instalação conforme negociação."
-            className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
           />
         </label>
       </Modal>
@@ -766,7 +721,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <button
               type="button"
               onClick={() => setRefuseModalOpen(false)}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md"
+              className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
             >
               Cancelar
             </button>
@@ -780,7 +735,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 );
                 setRefuseModalOpen(false);
               }}
-              className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-urgente rounded-xl hover:bg-urgente-forte"
             >
               Confirmar recusa
             </button>
@@ -788,13 +743,13 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         }
       >
         <label className="block">
-          <span className="text-xs font-medium text-slate-700">Motivo da recusa</span>
+          <span className="text-xs font-medium text-foreground">Motivo da recusa</span>
           <textarea
             rows={3}
             value={refuseNote}
             onChange={(e) => setRefuseNote(e.target.value)}
             placeholder="Ex.: Restrição orçamentária ou escolha de concorrente."
-            className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
           />
         </label>
       </Modal>
