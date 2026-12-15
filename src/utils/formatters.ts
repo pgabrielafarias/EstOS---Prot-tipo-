@@ -1,6 +1,18 @@
 import { GroupCompany } from '../types/estos';
 
-export const REFERENCE_TODAY = '2026-12-09';
+/** Data local do computador, no formato AAAA-MM-DD. */
+export function hojeLocal(): string {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/**
+ * Data de hoje quando a página foi aberta: valor padrão de formulários e registros.
+ * Os cálculos de prazo usam `daysUntil`, que lê a data do computador a cada chamada.
+ */
+export const REFERENCE_TODAY = hojeLocal();
 
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -41,7 +53,7 @@ export function getContractDisplayCode(contract: {
   return 'A definir';
 }
 
-export function daysUntil(targetDate: string, fromDate: string = REFERENCE_TODAY): number {
+export function daysUntil(targetDate: string, fromDate: string = hojeLocal()): number {
   if (!hasValidDate(targetDate)) return Number.POSITIVE_INFINITY;
   const start = new Date(fromDate + 'T00:00:00');
   const end = new Date(targetDate.slice(0, 10) + 'T00:00:00');

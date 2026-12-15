@@ -2,12 +2,13 @@
 
 Referência principal: o repositório **estOS-base** (`EST-EBCO-Seabox-Techscan/estOS-base`, `main` em
 `c7b08a2`, 09/12/2026), reproduzido sem trocar a tecnologia do protótipo. Onde ele e o artefato de design
-(`DESIGN_ESTOS.md`) divergem, vale o estOS-base. Decisões e diferenças: `../DIVERGENCIAS.md` (D-10 a D-39).
+(`DESIGN_ESTOS.md`) divergem, vale o estOS-base. Decisões e diferenças: `../DIVERGENCIAS.md` (D-10 a D-49).
 Validação: `../VALIDACAO.md`.
 
 Telas do Jurídico: `src/components/legal/ContractsListView.tsx` serve Pendentes (`modo="pendentes"`) e
 Gestão de Contratos (`modo="gestao"`); `src/components/legal/ProcessosView.tsx` serve Processos › Ativos e
-Encerrados (D-34 a D-39).
+Encerrados (D-34 a D-39). Em qual tela cada contrato aparece é decidido pelo status em
+`src/utils/situacoesDoContrato.ts`; CRM › Atividades é `src/components/crm/AtividadesView.tsx` (D-40 a D-49).
 
 ## Cores, tema e animações
 

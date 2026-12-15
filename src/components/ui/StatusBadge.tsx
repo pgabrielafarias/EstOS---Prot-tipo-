@@ -15,15 +15,39 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   'Em elaboração': 'marca',
   Enviada: 'marca',
   'Em negociação': 'atencao',
+  'Necessário reavaliação': 'atencao',
+  Cancelada: 'neutro',
   Aprovada: 'bom',
   Recusada: 'urgente',
 
   // Contratos
   'Solicitação pendente': 'atencao',
+  'Informações pendentes': 'atencao',
+  Congelado: 'neutro',
+  'Em análise do cliente': 'marca',
   'Pendente de assinatura': 'atencao',
+  Assinado: 'bom',
   Vigente: 'bom',
+  'Análise de continuidade': 'marca',
+  'Negociação do aditivo': 'atencao',
+  'Aditivo em negociação': 'atencao',
+  'Ofício em negociação': 'atencao',
+  'Solicitar encerramento': 'atencao',
   'Em encerramento': 'atencao',
   Encerrado: 'neutro',
+
+  // Situação do contrato vista no CRM, ao lado da situação comercial da proposta
+  'Contrato Pendente': 'atencao',
+  'Contrato Vigente': 'bom',
+  'Contrato Encerrado': 'neutro',
+  'Contrato Cancelado': 'neutro',
+
+  // Tramitação do termo aditivo (Pendente, Pendente de assinatura e Assinado já estão acima/abaixo)
+  Elaboração: 'marca',
+  Análise: 'marca',
+
+  // Atividades do Comercial: aberta em amarelo, concluída em verde
+  Aberta: 'atencao',
 
   // Reajustes, obrigações e documentos controlados
   Programado: 'neutro',
@@ -39,7 +63,8 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   Vencido: 'urgente',
   'Pendente de atualização': 'atencao',
   Baixado: 'neutro',
-  Cancelado: 'urgente',
+  Cancelado: 'neutro',
+  Substituído: 'neutro',
   'Não aplicável': 'neutro',
 
   // Decisões de continuidade

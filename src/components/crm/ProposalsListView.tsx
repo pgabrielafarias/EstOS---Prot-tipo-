@@ -13,11 +13,13 @@ import { EstadoVazio } from '../ui/EstadoVazio';
 import { Botao } from '../ui/Botao';
 import { Cabecalho } from '../layout/Cabecalho';
 import { ProposalFormModal } from './ProposalFormModal';
+import { LinkDoContrato } from '../legal/LinkDoContrato';
+import { situacaoDoContratoNoCrm } from '../../utils/situacoesDoContrato';
 
 type ProposalFilterType = 'Todas' | 'AprovadaSemContrato' | ProposalStatus;
 
 export const ProposalsListView: React.FC = () => {
-  const { proposals, clients, opportunities, contracts, nav, openProposal, openClient, openContract } =
+  const { proposals, clients, opportunities, contracts, nav, openProposal, openClient } =
     useEstOS();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProposalFilterType>('Todas');
@@ -129,8 +131,10 @@ export const ProposalsListView: React.FC = () => {
           <option value="Em elaboração">Em elaboração</option>
           <option value="Enviada">Enviada</option>
           <option value="Em negociação">Em negociação</option>
+          <option value="Necessário reavaliação">Necessário reavaliação</option>
           <option value="Aprovada">Aprovada</option>
           <option value="Recusada">Recusada</option>
+          <option value="Cancelada">Cancelada</option>
         </select>
         {companyFilter !== 'Todas' && (
           <button
@@ -226,16 +230,18 @@ export const ProposalsListView: React.FC = () => {
                         {formatCurrency(total)}
                       </td>
                       <td className="py-3 px-4">
+                        {/* Situação comercial da proposta; abaixo, separada, a situação do contrato vinculado
+                            (sincronizada com o registro do Jurídico, sem alterar a situação da proposta) */}
                         <StatusBadge status={prop.situacao} />
                         {linkedContract && (
-                          <div className="mt-1">
-                            <button
-                              type="button"
-                              onClick={() => openContract(linkedContract.id)}
+                          <div className="mt-1.5 pt-1.5 border-t border-border/60 flex flex-col items-start gap-1">
+                            <StatusBadge status={situacaoDoContratoNoCrm(linkedContract)} />
+                            <LinkDoContrato
+                              contratoId={linkedContract.id}
                               className="text-xs font-mono text-primary hover:underline"
                             >
-                              {getContractDisplayCode(linkedContract)} · {linkedContract.situacao}
-                            </button>
+                              {getContractDisplayCode(linkedContract)}
+                            </LinkDoContrato>
                           </div>
                         )}
                       </td>

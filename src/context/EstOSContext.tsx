@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
+  AddendumStatus,
   AdjustmentStatus,
   AttachmentFile,
   Client,
   ClosureChecklistTemplateItem,
+  CommercialActivity,
   Contract,
   ContractAddendum,
   ContractAdjustment,
@@ -19,6 +21,7 @@ import {
   Opportunity,
   Proposal,
   ProposalStatus,
+  ProposalVersionData,
   Supplier,
   UserProfile,
 } from '../types/estos';
@@ -35,7 +38,23 @@ import {
   SEED_SUPPLIERS,
   SEED_USERS,
 } from '../data/seedData';
-import { calculateProposalItemsTotal, GROUP_COMPANIES, REFERENCE_TODAY } from '../utils/formatters';
+import {
+  calculateProposalItemsTotal,
+  formatCurrency,
+  formatDateBR,
+  formatDateTimeBR,
+  getContractDisplayCode,
+  GROUP_COMPANIES,
+  REFERENCE_TODAY,
+} from '../utils/formatters';
+import { cadastroPendente, estaEmPendentes, secaoDoContrato } from '../utils/situacoesDoContrato';
+import {
+  dadosDaVersao,
+  descreverAlteracoes,
+  operacoesComerciaisBloqueadas,
+  proximaVersao,
+} from '../utils/versoesDaProposta';
+import { situacaoDoDocumento } from '../utils/prazosDeControle';
 
 interface ToastMessage {
   id: string;
@@ -55,6 +74,7 @@ interface EstOSState {
   obligations: ContractObligation[];
   checklistTemplate: ClosureChecklistTemplateItem[];
   equipments: EstOSEquipment[];
+  atividades: CommercialActivity[];
 }
 
 export type ContractExpiryFilter =
@@ -76,6 +96,8 @@ interface NavigationState {
   controlPartyTab: 'Cliente' | 'Fornecedor';
   controlSubTab: 'reajustes' | 'continuidade' | 'documentos' | 'obrigacoes';
   pendingProposalIdForContract: string | null;
+  // Solicitação pendente cujo cadastro deve abrir em janela sobre Pendentes (sem página de detalhes)
+  cadastroDaSolicitacaoId?: string | null;
   // Analytical deep-link filters from Visão Geral
   proposalFilterPreset?: 'Todas' | 'AprovadaSemContrato' | ProposalStatus;
   proposalCompanyFilter?: 'Todas' | GroupCompany;
@@ -91,6 +113,9 @@ interface NavigationState {
 
 interface EstOSContextValue extends EstOSState {
   currentUser: UserProfile;
+  // Cadastro, complementação, edição e página do contrato são do Jurídico; o Comercial só acompanha pela proposta
+  podeOperarContratos: boolean;
+  avisarAcessoRestrito: () => void;
   users: UserProfile[];
   setCurrentUser: (userId: string) => void;
   nav: NavigationState;
@@ -101,6 +126,7 @@ interface EstOSContextValue extends EstOSState {
   openContract: (contractId: string) => void;
   startContractFromProposal: (proposalId: string) => void;
   clearPendingProposalForContract: () => void;
+  limparCadastroDaSolicitacao: () => void;
   toasts: ToastMessage[];
   notify: (msg: Omit<ToastMessage, 'id'>) => void;
   dismissToast: (id: string) => void;
@@ -119,7 +145,8 @@ interface EstOSContextValue extends EstOSState {
     }
   ) => Proposal;
   changeProposalStatus: (proposalId: string, situacao: ProposalStatus, note?: string) => void;
-  createProposalNewVersion: (proposalId: string, resumoAlteracao: string) => void;
+  createProposalNewVersion: (proposalId: string, dados: ProposalVersionData) => Proposal | undefined;
+  cancelProposal: (proposalId: string, motivo: string) => void;
   addProposalAttachment: (proposalId: string, file: Omit<AttachmentFile, 'id' | 'dataUpload' | 'usuario' | 'simuladoLocal'>) => void;
 
   // Direct CRM -> Contracts Forwarding & Legal Intake
@@ -131,6 +158,8 @@ interface EstOSContextValue extends EstOSState {
   assumeContractRequest: (contractId: string) => void;
   addContractComplementaryPending: (contractId: string, descricao: string) => void;
   toggleContractComplementaryPending: (contractId: string, pendingId: string) => void;
+  concludeCommercialActivity: (atividadeId: string, resposta: string) => void;
+  sendContractToRenegotiation: (contractId: string, motivo: string, justificativa: string) => void;
 
   // Contract CRUD & Lifecycle
   saveContract: (
@@ -138,7 +167,7 @@ interface EstOSContextValue extends EstOSState {
       id?: string;
       numero?: string;
     }
-  ) => Contract;
+  ) => Contract | undefined;
   updateContractStatus: (contractId: string, situacao: ContractStatus, note?: string) => void;
   addContractAttachment: (contractId: string, file: Omit<AttachmentFile, 'id' | 'dataUpload' | 'usuario' | 'simuladoLocal'>) => void;
 
@@ -174,6 +203,17 @@ interface EstOSContextValue extends EstOSState {
       acaoLabel: string;
     }
   ) => void;
+  // Substituição: o documento anterior fica "Substituído" e um novo registro é criado, ligado a ele
+  substituteControlledDoc: (
+    docId: string,
+    payload: {
+      numero: string;
+      emissao: string;
+      vencimento: string;
+      arquivoNome?: string;
+      observacao?: string;
+    }
+  ) => void;
 
   // Adjustments
   updateAdjustment: (
@@ -187,10 +227,22 @@ interface EstOSContextValue extends EstOSState {
   ) => void;
 
   // Continuity: Addendums, New Contract, Closure
+  startContinuityAnalysis: (contractId: string) => void;
   createAddendum: (
     contractId: string,
-    addendum: Omit<ContractAddendum, 'id' | 'contratoOrigemId' | 'dataRegistro' | 'responsavel'>
+    addendum: Omit<
+      ContractAddendum,
+      | 'id'
+      | 'contratoOrigemId'
+      | 'dataRegistro'
+      | 'responsavel'
+      | 'situacaoFormalizacao'
+      | 'historico'
+      | 'dataAssinatura'
+      | 'alteracoesAplicadas'
+    >
   ) => void;
+  advanceAddendum: (contractId: string, addendumId: string, proxima: AddendumStatus, nota?: string) => void;
   startClosureProcess: (contractId: string, motivo: string) => void;
   updateClosureItem: (
     contractId: string,
@@ -218,7 +270,50 @@ const initialState: EstOSState = {
   obligations: SEED_OBLIGATIONS,
   checklistTemplate: SEED_CHECKLIST_TEMPLATE,
   equipments: SEED_EQUIPMENTS,
+  atividades: [],
 };
+
+// Converte a situação antiga de formalização do aditivo para a tramitação atual, sem perder registros.
+const SITUACAO_ANTIGA_DO_ADITIVO: Record<string, AddendumStatus> = {
+  'Em elaboração': 'Elaboração',
+  'Em assinatura': 'Pendente de assinatura',
+  Formalizado: 'Assinado',
+};
+
+// Completa dados salvos no navegador por versões anteriores do protótipo.
+function migrarEstadoSalvo(saved: EstOSState): EstOSState {
+  return {
+    ...saved,
+    atividades: saved.atividades ?? [],
+    // "Pendente de negociação" passou a se chamar "Necessário reavaliação" (devolução do Jurídico)
+    proposals: saved.proposals.map((p) => {
+      const renomear = (s: string): ProposalStatus =>
+        (s === 'Pendente de negociação' ? 'Necessário reavaliação' : s) as ProposalStatus;
+      return {
+        ...p,
+        situacao: renomear(p.situacao),
+        versoes: (p.versoes ?? []).map((v) => ({ ...v, situacao: renomear(v.situacao) })),
+      };
+    }),
+    // Contrato congelado que era "Encerrado" pelo cancelamento da proposta passa a "Cancelado"
+    contracts: saved.contracts.map((c) => ({
+      ...c,
+      ...(c.situacao === 'Encerrado' &&
+      c.historico?.[0]?.acao === 'Contrato encerrado · proposta cancelada pelo Comercial'
+        ? {
+            situacao: 'Cancelado' as ContractStatus,
+            historico: c.historico.map((h, i) =>
+              i === 0 ? { ...h, acao: 'Contrato cancelado · proposta cancelada pelo Comercial' } : h
+            ),
+          }
+        : {}),
+      aditivos: (c.aditivos ?? []).map((a) => ({
+        ...a,
+        situacaoFormalizacao: SITUACAO_ANTIGA_DO_ADITIVO[a.situacaoFormalizacao] ?? a.situacaoFormalizacao,
+      })),
+    })),
+  };
+}
 
 const EstOSContext = createContext<EstOSContextValue | null>(null);
 
@@ -228,6 +323,9 @@ function nowTimestamp(): string {
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${REFERENCE_TODAY} ${hh}:${mm}`;
 }
+
+// Evita ponto duplo ao encaixar um texto digitado no meio de uma frase do histórico
+const semPontoFinal = (texto: string): string => texto.trim().replace(/[.\s]+$/, '');
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -262,18 +360,33 @@ function generateUniqueSequenceCode(
 
 const CONTRACT_FORMALIZATION_STATUSES: ContractStatus[] = [
   'Em elaboração',
+  'Em análise do cliente',
   'Pendente de assinatura',
+  'Assinado',
   'Vigente',
+  'Análise de continuidade',
+  'Negociação do aditivo',
+  'Aditivo em negociação',
+  'Ofício em negociação',
+  'Solicitar encerramento',
   'Em encerramento',
   'Encerrado',
 ];
+
+// Status do contrato original durante a tramitação de um aditivo.
+function situacaoDoAditivoEmNegociacao(c: Contract, tipo?: ContractAddendum['tipoDocumento']): ContractStatus {
+  if (c.tipoParte === 'Fornecedor') {
+    return tipo === 'Ofício' ? 'Ofício em negociação' : 'Aditivo em negociação';
+  }
+  return 'Negociação do aditivo';
+}
 
 export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<EstOSState>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        return JSON.parse(saved) as EstOSState;
+        return migrarEstadoSalvo(JSON.parse(saved) as EstOSState);
       }
     } catch {
       // ignore storage errors
@@ -283,6 +396,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [currentUserId, setCurrentUserId] = useState<string>(SEED_USERS[0].id);
   const currentUser = SEED_USERS.find((u) => u.id === currentUserId) || SEED_USERS[0];
+  const podeOperarContratos = currentUser.area !== 'Comercial';
 
   const [nav, setNav] = useState<NavigationState>({
     section: 'juridico-visao-geral',
@@ -342,6 +456,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...(options?.pendingProposalIdForContract !== undefined
         ? { pendingProposalIdForContract: options.pendingProposalIdForContract }
         : {}),
+      cadastroDaSolicitacaoId: options?.cadastroDaSolicitacaoId ?? null,
       proposalFilterPreset: options?.proposalFilterPreset,
       proposalCompanyFilter: options?.proposalCompanyFilter,
       contractsStatusFilter: options?.contractsStatusFilter,
@@ -388,16 +503,52 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   };
 
+  // Permissão: o perfil Comercial não abre a página nem o cadastro do contrato, por nenhum caminho
+  const avisarAcessoRestrito = () =>
+    notify({
+      type: 'warning',
+      title: 'Acesso restrito ao Jurídico',
+      description:
+        'O Comercial acompanha a situação do contrato pela proposta. Cadastro, complementação e edição são feitos pelo Jurídico.',
+    });
+
   const openContract = (contractId: string) => {
+    if (!podeOperarContratos) {
+      avisarAcessoRestrito();
+      return;
+    }
     const contract = state.contracts.find((c) => c.id === contractId);
-    // Solicitação ainda não incorporada como contrato abre em Jurídico › Contratos › Pendentes
-    const emPendentes =
-      contract?.situacao === 'Solicitação pendente' || contract?.situacao === 'Em análise';
+    // Sequência obrigatória (vale para qualquer link do sistema): com o cadastro pendente a página do
+    // contrato não abre. Vai para Pendentes; a solicitação ainda não assumida só pode ser assumida, e a
+    // assumida ("Em análise") abre a janela de cadastro por cima da lista.
+    if (contract && cadastroPendente(contract)) {
+      const naoAssumida = contract.situacao === 'Solicitação pendente';
+      setNav((prev) => ({
+        ...prev,
+        section: 'juridico-pendentes',
+        contractsTab: contract.tipoParte,
+        selectedContractId: null,
+        selectedClientId: null,
+        selectedSupplierId: null,
+        selectedProposalId: null,
+        cadastroDaSolicitacaoId: naoAssumida ? null : contract.id,
+      }));
+      if (naoAssumida) {
+        notify({
+          type: 'info',
+          title: 'Solicitação ainda não assumida',
+          description: `Assuma a solicitação ${getContractDisplayCode(contract)} em Pendentes para abrir o cadastro.`,
+        });
+      }
+      return;
+    }
+    // A tela é decidida pelo status: até "Em análise do cliente" abre em Pendentes; depois, em Gestão de Contratos
     setNav((prev) => ({
       ...prev,
-      section: emPendentes ? 'juridico-pendentes' : 'juridico-contratos',
+      section: contract ? secaoDoContrato(contract) : 'juridico-contratos',
       contractsTab: contract?.tipoParte || prev.contractsTab,
       selectedContractId: contractId,
+      cadastroDaSolicitacaoId: null,
       selectedClientId: null,
       selectedSupplierId: null,
       selectedProposalId: null,
@@ -427,6 +578,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const clearPendingProposalForContract = () => {
     setNav((prev) => ({ ...prev, pendingProposalIdForContract: null }));
+  };
+
+  const limparCadastroDaSolicitacao = () => {
+    setNav((prev) => ({ ...prev, cadastroDaSolicitacaoId: null }));
   };
 
   // --- CRUD IMPLEMENTATIONS ---
@@ -525,6 +680,16 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const saveProposal: EstOSContextValue['saveProposal'] = (payload) => {
     const total = calculateProposalItemsTotal(payload.itens, payload.descontoGeralPercentual);
     if (payload.id) {
+      const atual = state.proposals.find((p) => p.id === payload.id);
+      // RN01: a versão devolvida pelo Jurídico (ou cancelada) não pode ser editada diretamente
+      if (atual && operacoesComerciaisBloqueadas(atual)) {
+        notify({
+          type: 'warning',
+          title: 'Edição bloqueada',
+          description: `Proposta em "${atual.situacao}": crie uma nova versão para alterar os dados.`,
+        });
+        return atual;
+      }
       let updated!: Proposal;
       setState((prev) => ({
         ...prev,
@@ -536,8 +701,12 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             // Preserve immutable identifiers on edit
             numero: p.numero,
             versao: p.versao,
+            // O bloco Versionamento acompanha o valor e a situação da versão ativa
+            versoes: p.versoes.map((v) =>
+              v.versao === p.versao ? { ...v, valorTotal: total, situacao: payload.situacao } : v
+            ),
             historico: [
-              { id: uid('hp'), data: nowTimestamp(), usuario: currentUser.nome, acao: 'Proposta editada', detalhe: `Valor atual: R$ ${total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` },
+              { id: uid('hp'), data: nowTimestamp(), usuario: currentUser.nome, acao: `Proposta editada (${p.versao})`, detalhe: `Valor atual: R$ ${total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` },
               ...p.historico,
             ],
           };
@@ -587,6 +756,15 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const changeProposalStatus = (proposalId: string, situacao: ProposalStatus, note?: string) => {
+    const atual = state.proposals.find((p) => p.id === proposalId);
+    if (atual && operacoesComerciaisBloqueadas(atual)) {
+      notify({
+        type: 'warning',
+        title: 'Operação bloqueada',
+        description: `Proposta em "${atual.situacao}": só é possível criar nova versão ou cancelar.`,
+      });
+      return;
+    }
     setState((prev) => ({
       ...prev,
       proposals: prev.proposals.map((p) => {
@@ -594,12 +772,13 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ...p,
           situacao,
+          versoes: p.versoes.map((v) => (v.versao === p.versao ? { ...v, situacao } : v)),
           historico: [
             {
               id: uid('hp'),
               data: nowTimestamp(),
               usuario: currentUser.nome,
-              acao: `Situação alterada para ${situacao}`,
+              acao: `Situação alterada para ${situacao} (${p.versao})`,
               detalhe: note || undefined,
             },
             ...p.historico,
@@ -614,43 +793,153 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const createProposalNewVersion = (proposalId: string, resumoAlteracao: string) => {
+  // Nova versão da mesma proposta: guarda os dados da versão anterior e inicia um novo ciclo comercial
+  const createProposalNewVersion: EstOSContextValue['createProposalNewVersion'] = (proposalId, dados) => {
+    const p = state.proposals.find((x) => x.id === proposalId);
+    if (!p) return undefined;
+    if (p.situacao === 'Cancelada') {
+      notify({ type: 'warning', title: 'Proposta cancelada', description: 'Não é possível criar nova versão.' });
+      return undefined;
+    }
+    const timestamp = nowTimestamp();
+    const nextVersao = proximaVersao(p.versao);
+    const anterior = dadosDaVersao(p);
+    // Os vínculos com cliente, oportunidade e empresa fornecedora não mudam entre versões
+    const novosDados: ProposalVersionData = {
+      ...dadosDaVersao(dados),
+      clienteId: p.clienteId,
+      oportunidadeId: p.oportunidadeId,
+      empresaFornecedora: p.empresaFornecedora,
+    };
+    const resumo = descreverAlteracoes(anterior, novosDados, p.versao);
+    const totalAnterior = calculateProposalItemsTotal(anterior.itens, anterior.descontoGeralPercentual);
+    const total = calculateProposalItemsTotal(novosDados.itens, novosDados.descontoGeralPercentual);
+    const versoesAnteriores = p.versoes.some((v) => v.versao === p.versao)
+      ? p.versoes
+      : [
+          {
+            versao: p.versao,
+            data: p.dataEmissao,
+            usuario: p.responsavelComercial,
+            valorTotal: totalAnterior,
+            situacao: p.situacao,
+            resumoAlteracao: 'Versão registrada antes do versionamento.',
+          },
+          ...p.versoes,
+        ];
+    const criada: Proposal = {
+      ...p,
+      ...novosDados,
+      versao: nextVersao,
+      situacao: 'Em elaboração',
+      versoes: [
+        {
+          versao: nextVersao,
+          data: REFERENCE_TODAY,
+          usuario: currentUser.nome,
+          valorTotal: total,
+          situacao: 'Em elaboração',
+          resumoAlteracao: resumo,
+        },
+        // A versão anterior fica com a situação final, o valor e todos os dados que tinha
+        ...versoesAnteriores.map((v) =>
+          v.versao === p.versao ? { ...v, situacao: p.situacao, valorTotal: totalAnterior, dados: anterior } : v
+        ),
+      ],
+      historico: [
+        {
+          id: uid('hp'),
+          data: timestamp,
+          usuario: currentUser.nome,
+          acao: `Nova versão criada (${nextVersao})`,
+          detalhe: `${resumo} Versão ${p.versao} preservada (${p.situacao}). Novo ciclo comercial: Em elaboração.`,
+        },
+        ...p.historico,
+      ],
+    };
     setState((prev) => ({
       ...prev,
-      proposals: prev.proposals.map((p) => {
-        if (p.id !== proposalId) return p;
-        const currNum = parseFloat(p.versao.replace('v', '')) || 1;
-        const nextVersao = `v${(currNum + 1).toFixed(1)}`;
-        const total = calculateProposalItemsTotal(p.itens, p.descontoGeralPercentual);
-        return {
-          ...p,
-          versao: nextVersao,
-          situacao: 'Em elaboração',
-          versoes: [
-            {
-              versao: nextVersao,
-              data: REFERENCE_TODAY,
-              usuario: currentUser.nome,
-              valorTotal: total,
-              situacao: 'Em elaboração',
-              resumoAlteracao,
-            },
-            ...p.versoes,
-          ],
-          historico: [
-            {
-              id: uid('hp'),
-              data: nowTimestamp(),
-              usuario: currentUser.nome,
-              acao: `Nova versão criada (${nextVersao})`,
-              detalhe: resumoAlteracao,
-            },
-            ...p.historico,
-          ],
-        };
-      }),
+      proposals: prev.proposals.map((x) => (x.id === proposalId ? criada : x)),
     }));
-    notify({ type: 'info', title: 'Nova versão gerada', description: 'Versão anterior preservada no histórico.' });
+    notify({
+      type: 'success',
+      title: `Nova versão criada (${nextVersao})`,
+      description: `${p.numero}: versão ${p.versao} preservada no histórico.`,
+    });
+    return criada;
+  };
+
+  // Cancelamento da proposta (motivo obrigatório). O contrato congelado à espera dela é cancelado
+// (situação "Cancelado", diferente de "Encerrado", que é o fim pelo checklist de encerramento).
+  const cancelProposal: EstOSContextValue['cancelProposal'] = (proposalId, motivo) => {
+    const clean = motivo.trim();
+    const p = state.proposals.find((x) => x.id === proposalId);
+    if (!clean || !p || p.situacao === 'Cancelada') return;
+    const timestamp = nowTimestamp();
+    const congelado = state.contracts.find((c) => c.propostaOrigemId === p.id && c.situacao === 'Congelado');
+    const codigo = congelado ? getContractDisplayCode(congelado) : '';
+    setState((prev) => ({
+      ...prev,
+      proposals: prev.proposals.map((x) =>
+        x.id !== proposalId
+          ? x
+          : {
+              ...x,
+              situacao: 'Cancelada',
+              motivoCancelamento: clean,
+              versoes: x.versoes.map((v) => (v.versao === x.versao ? { ...v, situacao: 'Cancelada' } : v)),
+              historico: [
+                ...(congelado
+                  ? [
+                      {
+                        id: uid('hp'),
+                        data: timestamp,
+                        usuario: currentUser.nome,
+                        acao: `Contrato ${codigo} cancelado no Jurídico`,
+                        detalhe: 'Cancelado junto com a proposta.',
+                      },
+                    ]
+                  : []),
+                {
+                  id: uid('hp'),
+                  data: timestamp,
+                  usuario: currentUser.nome,
+                  acao: `Proposta cancelada (${x.versao})`,
+                  detalhe: `Motivo: ${clean}`,
+                },
+                ...x.historico,
+              ],
+            }
+      ),
+      contracts: prev.contracts.map((c) =>
+        !congelado || c.id !== congelado.id
+          ? c
+          : {
+              ...c,
+              situacao: 'Cancelado',
+              congelamentos: (c.congelamentos || []).map((f) =>
+                f.fim ? f : { ...f, fim: timestamp, encerradoPor: currentUser.nome }
+              ),
+              historico: [
+                {
+                  id: uid('hc'),
+                  data: timestamp,
+                  usuario: currentUser.nome,
+                  acao: 'Contrato cancelado · proposta cancelada pelo Comercial',
+                  detalhe: `${p.numero} (${p.versao}) cancelada. Motivo: ${semPontoFinal(clean)}. Situação anterior: Congelado.`,
+                },
+                ...c.historico,
+              ],
+            }
+      ),
+    }));
+    notify({
+      type: 'warning',
+      title: 'Proposta cancelada',
+      description: congelado
+        ? `${p.numero}: o contrato ${codigo}, que estava congelado, foi cancelado.`
+        : `${p.numero}: motivo registrado no histórico.`,
+    });
   };
 
   const addProposalAttachment = (
@@ -687,6 +976,115 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify({ type: 'success', title: 'Anexo registrado (simulação local)', description: file.nome });
   };
 
+  // Atualiza o contrato congelado com a nova versão da proposta, sem criar outro registro
+  const receiveRenegotiatedProposal = (prop: Proposal, contrato: Contract) => {
+    const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
+    const timestamp = nowTimestamp();
+    const codigo = getContractDisplayCode(contrato);
+    const versaoAnterior = contrato.propostaVersaoAprovada || '—';
+    const approvalHistory = prop.historico.find((h) => h.acao.toLowerCase().includes('aprovad'));
+    const commercialConditions = [prop.condicoesPagamento, prop.parcelas]
+      .filter((v) => v && v.trim())
+      .join(' · ');
+    const commercialSummaryParts: string[] = [];
+    if (prop.modeloPrecificacao) commercialSummaryParts.push(`Precificação: ${prop.modeloPrecificacao}`);
+    if (prop.prazosEntrega) commercialSummaryParts.push(`Entrega: ${prop.prazosEntrega}`);
+    if (prop.garantias) commercialSummaryParts.push(`Garantia: ${prop.garantias}`);
+    if (prop.condicoesEspecificas) commercialSummaryParts.push(prop.condicoesEspecificas);
+
+    let atualizado: Contract = contrato;
+    setState((prev) => {
+      const atual = prev.contracts.find((c) => c.id === contrato.id);
+      if (!atual || atual.situacao !== 'Congelado') return prev;
+      // A primeira versão recebida é reconstruída a partir dos dados do encaminhamento original
+      const recebidas =
+        atual.versoesPropostaRecebidas && atual.versoesPropostaRecebidas.length > 0
+          ? atual.versoesPropostaRecebidas
+          : [
+              {
+                versao: atual.propostaVersaoAprovada || '—',
+                data: atual.dataEncaminhamento || '',
+                usuario: atual.responsavelEncaminhamento || '',
+                valorTotal: atual.valorTotal,
+              },
+            ];
+      const nomesExistentes = new Set(atual.arquivos.map((a) => a.nome));
+      const novosAnexos = prop.arquivos
+        .filter((a) => !nomesExistentes.has(a.nome))
+        .map((a) => ({
+          ...a,
+          id: uid('ca'),
+          observacao: `Anexo herdado da proposta ${prop.numero} (${prop.versao})`,
+        }));
+      atualizado = {
+        ...atual,
+        situacao: 'Solicitação pendente',
+        // Novo ciclo de atendimento: o Jurídico assume e conclui o cadastro de novo.
+        // Os dados jurídicos já preenchidos continuam no registro para revisão; o atendimento anterior fica no histórico.
+        responsavelJuridico: '',
+        dataAssuncao: undefined,
+        cadastroConcluido: false,
+        propostaVersaoAprovada: prop.versao,
+        dataAprovacaoProposta: approvalHistory ? approvalHistory.data.slice(0, 10) : prop.dataEmissao,
+        dataEncaminhamento: timestamp,
+        responsavelEncaminhamento: currentUser.nome,
+        responsavelComercialOrigem: prop.responsavelComercial,
+        titulo: prop.titulo,
+        valorTotal: total,
+        principaisCondicoesPagamento: commercialConditions,
+        informacoesComerciaisResumo: commercialSummaryParts.join(' · '),
+        prazosEntregaComercial: prop.prazosEntrega || undefined,
+        garantiasComercial: prop.garantias || undefined,
+        itens: prop.itens.map((it) => ({ ...it })),
+        arquivos: [...novosAnexos, ...atual.arquivos],
+        versoesPropostaRecebidas: [
+          { versao: prop.versao, data: timestamp, usuario: currentUser.nome, valorTotal: total },
+          ...recebidas,
+        ],
+        congelamentos: (atual.congelamentos || []).map((p) =>
+          p.fim ? p : { ...p, fim: timestamp, encerradoPor: currentUser.nome, versaoRetorno: prop.versao }
+        ),
+        historico: [
+          {
+            id: uid('hc'),
+            data: timestamp,
+            usuario: currentUser.nome,
+            acao: `Proposta renegociada recebida (${prop.numero} ${prop.versao}) · contrato descongelado`,
+            detalhe: `Mesmo registro e mesma solicitação (${atual.numeroSolicitacao || codigo}). Versão anterior ${versaoAnterior} preservada no histórico. Situação retomada: Solicitação pendente; o Jurídico assume e conclui o cadastro de novo.`,
+          },
+          ...atual.historico,
+        ],
+      };
+      return {
+        ...prev,
+        contracts: prev.contracts.map((c) => (c.id === atualizado.id ? atualizado : c)),
+        proposals: prev.proposals.map((p) =>
+          p.id === prop.id
+            ? {
+                ...p,
+                historico: [
+                  {
+                    id: uid('hp'),
+                    data: timestamp,
+                    usuario: currentUser.nome,
+                    acao: `Proposta renegociada reencaminhada ao Jurídico (${codigo})`,
+                    detalhe: `Versão ${prop.versao} atualizou o contrato congelado, sem criar novo registro.`,
+                  },
+                  ...p.historico,
+                ],
+              }
+            : p
+        ),
+      };
+    });
+    notify({
+      type: 'success',
+      title: `Contrato ${codigo} descongelado`,
+      description: `Proposta ${prop.numero} (${prop.versao}) atualizou o mesmo registro, que voltou para Pendentes como "Solicitação pendente".`,
+    });
+    return { ok: true, contract: atualizado };
+  };
+
   const forwardProposalToContracts: EstOSContextValue['forwardProposalToContracts'] = (
     proposalId
   ) => {
@@ -704,6 +1102,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const existing = state.contracts.find((c) => c.propostaOrigemId === prop.id);
+    // Retorno de proposta renegociada: reutiliza o mesmo registro contratual congelado
+    if (existing && existing.situacao === 'Congelado') {
+      return receiveRenegotiatedProposal(prop, existing);
+    }
     if (existing) {
       notify({
         type: 'warning',
@@ -874,6 +1276,13 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const assumeContractRequest = (contractId: string) => {
+    if (!podeOperarContratos) {
+      avisarAcessoRestrito();
+      return;
+    }
+    const quando = nowTimestamp();
+    const responsavel =
+      state.contracts.find((c) => c.id === contractId)?.responsavelJuridico || currentUser.nome;
     setState((prev) => ({
       ...prev,
       contracts: prev.contracts.map((c) => {
@@ -883,10 +1292,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...c,
           situacao: 'Em análise',
           responsavelJuridico: assignedJur,
+          dataAssuncao: quando,
           historico: [
             {
               id: uid('hc'),
-              data: nowTimestamp(),
+              data: quando,
               usuario: currentUser.nome,
               acao: 'Atendimento iniciado pelo Jurídico (Em análise)',
               detalhe: `Responsável jurídico atribuído: ${assignedJur}.`,
@@ -897,36 +1307,86 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }),
     }));
     notify({
-      type: 'info',
-      title: 'Solicitação assumida para análise',
-      description: 'Situação alterada para "Em análise". Você já pode complementar os dados contratuais.',
+      type: 'success',
+      title: 'Solicitação assumida',
+      description: `Assumida por ${responsavel} em ${formatDateTimeBR(quando)}. Situação "Em análise": o cadastro já pode ser aberto.`,
     });
+  };
+
+  // Etapa recuperada quando todas as pendências ao Comercial forem atendidas
+  const retomarSeSemPendencias = (c: Contract, quando: string): Contract => {
+    if (c.situacao !== 'Informações pendentes') return c;
+    const abertas = (c.pendenciasComercial || []).filter((p) => !p.resolvida);
+    if (abertas.length > 0) return c;
+    const etapa = c.situacaoAntesDaPendencia || 'Em análise';
+    return {
+      ...c,
+      situacao: etapa,
+      situacaoAntesDaPendencia: undefined,
+      historico: [
+        {
+          id: uid('hc'),
+          data: quando,
+          usuario: currentUser.nome,
+          acao: `Fluxo contratual retomado (${etapa})`,
+          detalhe: 'Todas as informações complementares foram atendidas pelo Comercial.',
+        },
+        ...c.historico,
+      ],
+    };
   };
 
   const addContractComplementaryPending = (contractId: string, descricao: string) => {
     const clean = descricao.trim();
     if (!clean) return;
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    if (!contrato) return;
+    const proposta = contrato.propostaOrigemId
+      ? state.proposals.find((p) => p.id === contrato.propostaOrigemId)
+      : undefined;
+    const responsavel =
+      proposta?.responsavelComercial || contrato.responsavelComercialOrigem || 'Comercial';
+    const timestamp = nowTimestamp();
+    const pendenciaId = uid('pend');
+    const atividade: CommercialActivity = {
+      id: uid('atv'),
+      contratoId: contractId,
+      pendenciaId,
+      propostaId: proposta?.id,
+      responsavel,
+      descricao: clean,
+      situacao: 'Aberta',
+      criadaEm: timestamp,
+      criadaPor: currentUser.nome,
+    };
     setState((prev) => ({
       ...prev,
+      atividades: [atividade, ...prev.atividades],
       contracts: prev.contracts.map((c) => {
         if (c.id !== contractId) return c;
         const entry = {
-          id: uid('pend'),
-          data: nowTimestamp(),
+          id: pendenciaId,
+          data: timestamp,
           usuario: currentUser.nome,
           descricao: clean,
           resolvida: false,
+          atividadeId: atividade.id,
         };
+        const jaPendente = c.situacao === 'Informações pendentes';
         return {
           ...c,
+          situacao: 'Informações pendentes',
+          situacaoAntesDaPendencia: jaPendente ? c.situacaoAntesDaPendencia : c.situacao,
           pendenciasComercial: [entry, ...(c.pendenciasComercial || [])],
           historico: [
             {
               id: uid('hc'),
-              data: nowTimestamp(),
+              data: timestamp,
               usuario: currentUser.nome,
               acao: 'Solicitada complementação ao Comercial',
-              detalhe: clean,
+              detalhe: `${clean} · Atividade criada para ${responsavel}.${
+                jaPendente ? '' : ` Situação: ${c.situacao} → Informações pendentes.`
+              }`,
             },
             ...c.historico,
           ],
@@ -935,43 +1395,208 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
     notify({
       type: 'warning',
-      title: 'Pendência registrada para o Comercial',
-      description: clean,
+      title: 'Informações pendentes com o Comercial',
+      description: `${clean} · Atividade criada para ${responsavel}.`,
     });
   };
 
+  // Atendimento marcado pelo próprio Jurídico (mantido do protótipo), sincronizado com a atividade
   const toggleContractComplementaryPending = (contractId: string, pendingId: string) => {
+    const timestamp = nowTimestamp();
+    setState((prev) => {
+      const contrato = prev.contracts.find((c) => c.id === contractId);
+      const target = (contrato?.pendenciasComercial || []).find((p) => p.id === pendingId);
+      if (!contrato || !target) return prev;
+      const nextResolved = !(target.resolvida ?? false);
+      let atualizado: Contract = {
+        ...contrato,
+        pendenciasComercial: (contrato.pendenciasComercial || []).map((p) =>
+          p.id === pendingId ? { ...p, resolvida: nextResolved } : p
+        ),
+        historico: [
+          {
+            id: uid('hc'),
+            data: timestamp,
+            usuario: currentUser.nome,
+            acao: nextResolved
+              ? 'Pendência comercial marcada como atendida'
+              : 'Pendência comercial reaberta',
+            detalhe: target.descricao,
+          },
+          ...contrato.historico,
+        ],
+      };
+      if (nextResolved) {
+        atualizado = retomarSeSemPendencias(atualizado, timestamp);
+      } else if (atualizado.situacao !== 'Informações pendentes' && estaEmPendentes(atualizado)) {
+        atualizado = {
+          ...atualizado,
+          situacaoAntesDaPendencia: atualizado.situacao,
+          situacao: 'Informações pendentes',
+        };
+      }
+      return {
+        ...prev,
+        contracts: prev.contracts.map((c) => (c.id === contractId ? atualizado : c)),
+        atividades: prev.atividades.map((a) =>
+          a.id !== target.atividadeId
+            ? a
+            : nextResolved
+            ? { ...a, situacao: 'Concluída', concluidaEm: timestamp, concluidaPor: currentUser.nome }
+            : { ...a, situacao: 'Aberta', concluidaEm: undefined, concluidaPor: undefined }
+        ),
+      };
+    });
+  };
+
+  // Resposta do Comercial: conclui a atividade, atende a pendência e retoma o fluxo se não houver outras
+  const concludeCommercialActivity = (atividadeId: string, resposta: string) => {
+    const clean = resposta.trim();
+    if (!clean) return;
+    const atividade = state.atividades.find((a) => a.id === atividadeId);
+    if (!atividade || atividade.situacao === 'Concluída') return;
+    const timestamp = nowTimestamp();
+    let retomou: ContractStatus | undefined;
     setState((prev) => ({
       ...prev,
+      atividades: prev.atividades.map((a) =>
+        a.id === atividadeId
+          ? {
+              ...a,
+              situacao: 'Concluída',
+              resposta: clean,
+              concluidaEm: timestamp,
+              concluidaPor: currentUser.nome,
+            }
+          : a
+      ),
       contracts: prev.contracts.map((c) => {
-        if (c.id !== contractId) return c;
-        const target = (c.pendenciasComercial || []).find((p) => p.id === pendingId);
-        const nextResolved = !(target?.resolvida ?? false);
-        return {
+        if (c.id !== atividade.contratoId) return c;
+        const comResposta: Contract = {
           ...c,
           pendenciasComercial: (c.pendenciasComercial || []).map((p) =>
-            p.id === pendingId ? { ...p, resolvida: nextResolved } : p
+            p.id === atividade.pendenciaId
+              ? {
+                  ...p,
+                  resolvida: true,
+                  resposta: clean,
+                  respondidaEm: timestamp,
+                  respondidaPor: currentUser.nome,
+                }
+              : p
           ),
           historico: [
             {
               id: uid('hc'),
-              data: nowTimestamp(),
+              data: timestamp,
               usuario: currentUser.nome,
-              acao: nextResolved
-                ? 'Pendência comercial marcada como atendida'
-                : 'Pendência comercial reaberta',
-              detalhe: target?.descricao,
+              acao: 'Resposta do Comercial registrada',
+              detalhe: `${atividade.descricao} → ${clean}`,
             },
             ...c.historico,
           ],
         };
+        const final = retomarSeSemPendencias(comResposta, timestamp);
+        if (final.situacao !== comResposta.situacao) retomou = final.situacao;
+        return final;
       }),
     }));
+    notify({
+      type: 'success',
+      title: 'Atividade concluída',
+      description: retomou
+        ? `Resposta registrada. Sem outras pendências, o contrato voltou para "${retomou}".`
+        : 'Resposta registrada no histórico do contrato.',
+    });
+  };
+
+  // Renegociação: congela o contrato e devolve a proposta ao CRM como "Necessário reavaliação"
+  const sendContractToRenegotiation = (contractId: string, motivo: string, justificativa: string) => {
+    const clean = justificativa.trim();
+    if (!clean || !motivo.trim()) return;
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    if (!contrato || contrato.situacao === 'Congelado') return;
+    const timestamp = nowTimestamp();
+    const codigo = getContractDisplayCode(contrato);
+    const proposta = state.proposals.find((p) => p.id === contrato.propostaOrigemId);
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) =>
+        c.id !== contractId
+          ? c
+          : {
+              ...c,
+              situacao: 'Congelado',
+              congelamentos: [
+                {
+                  id: uid('cong'),
+                  inicio: timestamp,
+                  iniciadoPor: currentUser.nome,
+                  motivo,
+                  justificativa: clean,
+                  situacaoAnterior: c.situacao,
+                  versaoProposta: c.propostaVersaoAprovada,
+                },
+                ...(c.congelamentos || []),
+              ],
+              historico: [
+                {
+                  id: uid('hc'),
+                  data: timestamp,
+                  usuario: currentUser.nome,
+                  acao: 'Encaminhado para renegociação Comercial · contrato congelado',
+                  detalhe: `Motivo: ${motivo}. Justificativa: ${semPontoFinal(clean)}. Situação anterior: ${c.situacao}. Contagem do período suspensa.${proposta ? ` Proposta ${proposta.numero} (${proposta.versao}) devolvida como "Necessário reavaliação".` : ''}`,
+                },
+                ...c.historico,
+              ],
+            }
+      ),
+      proposals: prev.proposals.map((p) =>
+        p.id !== contrato.propostaOrigemId
+          ? p
+          : {
+              ...p,
+              situacao: 'Necessário reavaliação',
+              versoes: p.versoes.map((v) =>
+                v.versao === p.versao ? { ...v, situacao: 'Necessário reavaliação' } : v
+              ),
+              historico: [
+                {
+                  id: uid('hp'),
+                  data: timestamp,
+                  usuario: currentUser.nome,
+                  acao: `Situação alterada para Necessário reavaliação (${p.versao})`,
+                  detalhe: 'Operações comerciais bloqueadas: crie uma nova versão ou cancele a proposta.',
+                },
+                {
+                  id: uid('hp'),
+                  data: timestamp,
+                  usuario: currentUser.nome,
+                  acao: `Devolvida pelo Jurídico para renegociação (${codigo})`,
+                  detalhe: `Versão ${p.versao} · Motivo: ${motivo} · Justificativa: ${clean}`,
+                },
+                ...p.historico,
+              ],
+            }
+      ),
+    }));
+    notify({
+      type: 'warning',
+      title: `Contrato ${codigo} congelado`,
+      description: 'Proposta devolvida ao CRM como "Necessário reavaliação".',
+    });
   };
 
   const saveContract: EstOSContextValue['saveContract'] = (payload) => {
+    if (!podeOperarContratos) {
+      avisarAcessoRestrito();
+      return undefined;
+    }
     if (payload.id) {
       let updated!: Contract;
+      const concluiCadastroAgora =
+        Boolean(payload.cadastroConcluido) &&
+        !state.contracts.find((c) => c.id === payload.id)?.cadastroConcluido;
       setState((prev) => {
         let generatedNumeroOnFormalize: string | undefined;
         const nextContracts = prev.contracts.map((c) => {
@@ -1006,6 +1631,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 usuario: currentUser.nome,
                 acao: generatedNumeroOnFormalize
                   ? `Complementação jurídica salva e contrato numerado (${generatedNumeroOnFormalize})`
+                  : payload.cadastroConcluido && !c.cadastroConcluido
+                  ? 'Cadastro do contrato concluído pelo Jurídico'
                   : 'Dados contratuais complementados / atualizados',
                 detalhe: `Situação: ${payload.situacao}`,
               },
@@ -1049,8 +1676,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       notify({
         type: 'success',
-        title: 'Contrato atualizado',
-        description: updated?.numero || updated?.numeroSolicitacao || payload.titulo,
+        title: concluiCadastroAgora ? 'Cadastro concluído' : 'Contrato atualizado',
+        description: concluiCadastroAgora
+          ? `${updated?.numero || updated?.numeroSolicitacao || payload.titulo} · registro do contrato liberado.`
+          : updated?.numero || updated?.numeroSolicitacao || payload.titulo,
       });
       return updated;
     }
@@ -1110,24 +1739,35 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         );
         created.numero = uniqueNumero;
         created.historico[0].detalhe = `${uniqueNumero} — ${payload.titulo}`;
+      } else if (payload.contratoOrigemContinuacaoId && !created.numeroSolicitacao) {
+        // Novo contrato decorrente de negociação: tramitação própria a partir de "Solicitação pendente"
+        const uniqueReqCode = generateUniqueSequenceCode(
+          'SOL-2026',
+          prev.contracts.map((c) => c.numeroSolicitacao || ''),
+          4
+        );
+        created.numeroSolicitacao = uniqueReqCode;
+        created.historico[0].detalhe = `${uniqueReqCode} — ${payload.titulo}`;
       }
 
       const nextContracts = [created, ...prev.contracts];
-      // If originated from continuity "Novo contrato", update origin contract's continuity decision
+      const codigoNovo = getContractDisplayCode(created);
+      // Negociação que resulta em nova contratação: o contrato anterior passa a "Solicitar encerramento"
       const finalContracts = payload.contratoOrigemContinuacaoId
         ? nextContracts.map((c) =>
             c.id === payload.contratoOrigemContinuacaoId
               ? {
                   ...c,
+                  situacao: 'Solicitar encerramento' as const,
                   decisaoContinuidade: 'Novo contrato' as const,
-                  decisaoContinuidadeNota: `Novo contrato ${created.numero} formalizado em substituição.`,
+                  decisaoContinuidadeNota: `Novo contrato ${codigoNovo} em substituição.`,
                   historico: [
                     {
                       id: uid('hc'),
                       data: nowTimestamp(),
                       usuario: currentUser.nome,
-                      acao: `Novo contrato vinculado (${created.numero})`,
-                      detalhe: 'Originado na análise de continuidade.',
+                      acao: `Novo contrato vinculado (${codigoNovo})`,
+                      detalhe: `Originado na análise de continuidade. Situação: ${c.situacao} → Solicitar encerramento.`,
                     },
                     ...c.historico,
                   ],
@@ -1175,6 +1815,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateContractStatus = (contractId: string, situacao: ContractStatus, note?: string) => {
+    if (!podeOperarContratos) {
+      avisarAcessoRestrito();
+      return;
+    }
     let generatedCode: string | undefined;
     setState((prev) => {
       const nextContracts = prev.contracts.map((c) => {
@@ -1367,32 +2011,101 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateControlledDocStatus: EstOSContextValue['updateControlledDocStatus'] = (docId, payload) => {
+    // Situação real após a operação (pela data de vencimento), a mesma exibida nas telas
+    const aplicar = (d: ControlledDocument): ControlledDocument => ({
+      ...d,
+      situacao: payload.situacao,
+      numero: payload.numero ?? d.numero,
+      emissao: payload.emissao ?? d.emissao,
+      vencimento: payload.vencimento ?? d.vencimento,
+      arquivoNome: payload.arquivoNome ?? d.arquivoNome,
+      observacao: payload.observacao ?? d.observacao,
+    });
+    const atual = state.controlledDocs.find((d) => d.id === docId);
+    const situacaoReal = atual ? situacaoDoDocumento(aplicar(atual)) : payload.situacao;
     setState((prev) => ({
       ...prev,
       controlledDocs: prev.controlledDocs.map((d) => {
         if (d.id !== docId) return d;
         return {
-          ...d,
-          situacao: payload.situacao,
-          numero: payload.numero ?? d.numero,
-          emissao: payload.emissao ?? d.emissao,
-          vencimento: payload.vencimento ?? d.vencimento,
-          arquivoNome: payload.arquivoNome ?? d.arquivoNome,
-          observacao: payload.observacao ?? d.observacao,
+          ...aplicar(d),
           historico: [
             {
               id: uid('hd'),
               data: nowTimestamp(),
               usuario: currentUser.nome,
               acao: payload.acaoLabel,
-              detalhe: `Situação: ${payload.situacao}${payload.vencimento ? ` · Vencimento: ${payload.vencimento}` : ''}`,
+              // Dados anteriores preservados no histórico (renovação sobrescreve o registro)
+              detalhe: `Situação: ${situacaoDoDocumento(aplicar(d))}${payload.vencimento ? ` · Vencimento: ${formatDateBR(payload.vencimento)}` : ''}${payload.numero || payload.vencimento ? ` · Anterior: Nº ${d.numero}, emissão ${formatDateBR(d.emissao)}, vencimento ${formatDateBR(d.vencimento)}` : ''}`,
             },
             ...d.historico,
           ],
         };
       }),
     }));
-    notify({ type: 'success', title: payload.acaoLabel, description: `Situação atualizada para ${payload.situacao}.` });
+    notify({ type: 'success', title: payload.acaoLabel, description: `Situação atualizada para ${situacaoReal}.` });
+  };
+
+  const substituteControlledDoc: EstOSContextValue['substituteControlledDoc'] = (docId, payload) => {
+    const anterior = state.controlledDocs.find((d) => d.id === docId);
+    if (!anterior) return;
+    const novoId = uid('doc');
+    const novo: ControlledDocument = {
+      id: novoId,
+      contratoId: anterior.contratoId,
+      obrigacaoOrigemId: anterior.obrigacaoOrigemId,
+      documento: anterior.documento,
+      tipo: anterior.tipo,
+      numero: payload.numero,
+      emissao: payload.emissao,
+      validadeMeses: anterior.validadeMeses,
+      vencimento: payload.vencimento,
+      responsavel: anterior.responsavel,
+      situacao: 'Ativo',
+      arquivoNome: payload.arquivoNome,
+      necessitaBaixaNoEncerramento: anterior.necessitaBaixaNoEncerramento,
+      observacao: payload.observacao,
+      substituiDocumentoId: anterior.id,
+      historico: [
+        {
+          id: uid('hd'),
+          data: nowTimestamp(),
+          usuario: currentUser.nome,
+          acao: 'Documento cadastrado em substituição',
+          detalhe: `Substitui o Nº ${anterior.numero} (vencimento ${formatDateBR(anterior.vencimento)}).`,
+        },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      controlledDocs: [
+        novo,
+        ...prev.controlledDocs.map((d) =>
+          d.id === docId
+            ? {
+                ...d,
+                situacao: 'Substituído' as const,
+                substituidoPorDocumentoId: novoId,
+                historico: [
+                  {
+                    id: uid('hd'),
+                    data: nowTimestamp(),
+                    usuario: currentUser.nome,
+                    acao: 'Documento substituído',
+                    detalhe: `Substituído pelo Nº ${payload.numero} (vencimento ${formatDateBR(payload.vencimento)}).`,
+                  },
+                  ...d.historico,
+                ],
+              }
+            : d
+        ),
+      ],
+    }));
+    notify({
+      type: 'success',
+      title: 'Documento substituído',
+      description: `${anterior.numero} → ${payload.numero}. O registro anterior foi mantido no histórico.`,
+    });
   };
 
   const updateAdjustment: EstOSContextValue['updateAdjustment'] = (adjustmentId, payload) => {
@@ -1432,56 +2145,80 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify({ type: 'success', title: 'Reajuste atualizado', description: `Situação: ${payload.situacao}` });
   };
 
+  // Início da análise de continuidade: o contrato original segue na Gestão de Contratos
+  const startContinuityAnalysis = (contractId: string) => {
+    const timestamp = nowTimestamp();
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) =>
+        c.id !== contractId
+          ? c
+          : {
+              ...c,
+              situacao: 'Análise de continuidade',
+              decisaoContinuidade: 'Em análise',
+              historico: [
+                {
+                  id: uid('hc'),
+                  data: timestamp,
+                  usuario: currentUser.nome,
+                  acao: 'Análise de continuidade iniciada',
+                  detalhe: `Situação anterior: ${c.situacao}.`,
+                },
+                ...c.historico,
+              ],
+            }
+      ),
+    }));
+    notify({ type: 'info', title: 'Análise de continuidade iniciada' });
+  };
+
+  // Termo aditivo: abre uma tramitação própria vinculada ao contrato, sem criar novo contrato
   const createAddendum: EstOSContextValue['createAddendum'] = (contractId, addendum) => {
+    const timestamp = nowTimestamp();
     const newAddendum: ContractAddendum = {
       ...addendum,
       id: uid('add'),
       contratoOrigemId: contractId,
       dataRegistro: REFERENCE_TODAY,
       responsavel: currentUser.nome,
+      situacaoFormalizacao: 'Pendente',
+      historico: [
+        {
+          id: uid('ha'),
+          data: timestamp,
+          usuario: currentUser.nome,
+          acao: 'Tramitação do aditivo iniciada (Pendente)',
+          detalhe: addendum.tipoDocumento
+            ? `Documento da negociação: ${addendum.tipoDocumento}${
+                addendum.documentoNegociacao ? ` (${addendum.documentoNegociacao})` : ''
+              }`
+            : 'Documento da negociação sem tipo definido.',
+        },
+      ],
     };
 
+    let novaSituacao: ContractStatus | undefined;
     setState((prev) => ({
       ...prev,
       contracts: prev.contracts.map((c) => {
         if (c.id !== contractId) return c;
-        const shouldExtend =
-          addendum.finalidade === 'Renovação de prazo' &&
-          addendum.novaDataTermino &&
-          addendum.situacaoFormalizacao === 'Formalizado';
-        const shouldUpdateValue =
-          addendum.novoValor && addendum.situacaoFormalizacao === 'Formalizado';
-
+        novaSituacao = situacaoDoAditivoEmNegociacao(c, addendum.tipoDocumento);
         return {
           ...c,
+          situacao: novaSituacao,
           decisaoContinuidade: 'Termo aditivo',
           decisaoContinuidadeNota: `${newAddendum.identificacao} — ${newAddendum.finalidade}`,
-          dataTermino: shouldExtend ? addendum.novaDataTermino! : c.dataTermino,
-          valorTotal: shouldUpdateValue ? addendum.novoValor! : c.valorTotal,
           aditivos: [newAddendum, ...c.aditivos],
-          arquivos: addendum.documentoVinculado
-            ? [
-                {
-                  id: uid('ca'),
-                  nome: addendum.documentoVinculado,
-                  categoria: 'Aditivos',
-                  versao: 'v1.0',
-                  dataUpload: REFERENCE_TODAY,
-                  usuario: currentUser.nome,
-                  tamanho: '910 KB',
-                  observacao: `${newAddendum.identificacao} (${newAddendum.finalidade})`,
-                  simuladoLocal: true,
-                },
-                ...c.arquivos,
-              ]
-            : c.arquivos,
           historico: [
             {
               id: uid('hc'),
-              data: nowTimestamp(),
+              data: timestamp,
               usuario: currentUser.nome,
-              acao: `Termo aditivo registrado: ${newAddendum.identificacao}`,
-              detalhe: `Finalidade: ${newAddendum.finalidade} · Situação: ${newAddendum.situacaoFormalizacao}`,
+              acao: `Negociação de termo aditivo iniciada: ${newAddendum.identificacao}`,
+              detalhe: `Finalidade: ${newAddendum.finalidade}${
+                newAddendum.tipoDocumento ? ` · Documento: ${newAddendum.tipoDocumento}` : ''
+              } · Situação do contrato: ${novaSituacao}`,
             },
             ...c.historico,
           ],
@@ -1491,8 +2228,130 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     notify({
       type: 'success',
-      title: 'Termo Aditivo vinculado ao contrato',
-      description: `${newAddendum.identificacao} (${newAddendum.finalidade})`,
+      title: 'Tramitação do termo aditivo iniciada',
+      description: `${newAddendum.identificacao} (${newAddendum.finalidade}) · etapa Pendente`,
+    });
+  };
+
+  // Avança a tramitação do aditivo; na assinatura, atualiza o contrato original
+  const advanceAddendum: EstOSContextValue['advanceAddendum'] = (contractId, addendumId, proxima, nota) => {
+    const timestamp = nowTimestamp();
+    let resumo: string | undefined;
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) => {
+        if (c.id !== contractId) return c;
+        const aditivo = c.aditivos.find((a) => a.id === addendumId);
+        if (!aditivo || aditivo.situacaoFormalizacao === 'Assinado') return c;
+
+        const registroDoAditivo = {
+          id: uid('ha'),
+          data: timestamp,
+          usuario: currentUser.nome,
+          acao: `Tramitação: ${aditivo.situacaoFormalizacao} → ${proxima}`,
+          detalhe: nota,
+        };
+
+        if (proxima !== 'Assinado') {
+          return {
+            ...c,
+            aditivos: c.aditivos.map((a) =>
+              a.id === addendumId
+                ? { ...a, situacaoFormalizacao: proxima, historico: [registroDoAditivo, ...(a.historico || [])] }
+                : a
+            ),
+            historico: [
+              {
+                id: uid('hc'),
+                data: timestamp,
+                usuario: currentUser.nome,
+                acao: `${aditivo.identificacao}: ${proxima}`,
+                detalhe: nota,
+              },
+              ...c.historico,
+            ],
+          };
+        }
+
+        // Assinatura: aplica somente as alterações formais previstas no documento
+        const alteracoes: string[] = [];
+        const prorroga =
+          aditivo.finalidade === 'Renovação de prazo' &&
+          Boolean(aditivo.novaDataTermino) &&
+          aditivo.novaDataTermino !== c.dataTermino;
+        if (prorroga) {
+          alteracoes.push(
+            `Término: ${c.dataTermino ? formatDateBR(c.dataTermino) : '—'} → ${formatDateBR(aditivo.novaDataTermino!)}`
+          );
+        }
+        const revalora = Boolean(aditivo.novoValor) && aditivo.novoValor !== c.valorTotal;
+        if (revalora) {
+          alteracoes.push(`Valor: ${formatCurrency(c.valorTotal)} → ${formatCurrency(aditivo.novoValor!)}`);
+        }
+        resumo = alteracoes.length > 0 ? alteracoes.join(' · ') : 'Sem alteração de vigência ou valor prevista no documento.';
+
+        const outrosEmTramitacao = c.aditivos.filter(
+          (a) => a.id !== addendumId && a.situacaoFormalizacao !== 'Assinado'
+        );
+        const emNegociacao = [
+          'Negociação do aditivo',
+          'Aditivo em negociação',
+          'Ofício em negociação',
+        ].includes(c.situacao);
+        const situacaoFinal: ContractStatus = !emNegociacao
+          ? c.situacao
+          : outrosEmTramitacao.length > 0
+          ? situacaoDoAditivoEmNegociacao(c, outrosEmTramitacao[0].tipoDocumento)
+          : 'Vigente';
+
+        return {
+          ...c,
+          situacao: situacaoFinal,
+          dataTermino: prorroga ? aditivo.novaDataTermino! : c.dataTermino,
+          valorTotal: revalora ? aditivo.novoValor! : c.valorTotal,
+          aditivos: c.aditivos.map((a) =>
+            a.id === addendumId
+              ? {
+                  ...a,
+                  situacaoFormalizacao: 'Assinado',
+                  dataAssinatura: timestamp,
+                  alteracoesAplicadas: resumo,
+                  historico: [registroDoAditivo, ...(a.historico || [])],
+                }
+              : a
+          ),
+          // O documento anterior é preservado: o aditivo assinado entra como novo arquivo vinculado
+          arquivos: [
+            {
+              id: uid('ca'),
+              nome: aditivo.documentoVinculado,
+              categoria: 'Aditivos',
+              versao: 'Assinado',
+              dataUpload: REFERENCE_TODAY,
+              usuario: currentUser.nome,
+              tamanho: '910 KB',
+              observacao: `${aditivo.identificacao} assinado (${aditivo.finalidade})`,
+              simuladoLocal: true,
+            },
+            ...c.arquivos,
+          ],
+          historico: [
+            {
+              id: uid('hc'),
+              data: timestamp,
+              usuario: currentUser.nome,
+              acao: `Termo aditivo assinado: ${aditivo.identificacao} · contrato atualizado`,
+              detalhe: `${resumo}${situacaoFinal !== c.situacao ? ` · Situação: ${c.situacao} → ${situacaoFinal}` : ''}`,
+            },
+            ...c.historico,
+          ],
+        };
+      }),
+    }));
+    notify({
+      type: proxima === 'Assinado' ? 'success' : 'info',
+      title: proxima === 'Assinado' ? 'Termo aditivo assinado' : `Aditivo em ${proxima}`,
+      description: proxima === 'Assinado' ? resumo : nota,
     });
   };
 
@@ -1586,7 +2445,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const toggleClosureDocBaixa = (contractId: string, docId: string) => {
     const doc = state.controlledDocs.find((d) => d.id === docId);
-    if (!doc) return;
+    // Documento substituído não tem baixa própria: a baixa cabe ao documento que o substituiu
+    if (!doc || doc.situacao === 'Substituído') return;
     const isAlreadyBaixado = doc.situacao === 'Baixado' || doc.situacao === 'Cancelado';
     const nextStatus: ControlledDocStatus = isAlreadyBaixado ? 'Ativo' : 'Baixado';
     updateControlledDocStatus(docId, {
@@ -1705,6 +2565,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       value={{
         ...state,
         currentUser,
+        podeOperarContratos,
+        avisarAcessoRestrito,
         users: SEED_USERS,
         setCurrentUser: setCurrentUserId,
         nav,
@@ -1715,6 +2577,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         openContract,
         startContractFromProposal,
         clearPendingProposalForContract,
+        limparCadastroDaSolicitacao,
         toasts,
         notify,
         dismissToast,
@@ -1724,20 +2587,26 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addOpportunity,
         saveProposal,
         changeProposalStatus,
+        cancelProposal,
         createProposalNewVersion,
         addProposalAttachment,
         forwardProposalToContracts,
         assumeContractRequest,
         addContractComplementaryPending,
         toggleContractComplementaryPending,
+        concludeCommercialActivity,
+        sendContractToRenegotiation,
         saveContract,
         updateContractStatus,
         addContractAttachment,
         addObligation,
         completeObligation,
         updateControlledDocStatus,
+        substituteControlledDoc,
         updateAdjustment,
+        startContinuityAnalysis,
         createAddendum,
+        advanceAddendum,
         startClosureProcess,
         updateClosureItem,
         toggleClosureDocBaixa,

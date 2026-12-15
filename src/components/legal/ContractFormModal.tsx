@@ -18,6 +18,20 @@ import {
   REFERENCE_TODAY,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { cadastroPendente } from '../../utils/situacoesDoContrato';
+
+// Situações escolhidas diretamente no formulário
+const SITUACOES_DO_FORMULARIO: ContractStatus[] = [
+  'Solicitação pendente',
+  'Em análise',
+  'Em elaboração',
+  'Em análise do cliente',
+  'Pendente de assinatura',
+  'Assinado',
+  'Vigente',
+  'Em encerramento',
+  'Encerrado',
+];
 
 interface ContractFormModalProps {
   open: boolean;
@@ -44,6 +58,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     contracts,
     equipments,
     users,
+    podeOperarContratos,
+    avisarAcessoRestrito,
     saveContract,
     openContract,
   } = useEstOS();
@@ -106,22 +122,13 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     useState<Contract['periodicidadeReajuste']>('Anual');
   const [dataBaseReajuste, setDataBaseReajuste] = useState('2027-12-09');
 
-  // Rescisão & Penalidades
-  const [condicoesRescisao, setCondicoesRescisao] = useState(
-    'Rescisão mediante aviso prévio de 30 dias e quitação proporcional.'
-  );
-  const [motivosRescisao, setMotivosRescisao] = useState(
-    'Inadimplemento superior a 30 dias ou descumprimento grave de cláusulas.'
-  );
-  const [procedimentosRescisao, setProcedimentosRescisao] = useState(
-    'Notificação formal por escrito com prazo de 15 dias para saneamento.'
-  );
-  const [multasPenalidades, setMultasPenalidades] = useState(
-    'Multa moratória de 0,3% ao dia limitada a 10% do contrato.'
-  );
-  const [condicoesAplicacaoPenalidades, setCondicoesAplicacaoPenalidades] = useState(
-    'Aplicável após notificação prévia e direito de defesa em 5 dias úteis.'
-  );
+  // Rescisão & Penalidades: não são mais informadas no cadastro (constam da minuta contratual).
+  // Os valores já gravados em contratos existentes são mantidos ao editar; contratos novos ficam em branco.
+  const [condicoesRescisao, setCondicoesRescisao] = useState('');
+  const [motivosRescisao, setMotivosRescisao] = useState('');
+  const [procedimentosRescisao, setProcedimentosRescisao] = useState('');
+  const [multasPenalidades, setMultasPenalidades] = useState('');
+  const [condicoesAplicacaoPenalidades, setCondicoesAplicacaoPenalidades] = useState('');
 
   const [error, setError] = useState('');
 
@@ -215,13 +222,19 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     }
 
     // Creating new contract
+    setCondicoesRescisao('');
+    setMotivosRescisao('');
+    setProcedimentosRescisao('');
+    setMultasPenalidades('');
+    setCondicoesAplicacaoPenalidades('');
     const originContract = presetContinuityOriginId
       ? contracts.find((c) => c.id === presetContinuityOriginId)
       : null;
 
     const pType = originContract ? originContract.tipoParte : defaultPartyType;
     setTipoParte(pType);
-    setSituacao('Em elaboração');
+    // Novo contrato decorrente de negociação tem tramitação própria a partir de "Solicitação pendente"
+    setSituacao(originContract ? 'Solicitação pendente' : 'Em elaboração');
     setResponsavelJuridico('Renata Moura');
     setDataInicio(REFERENCE_TODAY);
     setDataTermino('2027-12-08');
@@ -320,6 +333,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       ]);
     }
   }, [open, editingContract, defaultPartyType, presetProposalId, presetContinuityOriginId]);
+
+  // Permissão: o perfil Comercial não abre o cadastro do contrato, qualquer que seja o caminho
+  useEffect(() => {
+    if (open && !podeOperarContratos) {
+      avisarAcessoRestrito();
+      onClose();
+    }
+  }, [open, podeOperarContratos]);
 
   const handleSupplierChange = (supId: string) => {
     setFornecedorId(supId);
@@ -436,6 +457,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       pendenciasComercial: editingContract?.pendenciasComercial,
       arquivos: editingContract?.arquivos || [],
       processoEncerramento: editingContract?.processoEncerramento,
+      // Não existe cadastro parcial: salvar a janela de um registro existente conclui o cadastro.
+      // Registros novos (ex.: novo contrato da continuidade, que nasce em Solicitação pendente) ficam
+      // com o cadastro pendente até o Jurídico assumi-los e salvar o cadastro.
+      cadastroConcluido: editingContract ? true : undefined,
     });
 
     onClose();
@@ -443,6 +468,12 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       openContract(saved.id);
     }
   };
+
+  if (!podeOperarContratos) return null;
+
+  // Cadastro de solicitação assumida: a situação fica em "Em análise" (o nº CT só é gerado quando o
+  // contrato avança para "Em elaboração", na página do contrato, depois do cadastro).
+  const emCadastro = Boolean(editingContract && cadastroPendente(editingContract));
 
   const displayIdentifier = editingContract
     ? getContractDisplayCode(editingContract)
@@ -570,8 +601,16 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               <select
                 value={situacao}
                 onChange={(e) => setSituacao(e.target.value as ContractStatus)}
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
+                disabled={(Boolean(presetContinuityOriginId) && !editingContract) || emCadastro}
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card disabled:opacity-70"
               >
+                {presetContinuityOriginId && !editingContract && (
+                  <option value="Solicitação pendente">Solicitação pendente</option>
+                )}
+                {/* Interrupções e status de continuidade mudam por ações próprias; aqui só são mantidos */}
+                {editingContract && !SITUACOES_DO_FORMULARIO.includes(editingContract.situacao) && (
+                  <option value={editingContract.situacao}>{editingContract.situacao}</option>
+                )}
                 {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.numeroSolicitacao) && (
                   <option value="Solicitação pendente" disabled={editingContract.situacao !== 'Solicitação pendente'}>
                     Solicitação pendente
@@ -581,7 +620,9 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                   <option value="Em análise">Em análise</option>
                 )}
                 <option value="Em elaboração">Em elaboração</option>
+                <option value="Em análise do cliente">Em análise do cliente</option>
                 <option value="Pendente de assinatura">Pendente de assinatura</option>
+                <option value="Assinado">Assinado</option>
                 <option value="Vigente">Vigente</option>
                 <option value="Em encerramento">Em encerramento</option>
                 <option value="Encerrado">Encerrado</option>
@@ -1014,33 +1055,6 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 type="date"
                 value={dataBaseReajuste}
                 onChange={(e) => setDataBaseReajuste(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
-              />
-            </label>
-          </div>
-        </section>
-
-        {/* Rescisão e Penalidades */}
-        <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
-            Rescisão e Penalidades
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Condições e motivos de rescisão</span>
-              <textarea
-                rows={2}
-                value={condicoesRescisao}
-                onChange={(e) => setCondicoesRescisao(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Multas e penalidades</span>
-              <textarea
-                rows={2}
-                value={multasPenalidades}
-                onChange={(e) => setMultasPenalidades(e.target.value)}
                 className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>

@@ -25,6 +25,8 @@ import {
   GroupCompany,
 } from '../../types/estos';
 import { daysUntil, formatCurrency, hasValidDate } from '../../utils/formatters';
+import { antesDaFormalizacao, contratoFinalizado, secaoDaSituacao } from '../../utils/situacoesDoContrato';
+import { grupoDaObrigacao, situacaoDoDocumento } from '../../utils/prazosDeControle';
 import {
   ChartDatum,
   DonutChart,
@@ -48,6 +50,25 @@ const PERIOD_LABELS: Record<PeriodFilter, string> = {
 
 const CONTRACT_STATUS_ORDER: ContractStatus[] = [
   'Vigente',
+  'Análise de continuidade',
+  'Negociação do aditivo',
+  'Aditivo em negociação',
+  'Ofício em negociação',
+  'Solicitar encerramento',
+  'Em elaboração',
+  'Informações pendentes',
+  'Congelado',
+  'Em análise do cliente',
+  'Pendente de assinatura',
+  'Assinado',
+  'Em encerramento',
+  'Encerrado',
+  'Cancelado',
+];
+
+// Situações que o gráfico sempre mostrava; as novas só aparecem quando há contratos nelas
+const SITUACOES_SEMPRE_NO_GRAFICO: ContractStatus[] = [
+  'Vigente',
   'Em elaboração',
   'Pendente de assinatura',
   'Em encerramento',
@@ -62,6 +83,16 @@ const CONTRACT_STATUS_COLORS: Record<ContractStatus, string> = {
   'Pendente de assinatura': 'var(--atencao-vivo)',
   'Em encerramento': 'var(--serie-c)',
   Encerrado: 'var(--neutro)',
+  Cancelado: 'var(--neutro)',
+  'Informações pendentes': 'var(--atencao-vivo)',
+  Congelado: 'var(--neutro)',
+  'Em análise do cliente': 'var(--chart-2)',
+  Assinado: 'var(--chart-5)',
+  'Análise de continuidade': 'var(--chart-3)',
+  'Negociação do aditivo': 'var(--chart-4)',
+  'Aditivo em negociação': 'var(--chart-4)',
+  'Ofício em negociação': 'var(--chart-4)',
+  'Solicitar encerramento': 'var(--serie-c)',
 };
 
 const COMPANY_COLORS: Record<GroupCompany, string> = {
@@ -73,7 +104,7 @@ const COMPANY_COLORS: Record<GroupCompany, string> = {
 const TYPE_PALETTE = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--neutro)'];
 
 function isPreContractIntake(contract: Contract): boolean {
-  return contract.situacao === 'Solicitação pendente' || contract.situacao === 'Em análise';
+  return antesDaFormalizacao(contract);
 }
 
 function matchesPeriodFilter(contract: Contract, period: PeriodFilter): boolean {
@@ -234,16 +265,17 @@ export const LegalOverviewView: React.FC = () => {
   ).length;
 
   const expiredNotClosedList = filteredContracts.filter(
-    (c) => c.situacao !== 'Encerrado' && hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) < 0
+    (c) => !contratoFinalizado(c) && hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) < 0
   );
   const expiring90List = filteredContracts.filter((c) => {
-    if (c.situacao === 'Encerrado' || !hasValidDate(c.dataTermino)) return false;
+    if (contratoFinalizado(c) || !hasValidDate(c.dataTermino)) return false;
     const d = daysUntil(c.dataTermino);
     return d >= 0 && d <= 90;
   });
 
   const openJuridicoObligations = juridicoObligations.filter((o) => o.situacao !== 'Concluída');
-  const overdueJuridicoObligations = juridicoObligations.filter((o) => o.situacao === 'Atrasada');
+  // Mesma regra de Controle › Obrigações: não concluída com o prazo vencido
+  const overdueJuridicoObligations = juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Atrasada');
 
   const pendingAdjustmentsList = filteredAdjustments.filter(
     (a) => a.situacao === 'Pendente de análise'
@@ -251,7 +283,7 @@ export const LegalOverviewView: React.FC = () => {
 
   // Continuity pending decisions in active window (<= 90d or expired or Em análise, excluding Encerrado/Em encerramento)
   const pendingContinuityWindowList = filteredContracts.filter((c) => {
-    if (c.situacao === 'Encerrado' || c.situacao === 'Em encerramento') return false;
+    if (contratoFinalizado(c) || c.situacao === 'Em encerramento') return false;
     const isUnresolved =
       c.decisaoContinuidade === 'Pendente de análise' || c.decisaoContinuidade === 'Em análise';
     if (!isUnresolved) return false;
@@ -271,7 +303,9 @@ export const LegalOverviewView: React.FC = () => {
       expiry?: ContractExpiryFilter;
     }
   ) => {
-    navigateTo('juridico-contratos', {
+    // A tela de destino segue a regra de status: até "Em análise do cliente" é Pendentes
+    const situacaoPedida = extra?.status ?? statusFilter;
+    navigateTo(situacaoPedida === 'Todos' ? 'juridico-contratos' : secaoDaSituacao(situacaoPedida), {
       contractsTab: pickPartyTab(subset.length > 0 ? subset : filteredContracts),
       contractsStatusFilter: extra?.status ?? statusFilter,
       contractsCompanyFilter: extra?.company ?? companyFilter,
@@ -312,7 +346,7 @@ export const LegalOverviewView: React.FC = () => {
       color: CONTRACT_STATUS_COLORS[st],
       onClick: () => goToContracts(matching, { status: st }),
     };
-  });
+  }).filter((d) => d.value > 0 || SITUACOES_SEMPRE_NO_GRAFICO.includes(d.key as ContractStatus));
 
   // Chart 2: Contratos por empresa (Vertical Bar)
   const companiesOrder: GroupCompany[] = ['EBCO', 'Techscan', 'Seabox'];
@@ -355,7 +389,7 @@ export const LegalOverviewView: React.FC = () => {
   // --- AREA 3: TRACKING & CONTROL CHARTS ---
   // Chart 4: Vencimentos contratuais (excludes Encerrado and un-dated drafts)
   const nonClosedContracts = filteredContracts.filter(
-    (c) => c.situacao !== 'Encerrado' && hasValidDate(c.dataTermino)
+    (c) => !contratoFinalizado(c) && hasValidDate(c.dataTermino)
   );
   const expiryBucketsData: ChartDatum[] = [
     {
@@ -435,11 +469,11 @@ export const LegalOverviewView: React.FC = () => {
     {
       key: 'Atrasada',
       label: 'Atrasadas',
-      value: juridicoObligations.filter((o) => o.situacao === 'Atrasada').length,
+      value: juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Atrasada').length,
       color: 'var(--urgente-vivo)',
       onClick: () =>
         goToControlSub(
-          juridicoObligations.filter((o) => o.situacao === 'Atrasada').map((o) => o.contratoId),
+          juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Atrasada').map((o) => o.contratoId),
           'obrigacoes',
           { obrStatus: 'Atrasada' }
         ),
@@ -447,11 +481,11 @@ export const LegalOverviewView: React.FC = () => {
     {
       key: 'Pendente',
       label: 'Pendentes',
-      value: juridicoObligations.filter((o) => o.situacao === 'Pendente').length,
+      value: juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Pendente').length,
       color: 'var(--atencao-vivo)',
       onClick: () =>
         goToControlSub(
-          juridicoObligations.filter((o) => o.situacao === 'Pendente').map((o) => o.contratoId),
+          juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Pendente').map((o) => o.contratoId),
           'obrigacoes',
           { obrStatus: 'Pendente' }
         ),
@@ -459,11 +493,11 @@ export const LegalOverviewView: React.FC = () => {
     {
       key: 'Em andamento',
       label: 'Em andamento',
-      value: juridicoObligations.filter((o) => o.situacao === 'Em andamento').length,
+      value: juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Em andamento').length,
       color: 'var(--chart-1)',
       onClick: () =>
         goToControlSub(
-          juridicoObligations.filter((o) => o.situacao === 'Em andamento').map((o) => o.contratoId),
+          juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Em andamento').map((o) => o.contratoId),
           'obrigacoes',
           { obrStatus: 'Em andamento' }
         ),
@@ -471,11 +505,11 @@ export const LegalOverviewView: React.FC = () => {
     {
       key: 'Concluída',
       label: 'Concluídas',
-      value: juridicoObligations.filter((o) => o.situacao === 'Concluída').length,
+      value: juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Concluída').length,
       color: 'var(--bom-vivo)',
       onClick: () =>
         goToControlSub(
-          juridicoObligations.filter((o) => o.situacao === 'Concluída').map((o) => o.contratoId),
+          juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Concluída').map((o) => o.contratoId),
           'obrigacoes',
           { obrStatus: 'Concluída' }
         ),
@@ -531,14 +565,14 @@ export const LegalOverviewView: React.FC = () => {
   // Chart 7: Continuidade contratual (never presume decision before registration)
   const contPendingUrgent = filteredContracts.filter(
     (c) =>
-      c.situacao !== 'Encerrado' &&
+      !contratoFinalizado(c) &&
       c.situacao !== 'Em encerramento' &&
       (c.decisaoContinuidade === 'Pendente de análise' || c.decisaoContinuidade === 'Em análise') &&
       daysUntil(c.dataTermino) <= 90
   );
   const contPendingLongTerm = filteredContracts.filter(
     (c) =>
-      c.situacao !== 'Encerrado' &&
+      !contratoFinalizado(c) &&
       c.situacao !== 'Em encerramento' &&
       (c.decisaoContinuidade === 'Pendente de análise' || c.decisaoContinuidade === 'Em análise') &&
       daysUntil(c.dataTermino) > 90
@@ -605,11 +639,11 @@ export const LegalOverviewView: React.FC = () => {
     },
   ];
 
-  // Chart 8: Documentos controlados
-  const docsAtivos = filteredDocs.filter((d) => d.situacao === 'Ativo');
-  const docsProx = filteredDocs.filter((d) => d.situacao === 'Próximo do vencimento');
-  const docsVencidos = filteredDocs.filter((d) => d.situacao === 'Vencido');
-  const docsPendente = filteredDocs.filter((d) => d.situacao === 'Pendente de atualização');
+  // Chart 8: Documentos controlados (situação real, mesma regra do Controle)
+  const docsAtivos = filteredDocs.filter((d) => situacaoDoDocumento(d) === 'Ativo');
+  const docsProx = filteredDocs.filter((d) => situacaoDoDocumento(d) === 'Próximo do vencimento');
+  const docsVencidos = filteredDocs.filter((d) => situacaoDoDocumento(d) === 'Vencido');
+  const docsPendente = filteredDocs.filter((d) => situacaoDoDocumento(d) === 'Pendente de atualização');
   const docsBaixados = filteredDocs.filter(
     (d) => d.situacao === 'Baixado' || d.situacao === 'Cancelado'
   );

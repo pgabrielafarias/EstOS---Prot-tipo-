@@ -11,6 +11,7 @@ import { ContractClosureChecklistItem } from '../../types/estos';
 import { formatDateBR } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
+import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 
 interface ClosureChecklistModalProps {
   open: boolean;
@@ -158,6 +159,8 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
               <ul className="space-y-2 text-xs">
                 {contractDocs.map((d) => {
                   const isDown = d.situacao === 'Baixado' || d.situacao === 'Cancelado';
+                  // Substituído: a baixa cabe ao documento que o substituiu
+                  const substituido = d.situacao === 'Substituído';
                   return (
                     <li key={d.id} className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -167,8 +170,8 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <StatusBadge status={d.situacao} />
-                        {!isClosed && (
+                        <SituacaoDoDocumento documento={d} comPrazo={false} />
+                        {!isClosed && !substituido && (
                           <button
                             type="button"
                             onClick={() => toggleClosureDocBaixa(contract.id, d.id)}

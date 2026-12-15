@@ -4,6 +4,7 @@ export type NavSection =
   | 'crm-clientes'
   | 'crm-fornecedores'
   | 'crm-propostas'
+  | 'crm-atividades'
   | 'juridico-visao-geral'
   | 'juridico-pendentes'
   | 'juridico-contratos'
@@ -43,12 +44,16 @@ export interface Opportunity {
   previsaoFechamento: string;
 }
 
+// Natureza jurídica do cliente: define se a negociação de aditivo gera proposta (privada) ou ofício (pública).
+export type ClientNature = 'Privada' | 'Pública';
+
 export interface Client {
   id: string;
   razaoSocial: string;
   nomeFantasia: string;
   cnpj: string;
   segmento: string;
+  natureza?: ClientNature; // ausente nos registros antigos: tratado como 'Privada'
   endereco: string;
   cidadeUf: string;
   situacao: EntityStatus;
@@ -76,8 +81,10 @@ export type ProposalStatus =
   | 'Em elaboração'
   | 'Enviada'
   | 'Em negociação'
+  | 'Necessário reavaliação' // devolvida pelo Jurídico para renegociação (contrato congelado)
   | 'Aprovada'
-  | 'Recusada';
+  | 'Recusada'
+  | 'Cancelada';
 
 export type ItemCategory = 'Produto' | 'Equipamento' | 'Serviço';
 
@@ -111,7 +118,30 @@ export interface ProposalVersionSnapshot {
   valorTotal: number;
   situacao: ProposalStatus;
   resumoAlteracao: string;
+  dados?: ProposalVersionData; // dados comerciais da versão, guardados quando outra versão a substitui
 }
+
+// Dados comerciais que mudam de uma versão para outra da mesma proposta.
+export type ProposalVersionData = Pick<
+  Proposal,
+  | 'clienteId'
+  | 'oportunidadeId'
+  | 'empresaFornecedora'
+  | 'responsavelComercial'
+  | 'dataEmissao'
+  | 'validade'
+  | 'titulo'
+  | 'descricaoSolucao'
+  | 'itens'
+  | 'modeloPrecificacao'
+  | 'descontoGeralPercentual'
+  | 'condicoesPagamento'
+  | 'parcelas'
+  | 'prazosEntrega'
+  | 'garantias'
+  | 'condicoesEspecificas'
+  | 'arquivos'
+>;
 
 export interface Proposal {
   id: string;
@@ -140,19 +170,32 @@ export interface Proposal {
   // E. Documentos
   arquivos: AttachmentFile[];
   versoes: ProposalVersionSnapshot[];
+  motivoCancelamento?: string;
   historico: HistoryLog[];
 }
 
 export type ContractPartyType = 'Cliente' | 'Fornecedor';
 
 export type ContractStatus =
+  // Tela Pendentes
   | 'Solicitação pendente'
   | 'Em análise'
+  | 'Informações pendentes'
+  | 'Congelado'
   | 'Em elaboração'
+  | 'Em análise do cliente'
+  // Tela Gestão de Contratos
   | 'Pendente de assinatura'
+  | 'Assinado'
   | 'Vigente'
+  | 'Análise de continuidade'
+  | 'Negociação do aditivo' // contrato de cliente com aditivo em tramitação
+  | 'Aditivo em negociação' // contrato de fornecedor com aditivo em tramitação
+  | 'Ofício em negociação' // contrato de fornecedor com ofício em tramitação
+  | 'Solicitar encerramento' // negociação resultou em novo contrato
   | 'Em encerramento'
-  | 'Encerrado';
+  | 'Encerrado'
+  | 'Cancelado'; // contrato congelado cancelado junto com a proposta (nunca chegou a vigorar)
 
 export interface ContractComplementaryPending {
   id: string;
@@ -160,6 +203,48 @@ export interface ContractComplementaryPending {
   usuario: string;
   descricao: string;
   resolvida?: boolean;
+  atividadeId?: string;
+  resposta?: string;
+  respondidaEm?: string;
+  respondidaPor?: string;
+}
+
+// Atividade criada para o Comercial quando o Jurídico pede informações complementares.
+export interface CommercialActivity {
+  id: string;
+  contratoId: string;
+  pendenciaId: string;
+  propostaId?: string;
+  responsavel: string;
+  descricao: string;
+  situacao: 'Aberta' | 'Concluída';
+  criadaEm: string;
+  criadaPor: string;
+  resposta?: string;
+  concluidaEm?: string;
+  concluidaPor?: string;
+}
+
+// Período em que o contrato ficou congelado aguardando renegociação da proposta.
+export interface ContractFreezePeriod {
+  id: string;
+  inicio: string;
+  iniciadoPor: string;
+  motivo?: string; // motivo predefinido da renegociação
+  justificativa: string;
+  situacaoAnterior?: ContractStatus; // etapa em que o contrato estava ao ser congelado
+  versaoProposta?: string;
+  fim?: string;
+  encerradoPor?: string;
+  versaoRetorno?: string;
+}
+
+// Cada versão da proposta recebida pelo Jurídico para o mesmo registro contratual.
+export interface ReceivedProposalVersion {
+  versao: string;
+  data: string;
+  usuario: string;
+  valorTotal: number;
 }
 
 export type ContinuityDecisionType =
@@ -192,7 +277,8 @@ export type ControlledDocStatus =
   | 'Vencido'
   | 'Pendente de atualização'
   | 'Baixado'
-  | 'Cancelado';
+  | 'Cancelado'
+  | 'Substituído';
 
 export interface ControlledDocument {
   id: string;
@@ -209,6 +295,10 @@ export interface ControlledDocument {
   arquivoNome?: string;
   necessitaBaixaNoEncerramento?: boolean;
   observacao?: string;
+  /** Documento anterior que este substituiu. */
+  substituiDocumentoId?: string;
+  /** Documento que substituiu este (situação "Substituído"). */
+  substituidoPorDocumentoId?: string;
   historico: HistoryLog[];
 }
 
@@ -232,6 +322,12 @@ export interface ContractObligation {
   observacao?: string;
 }
 
+export type AddendumStatus = 'Pendente' | 'Elaboração' | 'Análise' | 'Pendente de assinatura' | 'Assinado';
+
+// Documento da negociação: cliente privado → Proposta; cliente público → Ofício;
+// fornecedor → escolhido entre Aditivo e Ofício.
+export type AddendumDocumentType = 'Proposta' | 'Ofício' | 'Aditivo';
+
 export interface ContractAddendum {
   id: string;
   contratoOrigemId: string;
@@ -241,9 +337,14 @@ export interface ContractAddendum {
   novaDataTermino?: string;
   novoValor?: number;
   documentoVinculado: string;
-  situacaoFormalizacao: 'Em elaboração' | 'Em assinatura' | 'Formalizado';
+  situacaoFormalizacao: AddendumStatus;
+  tipoDocumento?: AddendumDocumentType;
+  documentoNegociacao?: string;
   dataRegistro: string;
   responsavel: string;
+  dataAssinatura?: string;
+  alteracoesAplicadas?: string;
+  historico?: HistoryLog[];
 }
 
 export interface ClosureChecklistTemplateItem {
@@ -296,6 +397,10 @@ export interface Contract {
   id: string;
   numero: string; // gerado automaticamente quando formalizado ('' enquanto solicitação antes de Em elaboração)
   numeroSolicitacao?: string; // identificador próprio da solicitação originada do CRM (ex: SOL-2026-0001)
+  dataAssuncao?: string; // quando o Jurídico assumiu a solicitação ("Assumir")
+  // Cadastro do contrato salvo na janela pelo Jurídico. Enquanto não houver, o registro fica em
+  // "cadastro pendente": em Pendentes só abre a janela, nunca a página do contrato.
+  cadastroConcluido?: boolean;
   tipoParte: ContractPartyType;
   tipoContrato: string;
   // Origem & Partes
@@ -359,6 +464,10 @@ export interface Contract {
   condicoesAplicacaoPenalidades: string;
   // Pendências de complementação ao Comercial
   pendenciasComercial?: ContractComplementaryPending[];
+  situacaoAntesDaPendencia?: ContractStatus; // etapa recuperada quando todas as pendências forem atendidas
+  // Renegociação: períodos de congelamento e versões da proposta recebidas
+  congelamentos?: ContractFreezePeriod[];
+  versoesPropostaRecebidas?: ReceivedProposalVersion[];
   // Arquivos, Aditivos, Encerramento & Histórico
   arquivos: AttachmentFile[];
   aditivos: ContractAddendum[];

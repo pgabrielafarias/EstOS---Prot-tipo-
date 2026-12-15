@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, FileSignature, Plus, Search, Truck, UserCheck, Users, X } from 'lucide-react';
 import { ContractExpiryFilter, useEstOS } from '../../context/EstOSContext';
-import { ContractPartyType, ContractStatus, GroupCompany } from '../../types/estos';
+import {
+  Contract,
+  ContractAdjustment,
+  ContractPartyType,
+  ContractStatus,
+  GroupCompany,
+} from '../../types/estos';
 import {
   daysUntil,
   formatCurrency,
@@ -10,8 +16,15 @@ import {
   hasValidDate,
 } from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
+import { Selo } from '../ui/Selo';
 import { EstadoVazio } from '../ui/EstadoVazio';
 import { ContractFormModal } from './ContractFormModal';
+import { cadastroPendente, SITUACOES_GESTAO, SITUACOES_PENDENTES } from '../../utils/situacoesDoContrato';
+import {
+  alertasDeControle,
+  temPrazoDefinido,
+  TOM_DA_SITUACAO_DO_PRAZO,
+} from '../../utils/prazosDeControle';
 import { Botao } from '../ui/Botao';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 
@@ -23,6 +36,7 @@ function matchesExpiryBucket(
   if (bucket === 'todos') return true;
   if (
     situacao === 'Encerrado' ||
+    situacao === 'Cancelado' ||
     situacao === 'Solicitação pendente' ||
     situacao === 'Em análise' ||
     !hasValidDate(dataTermino)
@@ -49,24 +63,43 @@ const EXPIRY_LABELS: Record<ContractExpiryFilter, string> = {
   'ate-90': 'Próximos do vencimento (até 90 dias)',
 };
 
-// Jurídico › Contratos usa esta lista em duas telas:
-// - Pendentes: as solicitações recebidas do Comercial, ainda não incorporadas como contrato
-//   ("Solicitação pendente" e "Em análise"), sem abas de parte e sem "Novo contrato";
-// - Gestão de Contratos: os contratos de clientes e fornecedores, sem essas solicitações.
-const SITUACOES_DE_SOLICITACAO: ContractStatus[] = ['Solicitação pendente', 'Em análise'];
-const SITUACOES_DE_CONTRATO: ContractStatus[] = [
-  'Em elaboração',
-  'Pendente de assinatura',
-  'Vigente',
-  'Em encerramento',
-  'Encerrado',
-];
+// Coluna "Alertas de controle" da Gestão de Contratos: um selo por prazo vencido (vermelho) ou
+// próximo (laranja); "Nenhum alerta" em verde quando os prazos definidos estão em dia e cinza quando
+// nenhum prazo está definido ou o contrato está encerrado. Não substitui a coluna Situação.
+const AlertasDeControleDaLinha: React.FC<{
+  contrato: Contract;
+  adjustments: ContractAdjustment[];
+}> = ({ contrato, adjustments }) => {
+  const alertas = alertasDeControle(contrato, adjustments);
+  if (alertas.length === 0) {
+    return temPrazoDefinido(contrato, adjustments) ? (
+      <Selo tom="bom">Nenhum alerta</Selo>
+    ) : (
+      <Selo tom="neutro">{contrato.situacao === 'Encerrado' || contrato.situacao === 'Cancelado' ? 'Não aplicável' : 'Sem prazos definidos'}</Selo>
+    );
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {alertas.map((a) => (
+        <Selo key={a.tipo} tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>
+          {a.rotulo}
+        </Selo>
+      ))}
+    </div>
+  );
+};
+
+// Jurídico › Contratos usa esta lista em duas telas, e o status decide em qual o contrato aparece
+// (regra única em utils/situacoesDoContrato):
+// - Pendentes: da solicitação do Comercial até "Em análise do cliente", sem "Novo contrato";
+// - Gestão de Contratos: a partir de "Pendente de assinatura".
 
 export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ modo }) => {
   const {
     contracts,
     proposals,
     opportunities,
+    adjustments,
     nav,
     navigateTo,
     openContract,
@@ -75,19 +108,28 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
     openSupplier,
     assumeContractRequest,
     clearPendingProposalForContract,
+    limparCadastroDaSolicitacao,
+    podeOperarContratos,
   } = useEstOS();
 
   const pendentes = modo === 'pendentes';
-  const situacoesDaTela = pendentes ? SITUACOES_DE_SOLICITACAO : SITUACOES_DE_CONTRATO;
+  // Os status de aditivo dependem da parte: cliente usa "Negociação do aditivo"; fornecedor, aditivo ou ofício
+  const situacoesDaTela = (pendentes ? SITUACOES_PENDENTES : SITUACOES_GESTAO).filter((s) =>
+    nav.contractsTab === 'Cliente'
+      ? s !== 'Aditivo em negociação' && s !== 'Ofício em negociação'
+      : s !== 'Negociação do aditivo'
+  );
   const doRecorte = (c: (typeof contracts)[number]) => situacoesDaTela.includes(c.situacao);
-  // As solicitações vêm das propostas do Comercial, por isso Pendentes usa as colunas de cliente.
-  const activeTab: ContractPartyType = pendentes ? 'Cliente' : nav.contractsTab;
+  const activeTab: ContractPartyType = nav.contractsTab;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | ContractStatus>('Todos');
   const [companyFilter, setCompanyFilter] = useState<'Todas' | GroupCompany>('Todas');
   const [typeFilter, setTypeFilter] = useState<string>('Todos');
   const [expiryFilter, setExpiryFilter] = useState<ContractExpiryFilter>('todos');
   const [modalOpen, setModalOpen] = useState(false);
+  // Solicitação pendente: o cadastro abre na janela do contrato, sobre esta lista (sem página de detalhes)
+  const [cadastroId, setCadastroId] = useState<string | null>(null);
+  const solicitacaoEmCadastro = cadastroId ? contracts.find((c) => c.id === cadastroId) || null : null;
 
   useEffect(() => {
     const pedido = nav.contractsStatusFilter;
@@ -109,6 +151,25 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
       setModalOpen(true);
     }
   }, [nav.pendingProposalIdForContract]);
+
+  // Pedido vindo de outra tela (links do CRM, proposta, cliente): abre a janela ao chegar em Pendentes
+  useEffect(() => {
+    if (nav.cadastroDaSolicitacaoId) {
+      setCadastroId(nav.cadastroDaSolicitacaoId);
+      limparCadastroDaSolicitacao();
+    }
+  }, [nav.cadastroDaSolicitacaoId]);
+
+  // Sequência obrigatória: Solicitação pendente só pode ser assumida (nada abre); assumida com o
+  // cadastro pendente abre a janela de cadastro; com o cadastro feito, abre o registro do contrato.
+  // openContract recusa o perfil Comercial; o atalho direto para a janela também respeita a permissão.
+  const abrirRegistro = (ct: Contract) => {
+    if (ct.situacao === 'Solicitação pendente') return;
+    if (cadastroPendente(ct) && podeOperarContratos) setCadastroId(ct.id);
+    else openContract(ct.id);
+  };
+  const rotuloDeAbrir = (ct: Contract) =>
+    cadastroPendente(ct) ? 'Abrir cadastro' : ct.situacao === 'Em análise' ? 'Abrir registro do contrato' : 'Abrir';
 
   const handleCloseModal = () => {
     setModalOpen(false);
@@ -154,12 +215,12 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
   ).length;
 
   const filtered = useMemo(
-    () => contracts.filter((c) => (pendentes || c.tipoParte === activeTab) && baseMatches(c)),
+    () => contracts.filter((c) => c.tipoParte === activeTab && baseMatches(c)),
     [contracts, modo, activeTab, search, statusFilter, companyFilter, typeFilter, expiryFilter]
   );
 
   const switchPartyTab = (tab: ContractPartyType) => {
-    navigateTo('juridico-contratos', {
+    navigateTo(pendentes ? 'juridico-pendentes' : 'juridico-contratos', {
       contractsTab: tab,
       contractsStatusFilter: statusFilter,
       contractsCompanyFilter: companyFilter,
@@ -172,7 +233,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
     <div className="entrada-em-cascata space-y-6">
       <Cabecalho
         titulo={pendentes ? 'Pendentes' : 'Gestão de Contratos'}
-        descricao={pendentes ? 'Solicitações de contrato encaminhadas pelo Comercial' : 'Formalização e Acervo Contratual'}
+        descricao={pendentes ? 'Contratos em tramitação, da solicitação do Comercial até a análise do cliente' : 'Assinatura, vigência e acervo contratual'}
         acoes={
           pendentes ? undefined : (
           <Botao variante="laranja" tamanho="grande" onClick={() => setModalOpen(true)}>
@@ -184,7 +245,6 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           )
         }
         abas={
-          pendentes ? undefined : (
           <>
             <Aba
               ativa={activeTab === 'Cliente'}
@@ -203,7 +263,6 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
               Fornecedores
             </Aba>
           </>
-          )
         }
       />
 
@@ -216,7 +275,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={pendentes ? 'Buscar solicitações por nº, proposta, objeto ou parte...' : `Buscar ${activeTab === 'Cliente' ? 'contratos de clientes' : 'contratos de fornecedores'} por nº, solicitação, proposta, objeto ou parte...`}
+              placeholder={pendentes ? `Buscar ${activeTab === 'Cliente' ? 'pendentes de clientes' : 'pendentes de fornecedores'} por nº, solicitação, proposta, objeto ou parte...` : `Buscar ${activeTab === 'Cliente' ? 'contratos de clientes' : 'contratos de fornecedores'} por nº, solicitação, proposta, objeto ou parte...`}
               className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             />
           </div>
@@ -247,10 +306,11 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
         {/* Status quick-filter pills with clear differentiation of Solicitação pendente / Em análise */}
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
           {(['Todos', ...situacoesDaTela] as const).map((st) => {
-            const daTela = contracts.filter((c) => (pendentes || c.tipoParte === activeTab) && doRecorte(c));
+            const daTela = contracts.filter((c) => c.tipoParte === activeTab && doRecorte(c));
             const count = st === 'Todos' ? daTela.length : daTela.filter((c) => c.situacao === st).length;
             const active = statusFilter === st;
-            const isPendingAlert = st === 'Solicitação pendente' && count > 0;
+            const isPendingAlert =
+              (st === 'Solicitação pendente' || st === 'Informações pendentes') && count > 0;
             return (
               <button
                 key={st}
@@ -322,7 +382,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           <EstadoVazio
             semMoldura
             icone={FileSignature}
-            titulo={pendentes ? 'Nenhuma solicitação pendente encontrada' : 'Nenhum contrato encontrado'}
+            titulo={pendentes ? 'Nenhum contrato pendente encontrado' : 'Nenhum contrato encontrado'}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -341,6 +401,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                   <th className="py-3 px-4">Vigência</th>
                   <th className="py-3 px-4">Responsável</th>
                   <th className="py-3 px-4">Situação</th>
+                  {!pendentes && <th className="py-3 px-4">Alertas de controle</th>}
                   <th className="py-3 px-4 text-right">Ação</th>
                 </tr>
               </thead>
@@ -354,6 +415,15 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                     : null;
                   const displayCode = getContractDisplayCode(ct);
                   const isRequestOnly = !ct.numero && Boolean(ct.numeroSolicitacao);
+                  // A cor da identificação acompanha o status, não o tipo do registro (SOL ou CT):
+                  // amarelo enquanto aguarda (Solicitação pendente, Informações pendentes),
+                  // cinza no Congelado (mesmo tom do selo) e azul nas demais etapas.
+                  const corDaIdentificacao =
+                    ct.situacao === 'Solicitação pendente' || ct.situacao === 'Informações pendentes'
+                      ? 'text-atencao-forte'
+                      : ct.situacao === 'Congelado'
+                        ? 'text-muted-foreground'
+                        : 'text-primary';
                   const hasValidityDates =
                     hasValidDate(ct.dataInicio) && hasValidDate(ct.dataTermino);
 
@@ -365,18 +435,20 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                       }`}
                     >
                       <td className="py-3 px-4 font-mono text-xs whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openContract(ct.id)}
-                          className={`font-semibold hover:underline ${
-                            isRequestOnly ? 'text-atencao-forte' : 'text-primary'
-                          }`}
-                        >
-                          {displayCode}
-                        </button>
+                        {ct.situacao === 'Solicitação pendente' ? (
+                          <span className={`font-semibold ${corDaIdentificacao}`}>{displayCode}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => abrirRegistro(ct)}
+                            className={`font-semibold hover:underline ${corDaIdentificacao}`}
+                          >
+                            {displayCode}
+                          </button>
+                        )}
                         {isRequestOnly ? (
-                          <div className="font-sans text-xs text-atencao-forte mt-0.5">
-                            Solicitação CRM · Aguardando nº
+                          <div className={`font-sans text-xs mt-0.5 ${corDaIdentificacao}`}>
+                            {ct.contratoOrigemContinuacaoId ? 'Novo contrato' : 'Solicitação CRM'} · Aguardando nº
                           </div>
                         ) : ct.numeroSolicitacao ? (
                           <div className="font-sans text-xs text-muted-foreground/70 mt-0.5">
@@ -385,13 +457,17 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                         ) : null}
                       </td>
                       <td className="py-3 px-4 font-medium text-foreground max-w-[260px]">
-                        <button
-                          type="button"
-                          onClick={() => openContract(ct.id)}
-                          className="text-left hover:text-primary"
-                        >
-                          {ct.titulo}
-                        </button>
+                        {ct.situacao === 'Solicitação pendente' ? (
+                          <span>{ct.titulo}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => abrirRegistro(ct)}
+                            className="text-left hover:text-primary"
+                          >
+                            {ct.titulo}
+                          </button>
+                        )}
                         <div className="text-xs text-muted-foreground">
                           {ct.tipoContrato || 'Tipo contratual a definir pelo Jurídico'}
                         </div>
@@ -461,6 +537,11 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                       <td className="py-3 px-4">
                         <StatusBadge status={ct.situacao} />
                       </td>
+                      {!pendentes && (
+                        <td className="py-3 px-4">
+                          <AlertasDeControleDaLinha contrato={ct} adjustments={adjustments} />
+                        </td>
+                      )}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           {ct.situacao === 'Solicitação pendente' && (
@@ -473,14 +554,17 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                               <span>Assumir</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => openContract(ct.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Abrir</span>
-                          </button>
+                          {/* Solicitação pendente: só "Assumir" (não abre cadastro nem registro) */}
+                          {ct.situacao !== 'Solicitação pendente' && (
+                            <button
+                              type="button"
+                              onClick={() => abrirRegistro(ct)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{rotuloDeAbrir(ct)}</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -497,6 +581,14 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
         onClose={handleCloseModal}
         defaultPartyType={activeTab}
         presetProposalId={nav.pendingProposalIdForContract}
+      />
+
+      {/* Cadastro da solicitação pendente: mesma janela usada para complementar os dados contratuais */}
+      <ContractFormModal
+        open={Boolean(solicitacaoEmCadastro)}
+        onClose={() => setCadastroId(null)}
+        defaultPartyType={solicitacaoEmCadastro?.tipoParte || activeTab}
+        editingContract={solicitacaoEmCadastro}
       />
     </div>
   );

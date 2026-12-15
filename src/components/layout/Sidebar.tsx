@@ -3,9 +3,11 @@ import { ChevronRight, Menu, RotateCcw, X } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { NavSection } from '../../types/estos';
 import { daysUntil, hasValidDate } from '../../utils/formatters';
+import { antesDaFormalizacao } from '../../utils/situacoesDoContrato';
 import { GRUPOS_DO_MENU, GrupoDoMenu, ItemDoMenu, SubgrupoDoMenu, TODOS_OS_ITENS, itensDoGrupo } from './navegacao';
 import { BrasaoEstos, LogoEstos } from './LogoEstos';
 import { useIndicadorQueDesliza } from './useIndicadorQueDesliza';
+import { documentoExigeAtencao } from '../../utils/prazosDeControle';
 
 // O MENU DO estOS-base (menu-lateral.tsx, navegacao.tsx e barra-do-celular.tsx de lá).
 //
@@ -283,6 +285,7 @@ export const Sidebar: React.FC = () => {
     obligations,
     controlledDocs,
     adjustments,
+    atividades,
   } = useEstOS();
   const [aberto, setAberto] = useState(false);
   const [folhaAberta, setFolhaAberta] = useState(false);
@@ -329,19 +332,17 @@ export const Sidebar: React.FC = () => {
   const juridicoPendingCount =
     obligations.filter((o) => o.departamento === 'Jurídico' && o.situacao !== 'Concluída').length +
     adjustments.filter((a) => a.situacao === 'Pendente de análise').length +
-    controlledDocs.filter(
-      (d) => d.situacao === 'Próximo do vencimento' || d.situacao === 'Vencido' || d.situacao === 'Pendente de atualização'
-    ).length +
+    controlledDocs.filter(documentoExigeAtencao).length +
     contracts.filter(
       (c) =>
         c.situacao !== 'Encerrado' &&
-        c.situacao !== 'Solicitação pendente' &&
-        c.situacao !== 'Em análise' &&
+        !antesDaFormalizacao(c) &&
         (c.situacao === 'Em encerramento' ||
           (hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) <= 90))
     ).length;
 
   const contagens: Partial<Record<NavSection, number>> = {
+    'crm-atividades': atividades.filter((a) => a.situacao === 'Aberta').length,
     'juridico-controle': juridicoPendingCount,
   };
 

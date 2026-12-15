@@ -1,6 +1,7 @@
 import {
   Archive,
   ClipboardCheck,
+  ClipboardList,
   FileSignature,
   FileSpreadsheet,
   FileStack,
@@ -53,6 +54,7 @@ export const GRUPOS_DO_MENU: GrupoDoMenu[] = [
       { id: 'crm-clientes', label: 'Clientes', icone: Users },
       { id: 'crm-fornecedores', label: 'Fornecedores', icone: Truck },
       { id: 'crm-propostas', label: 'Propostas', icone: FileSpreadsheet, naBarra: true },
+      { id: 'crm-atividades', label: 'Atividades', icone: ClipboardList },
     ],
   },
   {

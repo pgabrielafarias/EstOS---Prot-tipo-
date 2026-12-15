@@ -23,12 +23,14 @@ import {
   getContractDisplayCode,
   REFERENCE_TODAY,
 } from '../../utils/formatters';
+import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
 import { Cabecalho } from '../layout/Cabecalho';
 import { ClientFormModal } from './ClientFormModal';
 import { ProposalFormModal } from './ProposalFormModal';
+import { LinkDoContrato } from '../legal/LinkDoContrato';
 
 const CONTACTS_PER_PAGE = 3;
 const COLUMN_ITEMS_PER_PAGE = 2;
@@ -121,7 +123,6 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
     contracts,
     navigateTo,
     openProposal,
-    openContract,
     openSupplier,
     addOpportunity,
     users,
@@ -340,6 +341,10 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               <dd className="text-foreground truncate" title={client.segmento}>
                 {client.segmento}
               </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">Natureza</dt>
+              <dd className="text-foreground">{naturezaDoCliente(client)}</dd>
             </div>
             <div className="sm:col-span-2 min-w-0">
               <dt className="text-xs text-muted-foreground">Endereço</dt>
@@ -660,24 +665,22 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   className="px-3.5 py-2.5 hover:bg-muted/40 transition-colors min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openContract(ct.id)}
+                    <LinkDoContrato
+                      contratoId={ct.id}
                       className="font-mono text-xs font-semibold text-primary hover:underline truncate"
                     >
                       {getContractDisplayCode(ct)}
-                    </button>
+                    </LinkDoContrato>
                     <StatusBadge status={ct.situacao} />
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openContract(ct.id)}
+                  <LinkDoContrato
+                    contratoId={ct.id}
                     className="mt-1 text-left text-xs font-medium text-foreground hover:text-primary truncate block w-full"
                     title={ct.titulo}
                   >
                     {ct.titulo}
-                  </button>
+                  </LinkDoContrato>
 
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
                     <div className="text-muted-foreground tabular-nums truncate min-w-0">
@@ -693,14 +696,14 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                           : 'Vigência a definir'}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openContract(ct.id)}
+                    <LinkDoContrato
+                      contratoId={ct.id}
+                      comIcone
+                      ocultarSemAcesso
                       className="inline-flex items-center gap-1 font-medium text-primary hover:underline whitespace-nowrap shrink-0"
                     >
                       <span>Abrir contrato</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
+                    </LinkDoContrato>
                   </div>
                 </div>
               ))
@@ -966,16 +969,13 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               {clientContracts.map((ct) => (
                 <tr key={ct.id} className="hover:bg-muted/30">
                   <td className="py-2.5 px-3 font-mono text-xs font-medium text-primary">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAllListModal(null);
-                        openContract(ct.id);
-                      }}
+                    <LinkDoContrato
+                      contratoId={ct.id}
+                      antesDeAbrir={() => setAllListModal(null)}
                       className="hover:underline"
                     >
                       {getContractDisplayCode(ct)}
-                    </button>
+                    </LinkDoContrato>
                   </td>
                   <td className="py-2.5 px-3 font-medium text-foreground">{ct.titulo}</td>
                   <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
@@ -990,17 +990,15 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                     <StatusBadge status={ct.situacao} />
                   </td>
                   <td className="py-2.5 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAllListModal(null);
-                        openContract(ct.id);
-                      }}
+                    <LinkDoContrato
+                      contratoId={ct.id}
+                      antesDeAbrir={() => setAllListModal(null)}
+                      comIcone
+                      ocultarSemAcesso
                       className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                     >
                       <span>Abrir contrato</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
+                    </LinkDoContrato>
                   </td>
                 </tr>
               ))}

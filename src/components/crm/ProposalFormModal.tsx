@@ -8,7 +8,9 @@ import {
   ItemCategory,
   Proposal,
   ProposalStatus,
+  ProposalVersionSnapshot,
 } from '../../types/estos';
+import { proximaVersao } from '../../utils/versoesDaProposta';
 import { calculateProposalItemsTotal, formatCurrency, REFERENCE_TODAY } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 
@@ -18,6 +20,9 @@ interface ProposalFormModalProps {
   editingProposal?: Proposal | null;
   presetClientId?: string;
   presetOpportunityId?: string;
+  // novaVersao: mesmo formulário, gera a próxima versão da proposta; consulta: dados de uma versão anterior, só leitura
+  modo?: 'editar' | 'novaVersao' | 'consulta';
+  versaoConsultada?: ProposalVersionSnapshot | null;
 }
 
 export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
@@ -26,8 +31,13 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
   editingProposal,
   presetClientId,
   presetOpportunityId,
+  modo = 'editar',
+  versaoConsultada,
 }) => {
-  const { clients, opportunities, equipments, users, saveProposal, openProposal } = useEstOS();
+  const { clients, opportunities, equipments, users, saveProposal, createProposalNewVersion, openProposal } =
+    useEstOS();
+  const novaVersao = modo === 'novaVersao' && Boolean(editingProposal);
+  const consulta = modo === 'consulta' && Boolean(editingProposal && versaoConsultada?.dados);
 
   // Group A
   const [versao, setVersao] = useState('v1.0');
@@ -66,25 +76,34 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     if (!open) return;
     setError('');
     if (editingProposal) {
-      setVersao(editingProposal.versao);
-      setClienteId(editingProposal.clienteId);
-      setOportunidadeId(editingProposal.oportunidadeId);
-      setEmpresaFornecedora(editingProposal.empresaFornecedora);
-      setResponsavelComercial(editingProposal.responsavelComercial);
-      setDataEmissao(editingProposal.dataEmissao);
-      setValidade(editingProposal.validade);
-      setSituacao(editingProposal.situacao);
-      setTitulo(editingProposal.titulo);
-      setDescricaoSolucao(editingProposal.descricaoSolucao);
-      setItens(editingProposal.itens);
-      setModeloPrecificacao(editingProposal.modeloPrecificacao);
-      setDescontoGeralPercentual(editingProposal.descontoGeralPercentual);
-      setCondicoesPagamento(editingProposal.condicoesPagamento);
-      setParcelas(editingProposal.parcelas);
-      setPrazosEntrega(editingProposal.prazosEntrega);
-      setGarantias(editingProposal.garantias);
-      setCondicoesEspecificas(editingProposal.condicoesEspecificas);
-      setArquivos(editingProposal.arquivos);
+      // Consulta: dados guardados da versão escolhida; nova versão: parte da última versão
+      const base =
+        consulta && versaoConsultada?.dados
+          ? { ...editingProposal, ...versaoConsultada.dados, versao: versaoConsultada.versao, situacao: versaoConsultada.situacao }
+          : editingProposal;
+      setVersao(base.versao);
+      setClienteId(base.clienteId);
+      setOportunidadeId(base.oportunidadeId);
+      setEmpresaFornecedora(base.empresaFornecedora);
+      setResponsavelComercial(base.responsavelComercial);
+      setDataEmissao(base.dataEmissao);
+      setValidade(base.validade);
+      setSituacao(base.situacao);
+      setTitulo(base.titulo);
+      setDescricaoSolucao(base.descricaoSolucao);
+      setItens(base.itens);
+      setModeloPrecificacao(base.modeloPrecificacao);
+      setDescontoGeralPercentual(base.descontoGeralPercentual);
+      setCondicoesPagamento(base.condicoesPagamento);
+      setParcelas(base.parcelas);
+      setPrazosEntrega(base.prazosEntrega);
+      setGarantias(base.garantias);
+      setCondicoesEspecificas(base.condicoesEspecificas);
+      setArquivos(base.arquivos);
+      if (novaVersao) {
+        setVersao(proximaVersao(base.versao));
+        setSituacao('Em elaboração');
+      }
     } else {
       const targetClientId = presetClientId || clients[0]?.id || '';
       const clientOpps = opportunities.filter((o) => o.clienteId === targetClientId);
@@ -118,7 +137,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setCondicoesEspecificas('');
       setArquivos([]);
     }
-  }, [open, editingProposal, presetClientId, presetOpportunityId]);
+  }, [open, editingProposal, presetClientId, presetOpportunityId, modo, versaoConsultada]);
 
   const availableOpps = opportunities.filter((o) => o.clienteId === clienteId);
 
@@ -166,6 +185,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (consulta) return;
     if (!clienteId || !titulo.trim()) {
       setError('Selecione o cliente e informe o título/objeto da proposta.');
       return;
@@ -173,6 +193,30 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     const validItens = itens.filter((i) => i.descricao.trim() !== '');
     if (validItens.length === 0) {
       setError('Cadastre ao menos um item (produto, equipamento ou serviço) na proposta.');
+      return;
+    }
+
+    if (novaVersao && editingProposal) {
+      createProposalNewVersion(editingProposal.id, {
+        clienteId,
+        oportunidadeId,
+        empresaFornecedora,
+        responsavelComercial,
+        dataEmissao,
+        validade,
+        titulo: titulo.trim(),
+        descricaoSolucao: descricaoSolucao.trim() || titulo.trim(),
+        itens: validItens,
+        modeloPrecificacao,
+        descontoGeralPercentual,
+        condicoesPagamento,
+        parcelas,
+        prazosEntrega,
+        garantias,
+        condicoesEspecificas,
+        arquivos,
+      });
+      onClose();
       return;
     }
 
@@ -208,8 +252,22 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     <Modal
       open={open}
       onClose={onClose}
-      title={editingProposal ? `Editar Proposta ${editingProposal.numero}` : 'Nova Proposta Comercial'}
-      subtitle="Formulário estruturado em 5 grupos · Foco comercial no CRM"
+      title={
+        consulta && editingProposal && versaoConsultada
+          ? `Proposta ${editingProposal.numero} · ${versaoConsultada.versao} (somente leitura)`
+          : novaVersao && editingProposal
+          ? `Nova versão — Proposta ${editingProposal.numero}`
+          : editingProposal
+          ? `Editar Proposta ${editingProposal.numero}`
+          : 'Nova Proposta Comercial'
+      }
+      subtitle={
+        consulta
+          ? 'Dados guardados desta versão, preservados para consulta.'
+          : novaVersao && editingProposal
+          ? `Dados carregados da ${editingProposal.versao}, que fica preservada no histórico. A nova versão começa Em elaboração.`
+          : 'Formulário estruturado em 5 grupos · Foco comercial no CRM'
+      }
       size="2xl"
       footer={
         <>
@@ -224,19 +282,22 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             onClick={onClose}
             className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
           >
-            Cancelar
+            {consulta ? 'Fechar' : 'Cancelar'}
           </button>
-          <button
-            type="submit"
-            form="proposal-form"
-            className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
-          >
-            {editingProposal ? 'Salvar alterações' : 'Salvar proposta'}
-          </button>
+          {!consulta && (
+            <button
+              type="submit"
+              form="proposal-form"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
+            >
+              {novaVersao ? 'Salvar nova versão' : editingProposal ? 'Salvar alterações' : 'Salvar proposta'}
+            </button>
+          )}
         </>
       }
     >
-      <form id="proposal-form" onSubmit={handleSubmit} className="space-y-6">
+      <form id="proposal-form" onSubmit={handleSubmit}>
+        <fieldset disabled={consulta} className="space-y-6 min-w-0">
         {error && (
           <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
             {error}
@@ -258,13 +319,14 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             <div>
               <span className="text-xs font-medium text-foreground">Versão</span>
               <div className="mt-1 px-3 py-2 text-sm font-mono border border-border rounded-lg bg-muted/50 text-foreground">
-                {editingProposal ? editingProposal.versao : 'v1.0'}
+                {editingProposal ? versao : 'v1.0'}
               </div>
             </div>
             <label className="block">
               <span className="text-xs font-medium text-foreground">Situação</span>
               <select
                 value={situacao}
+                disabled={novaVersao}
                 onChange={(e) => setSituacao(e.target.value as ProposalStatus)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
@@ -272,6 +334,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                 <option value="Em elaboração">Em elaboração</option>
                 <option value="Enviada">Enviada</option>
                 <option value="Em negociação">Em negociação</option>
+                {(situacao === 'Necessário reavaliação' || situacao === 'Cancelada') && (
+                  <option value={situacao}>{situacao}</option>
+                )}
                 <option value="Aprovada">Aprovada</option>
                 <option value="Recusada">Recusada</option>
               </select>
@@ -281,6 +346,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
               <span className="text-xs font-medium text-foreground">Cliente *</span>
               <select
                 value={clienteId}
+                disabled={novaVersao}
                 onChange={(e) => {
                   const nextCid = e.target.value;
                   setClienteId(nextCid);
@@ -303,6 +369,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
               <span className="text-xs font-medium text-foreground">Oportunidade vinculada</span>
               <select
                 value={oportunidadeId}
+                disabled={novaVersao}
                 onChange={(e) => setOportunidadeId(e.target.value)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
@@ -319,6 +386,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
               <span className="text-xs font-medium text-foreground">Empresa fornecedora (Grupo)</span>
               <select
                 value={empresaFornecedora}
+                disabled={novaVersao}
                 onChange={(e) => setEmpresaFornecedora(e.target.value as GroupCompany)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
@@ -663,6 +731,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </ul>
           )}
         </section>
+        </fieldset>
       </form>
     </Modal>
   );

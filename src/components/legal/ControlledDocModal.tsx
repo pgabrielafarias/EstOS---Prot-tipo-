@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, RefreshCw } from 'lucide-react';
+import { ExternalLink, Repeat, RefreshCw } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { ControlledDocument, ControlledDocStatus } from '../../types/estos';
 import { formatDateBR, formatDateTimeBR, REFERENCE_TODAY } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
-import { StatusBadge } from '../ui/StatusBadge';
+import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 
 interface ControlledDocModalProps {
   open: boolean;
@@ -13,12 +13,14 @@ interface ControlledDocModalProps {
 }
 
 export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, onClose, doc }) => {
-  const { contracts, obligations, openContract, updateControlledDocStatus } = useEstOS();
+  const { contracts, obligations, controlledDocs, openContract, updateControlledDocStatus, substituteControlledDoc } =
+    useEstOS();
   const [newNumero, setNewNumero] = useState('');
   const [newEmissao, setNewEmissao] = useState(REFERENCE_TODAY);
   const [newVencimento, setNewVencimento] = useState('2027-12-31');
   const [newFile, setNewFile] = useState('');
   const [obs, setObs] = useState('');
+  const [erro, setErro] = useState('');
 
   useEffect(() => {
     if (!open || !doc) return;
@@ -27,6 +29,7 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
     setNewVencimento('2028-01-05');
     setNewFile(doc.arquivoNome || `${doc.numero}_renovado.pdf`);
     setObs(doc.observacao || '');
+    setErro('');
   }, [open, doc]);
 
   if (!doc) return null;
@@ -36,13 +39,54 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
     ? obligations.find((o) => o.id === doc.obrigacaoOrigemId)
     : null;
 
-  const applyAction = (situacao: ControlledDocStatus, acaoLabel: string) => {
+  // Documento anterior (que este substituiu) e o que o substituiu, para a rastreabilidade
+  const substituiu = doc.substituiDocumentoId
+    ? controlledDocs.find((d) => d.id === doc.substituiDocumentoId)
+    : null;
+  const substitutoDe = doc.substituidoPorDocumentoId
+    ? controlledDocs.find((d) => d.id === doc.substituidoPorDocumentoId)
+    : null;
+  const foiSubstituido = doc.situacao === 'Substituído';
+
+  // Renovação: atualiza a vigência no mesmo registro; os dados anteriores vão para o histórico
+  const renovar = () => {
     updateControlledDocStatus(doc.id, {
-      situacao,
+      situacao: 'Ativo',
       numero: newNumero.trim(),
       emissao: newEmissao,
       vencimento: newVencimento,
       arquivoNome: newFile.trim(),
+      observacao: obs.trim() || undefined,
+      acaoLabel: 'Documento renovado / atualizado',
+    });
+    onClose();
+  };
+
+  // Substituição: novo registro com número, emissão e vencimento próprios; o anterior é mantido
+  const substituir = () => {
+    const numero = newNumero.trim();
+    if (!numero || numero === doc.numero) {
+      setErro('Para substituir, informe o número do novo documento (diferente do atual).');
+      return;
+    }
+    if (!newEmissao || !newVencimento) {
+      setErro('Para substituir, informe a emissão e o vencimento do novo documento.');
+      return;
+    }
+    substituteControlledDoc(doc.id, {
+      numero,
+      emissao: newEmissao,
+      vencimento: newVencimento,
+      arquivoNome: newFile.trim() || undefined,
+      observacao: obs.trim() || undefined,
+    });
+    onClose();
+  };
+
+  // Baixa e cancelamento: só mudam a situação; número e datas do documento são preservados
+  const encerrar = (situacao: ControlledDocStatus, acaoLabel: string) => {
+    updateControlledDocStatus(doc.id, {
+      situacao,
       observacao: obs.trim() || undefined,
       acaoLabel,
     });
@@ -58,30 +102,44 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
       size="xl"
       footer={
         <div className="flex flex-wrap items-center justify-between w-full gap-2">
+          {foiSubstituido ? (
+            <span className="text-xs text-muted-foreground">
+              Documento substituído: a renovação e a baixa são feitas no documento que o substituiu.
+            </span>
+          ) : (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => applyAction('Ativo', 'Documento renovado / atualizado')}
+              onClick={renovar}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Renovar / Substituir (Ativo)</span>
+              <span>Renovar</span>
             </button>
             <button
               type="button"
-              onClick={() => applyAction('Baixado', 'Baixa documental registrada')}
+              onClick={substituir}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-xl hover:bg-primary/12"
+            >
+              <Repeat className="w-3.5 h-3.5" />
+              <span>Substituir</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => encerrar('Baixado', 'Baixa documental registrada')}
               className="px-3 py-2 text-xs font-medium text-foreground bg-muted border border-border rounded-xl hover:bg-muted"
             >
               Registrar Baixa
             </button>
             <button
               type="button"
-              onClick={() => applyAction('Cancelado', 'Documento cancelado')}
+              onClick={() => encerrar('Cancelado', 'Documento cancelado')}
               className="px-3 py-2 text-xs font-medium text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-xl hover:bg-urgente/15"
             >
               Cancelar Documento
             </button>
           </div>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -116,11 +174,27 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
                 Gerado pela obrigação: <strong className="text-foreground">{originObr.descricao}</strong>
               </div>
             )}
+            {substituiu && (
+              <div className="text-xs text-muted-foreground mt-0.5">
+                Substitui: <strong className="text-foreground font-mono">{substituiu.numero}</strong>
+              </div>
+            )}
+            {substitutoDe && (
+              <div className="text-xs text-muted-foreground mt-0.5">
+                Substituído por: <strong className="text-foreground font-mono">{substitutoDe.numero}</strong>
+              </div>
+            )}
           </div>
-          <StatusBadge status={doc.situacao} />
+          <SituacaoDoDocumento documento={doc} />
         </div>
 
-        {/* Atualização / Renovação */}
+        {/* Atualização / Renovação / Substituição */}
+        {erro && (
+          <div className="p-2.5 text-xs text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
+            {erro}
+          </div>
+        )}
+        {!foiSubstituido && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <label className="block">
             <span className="text-xs font-medium text-foreground">Número do documento</span>
@@ -168,6 +242,7 @@ export const ControlledDocModal: React.FC<ControlledDocModalProps> = ({ open, on
             />
           </label>
         </div>
+        )}
 
         {/* Histórico */}
         <div className="border-t border-border pt-4">

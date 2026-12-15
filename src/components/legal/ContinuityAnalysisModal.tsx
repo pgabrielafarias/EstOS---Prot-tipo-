@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { ArrowRight, FileDiff, FilePlus2, PowerOff } from 'lucide-react';
+import { ArrowRight, FileDiff, FilePlus2, PowerOff, SearchCheck } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { ContractAddendum } from '../../types/estos';
-import { formatCurrency, formatDateBR } from '../../utils/formatters';
+import { AddendumDocumentType, ContractAddendum } from '../../types/estos';
+import { formatCurrency, formatDateBR, getContractDisplayCode } from '../../utils/formatters';
+import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 
 interface ContinuityAnalysisModalProps {
@@ -20,7 +21,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
   onChooseNewContract,
   onChooseOpenClosure,
 }) => {
-  const { contracts, createAddendum, startClosureProcess } = useEstOS();
+  const { contracts, clients, createAddendum, startClosureProcess, startContinuityAnalysis } = useEstOS();
   const [selectedPath, setSelectedPath] = useState<'none' | 'aditivo' | 'encerramento'>('none');
 
   // Addendum state
@@ -31,8 +32,8 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
   const [novaDataTermino, setNovaDataTermino] = useState('2028-01-05');
   const [novoValor, setNovoValor] = useState('');
   const [documentoVinculado, setDocumentoVinculado] = useState('');
-  const [situacaoFormalizacao, setSituacaoFormalizacao] =
-    useState<ContractAddendum['situacaoFormalizacao']>('Em elaboração');
+  // Fornecedor: o Jurídico escolhe o documento da negociação (aditivo ou ofício)
+  const [tipoFornecedor, setTipoFornecedor] = useState<AddendumDocumentType>('Aditivo');
 
   // Closure state
   const [motivoEncerramento, setMotivoEncerramento] = useState(
@@ -41,6 +42,16 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
 
   const contract = contractId ? contracts.find((c) => c.id === contractId) : null;
   if (!contract) return null;
+
+  const codigo = getContractDisplayCode(contract);
+  const cliente = contract.clienteId ? clients.find((c) => c.id === contract.clienteId) : null;
+  const natureza = naturezaDoCliente(cliente);
+  // Cliente privado → proposta; cliente público → ofício (classificação do cadastro do cliente)
+  const tipoDocumento: AddendumDocumentType =
+    contract.tipoParte === 'Cliente' ? (natureza === 'Pública' ? 'Ofício' : 'Proposta') : tipoFornecedor;
+  const sequenciaAditivo = String(contract.aditivos.length + 1).padStart(2, '0');
+  const documentoNegociacao = `${codigo}_TA_${sequenciaAditivo}_${tipoDocumento === 'Ofício' ? 'Oficio' : tipoDocumento}.pdf`;
+  const podeIniciarAnalise = contract.situacao === 'Vigente' || contract.situacao === 'Assinado';
 
   const handleCreateAddendum = (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,8 +63,9 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
       novaDataTermino: finalidade === 'Renovação de prazo' ? novaDataTermino : undefined,
       novoValor: novoValor ? Number(novoValor) : undefined,
       documentoVinculado:
-        documentoVinculado.trim() || `${contract.numero}_${identificacao.replace(/\s+/g, '_')}.pdf`,
-      situacaoFormalizacao,
+        documentoVinculado.trim() || `${codigo}_${identificacao.replace(/\s+/g, '_')}.pdf`,
+      tipoDocumento,
+      documentoNegociacao,
     });
     setSelectedPath('none');
     onClose();
@@ -94,6 +106,23 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
           Selecione uma das três alternativas formais de continuidade para este contrato. O vencimento da data não encerra o contrato automaticamente.
         </p>
 
+        {podeIniciarAnalise && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-primary/5 border border-primary/20 rounded-xl">
+            <p className="text-xs text-foreground">
+              Situação atual: <strong>{contract.situacao}</strong>. Registre o início da análise para que o contrato
+              apareça como <strong>Análise de continuidade</strong> na Gestão de Contratos.
+            </p>
+            <button
+              type="button"
+              onClick={() => startContinuityAnalysis(contract.id)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90 shrink-0"
+            >
+              <SearchCheck className="w-3.5 h-3.5" />
+              <span>Iniciar análise de continuidade</span>
+            </button>
+          </div>
+        )}
+
         {/* Three Alternatives */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <button
@@ -110,7 +139,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 <span>1. Novo Contrato</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                Inicia o cadastro de um novo contrato com identificação própria, mantendo referência e histórico do contrato anterior.
+                Inicia um novo contrato com identificação e tramitação próprias (a partir de Solicitação pendente, em Pendentes), mantendo referência e histórico do contrato anterior, que passa a Solicitar encerramento.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
@@ -122,8 +151,8 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
           <button
             type="button"
             onClick={() => {
-              setObjeto(`Formalização de termo aditivo vinculado ao contrato ${contract.numero}`);
-              setDocumentoVinculado(`${contract.numero}_TA_01.pdf`);
+              setObjeto(`Formalização de termo aditivo vinculado ao contrato ${codigo}`);
+              setDocumentoVinculado(`${codigo}_TA_${sequenciaAditivo}.pdf`);
               setSelectedPath('aditivo');
             }}
             className={`text-left p-4 border rounded-xl transition-colors flex flex-col justify-between gap-3 ${
@@ -138,7 +167,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 <span>2. Termo Aditivo</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                Formaliza um aditivo ao contrato original registrando sua finalidade específica (prazo, reequilíbrio, escopo etc.).
+                Abre a negociação e a tramitação de um aditivo vinculado a este contrato, que permanece na Gestão de Contratos e só é atualizado na assinatura.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
@@ -186,8 +215,13 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
             className="p-4 bg-muted/50 border border-border rounded-xl space-y-3.5"
           >
             <h3 className="text-sm font-semibold text-foreground">
-              Formalizar Termo Aditivo (Contrato de origem: {contract.numero})
+              Iniciar negociação de Termo Aditivo (Contrato de origem: {codigo})
             </h3>
+            <p className="text-xs text-muted-foreground">
+              A tramitação começa em <strong>Pendente</strong> e segue Elaboração, Análise, Pendente de assinatura e
+              Assinado, dentro do próprio contrato. Prazo e valor só são alterados no contrato quando o aditivo for
+              assinado.
+            </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <label className="block">
                 <span className="text-xs font-medium text-foreground">Identificação do aditivo *</span>
@@ -214,22 +248,29 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                   <option value="Outros">Outros</option>
                 </select>
               </label>
-              <label className="block">
-                <span className="text-xs font-medium text-foreground">Situação da formalização</span>
-                <select
-                  value={situacaoFormalizacao}
-                  onChange={(e) =>
-                    setSituacaoFormalizacao(
-                      e.target.value as ContractAddendum['situacaoFormalizacao']
-                    )
-                  }
-                  className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
-                >
-                  <option value="Em elaboração">Em elaboração</option>
-                  <option value="Em assinatura">Em assinatura</option>
-                  <option value="Formalizado">Formalizado</option>
-                </select>
-              </label>
+              {contract.tipoParte === 'Cliente' ? (
+                <div className="block">
+                  <span className="text-xs font-medium text-foreground">Documento da negociação</span>
+                  <div className="mt-1 px-3 py-1.5 text-sm bg-card border border-input rounded-lg">
+                    {tipoDocumento}{' '}
+                    <span className="text-muted-foreground">
+                      (cliente {natureza === 'Pública' ? 'público' : 'privado'})
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Documento da negociação *</span>
+                  <select
+                    value={tipoFornecedor}
+                    onChange={(e) => setTipoFornecedor(e.target.value as AddendumDocumentType)}
+                    className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
+                  >
+                    <option value="Aditivo">Aditivo</option>
+                    <option value="Ofício">Ofício</option>
+                  </select>
+                </label>
+              )}
 
               <label className="block md:col-span-3">
                 <span className="text-xs font-medium text-foreground">Objeto ou finalidade detalhada *</span>
@@ -267,7 +308,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               </label>
 
               <label className="block">
-                <span className="text-xs font-medium text-foreground">Documento vinculado (simulado)</span>
+                <span className="text-xs font-medium text-foreground">Termo aditivo (simulado)</span>
                 <input
                   type="text"
                   value={documentoVinculado}
@@ -281,7 +322,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 type="submit"
                 className="px-4 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
               >
-                Registrar Termo Aditivo
+                Iniciar tramitação do aditivo
               </button>
             </div>
           </form>

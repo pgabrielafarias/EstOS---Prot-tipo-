@@ -3,10 +3,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   CopyPlus,
-  ExternalLink,
   FileCheck2,
   FilePlus2,
   FileText,
+  Ban,
+  Eye,
   Pencil,
   Send,
   XCircle,
@@ -25,6 +26,9 @@ import { Botao } from '../ui/Botao';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { ProposalDocPreviewModal } from './ProposalDocPreviewModal';
 import { ProposalFormModal } from './ProposalFormModal';
+import { LinkDoContrato } from '../legal/LinkDoContrato';
+import { ProposalVersionSnapshot } from '../../types/estos';
+import { operacoesComerciaisBloqueadas } from '../../utils/versoesDaProposta';
 
 type ProposalTab =
   | 'resumo'
@@ -43,9 +47,8 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
     equipments,
     navigateTo,
     openClient,
-    openContract,
     changeProposalStatus,
-    createProposalNewVersion,
+    cancelProposal,
     addProposalAttachment,
     forwardProposalToContracts,
   } = useEstOS();
@@ -54,8 +57,10 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   const [activeTab, setActiveTab] = useState<ProposalTab>('resumo');
   const [editOpen, setEditOpen] = useState(false);
   const [docPreviewOpen, setDocPreviewOpen] = useState(false);
-  const [versionModalOpen, setVersionModalOpen] = useState(false);
-  const [versionNote, setVersionNote] = useState('');
+  const [novaVersaoAberta, setNovaVersaoAberta] = useState(false);
+  const [versaoConsultada, setVersaoConsultada] = useState<ProposalVersionSnapshot | null>(null);
+  const [cancelamentoAberto, setCancelamentoAberto] = useState(false);
+  const [motivoCancelamento, setMotivoCancelamento] = useState('');
   const [refuseModalOpen, setRefuseModalOpen] = useState(false);
   const [refuseNote, setRefuseNote] = useState('');
   const [newAttachName, setNewAttachName] = useState('');
@@ -83,6 +88,13 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   const isApproved = proposal.situacao === 'Aprovada';
   const hasLinkedContractOrRequest = linkedContracts.length > 0;
   const primaryLinked = linkedContracts[0];
+  // Contrato congelado aguardando a proposta renegociada: o reencaminhamento atualiza o mesmo registro
+  const linkedFrozen = linkedContracts.find((c) => c.situacao === 'Congelado');
+  const forwardBlocked = hasLinkedContractOrRequest && !linkedFrozen;
+  // RN01: em "Necessário reavaliação" só cabem nova versão e cancelamento; cancelada, nenhuma operação
+  const emReavaliacao = proposal.situacao === 'Necessário reavaliação';
+  const cancelada = proposal.situacao === 'Cancelada';
+  const bloqueada = operacoesComerciaisBloqueadas(proposal);
 
   const tabs: Array<{ id: ProposalTab; label: string; count?: number }> = [
     { id: 'resumo', label: 'Resumo' },
@@ -130,15 +142,19 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         ))}
         acoes={
           <>
-            <Botao variante="contorno" onClick={() => setEditOpen(true)}>
-              <Pencil />
-              <span>Editar</span>
-            </Botao>
-            <Botao variante="contorno" onClick={() => setDocPreviewOpen(true)}>
-              <FileText />
-              <span>Gerar documento</span>
-            </Botao>
-            {proposal.situacao !== 'Aprovada' && proposal.situacao !== 'Recusada' && (
+            {!bloqueada && (
+              <Botao variante="contorno" onClick={() => setEditOpen(true)}>
+                <Pencil />
+                <span>Editar</span>
+              </Botao>
+            )}
+            {!bloqueada && (
+              <Botao variante="contorno" onClick={() => setDocPreviewOpen(true)}>
+                <FileText />
+                <span>Gerar documento</span>
+              </Botao>
+            )}
+            {!bloqueada && proposal.situacao !== 'Aprovada' && proposal.situacao !== 'Recusada' && (
               <Botao
                 variante="contorno"
                 onClick={() =>
@@ -153,17 +169,25 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 <span>Registrar envio</span>
               </Botao>
             )}
-            <Botao
-              variante="contorno"
-              onClick={() => {
-                setVersionNote('');
-                setVersionModalOpen(true);
-              }}
-            >
-              <CopyPlus />
-              <span>Criar nova versão</span>
-            </Botao>
-            {proposal.situacao !== 'Aprovada' && (
+            {!cancelada && (
+              <Botao variante="contorno" onClick={() => setNovaVersaoAberta(true)}>
+                <CopyPlus />
+                <span>Criar nova versão</span>
+              </Botao>
+            )}
+            {emReavaliacao && (
+              <Botao
+                variante="excluir"
+                onClick={() => {
+                  setMotivoCancelamento('');
+                  setCancelamentoAberto(true);
+                }}
+              >
+                <Ban />
+                <span>Cancelar proposta</span>
+              </Botao>
+            )}
+            {!bloqueada && proposal.situacao !== 'Aprovada' && (
               <Botao
                 variante="contorno"
                 className="text-bom-forte [&_svg]:text-bom"
@@ -175,7 +199,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 <span>Aprovar</span>
               </Botao>
             )}
-            {proposal.situacao !== 'Recusada' && proposal.situacao !== 'Aprovada' && (
+            {!bloqueada && proposal.situacao !== 'Recusada' && proposal.situacao !== 'Aprovada' && (
               <Botao
                 variante="excluir"
                 onClick={() => {
@@ -187,12 +211,17 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 <span>Recusar</span>
               </Botao>
             )}
+            {!bloqueada && (
             <Botao
               variante="laranja" tamanho="grande"
-              disabled={!isApproved || hasLinkedContractOrRequest}
+              disabled={!isApproved || forwardBlocked}
               onClick={() => forwardProposalToContracts(proposal.id)}
               title={
-                hasLinkedContractOrRequest
+                linkedFrozen
+                  ? isApproved
+                    ? `Reencaminhar esta versão para atualizar o contrato congelado ${getContractDisplayCode(linkedFrozen)}`
+                    : 'Aprove a versão renegociada para reencaminhá-la ao Jurídico'
+                  : hasLinkedContractOrRequest
                   ? 'Esta proposta já foi encaminhada e possui solicitação ou contrato vinculado'
                   : isApproved
                   ? 'Encaminhar proposta aprovada diretamente para Gestão de Contratos'
@@ -201,9 +230,14 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             >
               <FileCheck2 />
               <span>
-                {hasLinkedContractOrRequest ? 'Encaminhada para Contratos' : 'Encaminhar para Contratos'}
+                {linkedFrozen
+                  ? 'Reencaminhar ao Jurídico'
+                  : hasLinkedContractOrRequest
+                  ? 'Encaminhada para Contratos'
+                  : 'Encaminhar para Contratos'}
               </span>
             </Botao>
+            )}
           </>
         }
       />
@@ -244,14 +278,13 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <div className="mt-0.5 space-y-1">
               {linkedContracts.map((ct) => (
                 <div key={ct.id} className="flex flex-col items-start gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => openContract(ct.id)}
+                  <LinkDoContrato
+                    contratoId={ct.id}
+                    comIcone
                     className="inline-flex items-center gap-1 text-sm font-mono font-medium text-primary hover:underline"
                   >
                     <span>{getContractDisplayCode(ct)}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
+                  </LinkDoContrato>
                   <span className="text-xs text-muted-foreground">{ct.situacao}</span>
                 </div>
               ))}
@@ -267,13 +300,38 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
       </div>
 
       {/* Confirmation banner when already forwarded */}
-      {primaryLinked && (
+      {linkedFrozen && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-atencao-suave border border-atencao/30 rounded-lg text-xs text-atencao-forte">
+          <div>
+            <span className="font-semibold">
+              Contrato {getContractDisplayCode(linkedFrozen)} congelado para renegociação
+            </span>
+            <span className="ml-1.5">
+              · {linkedFrozen.congelamentos?.[0]?.motivo ? `${linkedFrozen.congelamentos[0].motivo}: ` : ''}
+              {linkedFrozen.congelamentos?.[0]?.justificativa || 'Renegociação solicitada pelo Jurídico'} —{' '}
+              {emReavaliacao
+                ? 'esta versão não pode ser alterada: crie uma nova versão ou cancele a proposta.'
+                : 'aprove a nova versão e reencaminhe: o mesmo contrato será atualizado.'}
+            </span>
+          </div>
+          <LinkDoContrato
+            contratoId={linkedFrozen.id}
+            comIcone
+            ocultarSemAcesso
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-atencao-forte bg-card border border-atencao/40 rounded-lg hover:bg-atencao/15 shrink-0"
+          >
+            <span>Abrir contrato</span>
+          </LinkDoContrato>
+        </div>
+      )}
+
+      {primaryLinked && !linkedFrozen && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-bom-suave border border-bom/25 rounded-lg text-xs text-bom-forte">
           <div className="flex items-start sm:items-center gap-2.5">
             <CheckCircle2 className="w-4 h-4 text-bom-forte shrink-0 mt-0.5 sm:mt-0" />
             <div>
               <span className="font-semibold">
-                Solicitação vinculada em Gestão de Contratos ({getContractDisplayCode(primaryLinked)})
+                Solicitação vinculada no Jurídico ({getContractDisplayCode(primaryLinked)})
               </span>
               <span className="text-bom-forte ml-1.5">
                 · Situação atual: <strong>{primaryLinked.situacao}</strong>
@@ -283,19 +341,31 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => openContract(primaryLinked.id)}
+          {/* Só o Jurídico vê o atalho; o Comercial acompanha a situação pelo aviso e pela lista de propostas */}
+          <LinkDoContrato
+            contratoId={primaryLinked.id}
+            comIcone
+            ocultarSemAcesso
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-bom-forte bg-card border border-bom/40 rounded-lg hover:bg-bom/15 shrink-0"
           >
-            <span>Abrir em Gestão de Contratos</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
+            <span>Abrir no Jurídico</span>
+          </LinkDoContrato>
+        </div>
+      )}
+
+      {cancelada && (
+        <div className="flex items-center gap-2.5 px-4 py-2.5 bg-muted border border-border rounded-lg text-xs text-muted-foreground">
+          <Ban className="w-4 h-4 shrink-0" />
+          <span>
+            Proposta <strong>cancelada</strong>
+            {proposal.motivoCancelamento ? ` · Motivo: ${proposal.motivoCancelamento.trim().replace(/[.\s]+$/, '')}` : ''}. Nenhuma operação
+            comercial está disponível; as versões e o histórico ficam preservados.
+          </span>
         </div>
       )}
 
       {/* Guardrail notice if not approved */}
-      {!isApproved && (
+      {!isApproved && !bloqueada && (
         <div className="flex items-center gap-2.5 px-4 py-2.5 bg-atencao-suave border border-atencao/30 rounded-lg text-xs text-atencao-forte">
           <AlertTriangle className="w-4 h-4 text-atencao shrink-0" />
           <span>
@@ -358,15 +428,15 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                   ) : (
                     <div className="space-y-1">
                       {linkedContracts.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => openContract(c.id)}
-                          className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-primary hover:underline"
-                        >
-                          <span>{getContractDisplayCode(c)} — {c.situacao}</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </button>
+                        <div key={c.id}>
+                          <LinkDoContrato
+                            contratoId={c.id}
+                            comIcone
+                            className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-primary hover:underline"
+                          >
+                            <span>{getContractDisplayCode(c)} — {c.situacao}</span>
+                          </LinkDoContrato>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -421,13 +491,15 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
           <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground">Produtos, Serviços e Equipamentos</h2>
-            <button
-              type="button"
-              onClick={() => setEditOpen(true)}
-              className="text-xs font-medium text-primary hover:underline"
-            >
-              Alterar itens
-            </button>
+            {!bloqueada && (
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Alterar itens
+              </button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="tabela w-full text-left border-collapse text-sm">
@@ -535,6 +607,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             </div>
           </div>
 
+          {!bloqueada && (
           <div className="flex flex-wrap items-end gap-2.5 p-3 bg-muted/50 border border-border rounded-lg">
             <label className="flex-1 min-w-[220px] block">
               <span className="text-xs font-medium text-foreground">Simular novo anexo</span>
@@ -576,6 +649,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
               <span>Anexar (simulado)</span>
             </button>
           </div>
+          )}
 
           {proposal.arquivos.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-6">Nenhum arquivo anexado.</p>
@@ -620,11 +694,26 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <div className="divide-y divide-border/60">
               {proposal.versoes.map((v, idx) => (
                 <div key={idx} className="py-3 space-y-1 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-semibold text-foreground">{v.versao}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-foreground">
+                      {v.versao}
+                      {v.versao === proposal.versao && (
+                        <span className="ml-2 font-sans text-xs font-medium text-muted-foreground">versão ativa</span>
+                      )}
+                    </span>
                     <StatusBadge status={v.situacao} />
                   </div>
                   <p className="text-xs text-foreground">{v.resumoAlteracao}</p>
+                  {v.versao !== proposal.versao && v.dados && (
+                    <button
+                      type="button"
+                      onClick={() => setVersaoConsultada(v)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Ver dados da versão</span>
+                    </button>
+                  )}
                   <div className="text-xs text-muted-foreground flex items-center justify-between tabular-nums">
                     <span>{v.usuario} · {formatDateBR(v.data)}</span>
                     <span className="font-mono font-medium text-foreground">{formatCurrency(v.valorTotal)}</span>
@@ -665,48 +754,74 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         opportunity={opportunity}
       />
 
-      {/* New version modal */}
+      {/* Nova versão: mesmo formulário da proposta, carregado com a última versão */}
+      <ProposalFormModal
+        open={novaVersaoAberta}
+        onClose={() => setNovaVersaoAberta(false)}
+        editingProposal={proposal}
+        modo="novaVersao"
+      />
+
+      {/* Consulta dos dados guardados de uma versão anterior */}
+      <ProposalFormModal
+        open={Boolean(versaoConsultada)}
+        onClose={() => setVersaoConsultada(null)}
+        editingProposal={proposal}
+        modo="consulta"
+        versaoConsultada={versaoConsultada}
+      />
+
+      {/* Cancelamento da proposta */}
       <Modal
-        open={versionModalOpen}
-        onClose={() => setVersionModalOpen(false)}
-        title="Criar Nova Versão da Proposta"
-        subtitle={`${proposal.numero} (atual ${proposal.versao}) — A versão anterior permanecerá preservada no histórico`}
+        open={cancelamentoAberto}
+        onClose={() => setCancelamentoAberto(false)}
+        title="Cancelar proposta"
+        subtitle={`${proposal.numero} · ${proposal.versao}`}
         size="md"
         footer={
           <>
             <button
               type="button"
-              onClick={() => setVersionModalOpen(false)}
+              onClick={() => setCancelamentoAberto(false)}
               className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
             >
-              Cancelar
+              Voltar
             </button>
             <button
               type="button"
+              disabled={!motivoCancelamento.trim()}
               onClick={() => {
-                createProposalNewVersion(
-                  proposal.id,
-                  versionNote.trim() || 'Revisão comercial de escopo e condições.'
-                );
-                setVersionModalOpen(false);
+                cancelProposal(proposal.id, motivoCancelamento);
+                setCancelamentoAberto(false);
               }}
-              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-urgente rounded-xl hover:bg-urgente-forte disabled:opacity-50"
             >
-              Gerar nova versão
+              Confirmar cancelamento
             </button>
           </>
         }
       >
-        <label className="block">
-          <span className="text-xs font-medium text-foreground">Resumo da alteração nesta versão</span>
-          <textarea
-            rows={3}
-            value={versionNote}
-            onChange={(e) => setVersionNote(e.target.value)}
-            placeholder="Ex.: Ajuste de desconto comercial e prazo de instalação conforme negociação."
-            className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
-          />
-        </label>
+        <div className="space-y-3 text-sm">
+          <label className="block">
+            <span className="text-xs font-medium text-foreground">Motivo do cancelamento *</span>
+            <textarea
+              rows={3}
+              value={motivoCancelamento}
+              onChange={(e) => setMotivoCancelamento(e.target.value)}
+              className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            A proposta passa para <strong>Cancelada</strong> e não aceita novas operações comerciais. As versões e o
+            histórico ficam preservados.
+            {linkedFrozen && (
+              <>
+                {' '}O contrato <strong>{getContractDisplayCode(linkedFrozen)}</strong>, congelado à espera desta
+                proposta, será <strong>cancelado</strong>.
+              </>
+            )}
+          </p>
+        </div>
       </Modal>
 
       {/* Refuse modal */}

@@ -33,9 +33,19 @@ import { Aba, Cabecalho, SubAba } from '../layout/Cabecalho';
 import { ChecklistConfigModal } from './ChecklistConfigModal';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
 import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
+import { antesDaFormalizacao, estaEmPendentes } from '../../utils/situacoesDoContrato';
+import {
+  getDocIndicatorCategory,
+  grupoDaObrigacao,
+  JANELA_DE_ALERTA_DIAS,
+  obrigacaoVencida,
+  situacaoDoDocumento,
+} from '../../utils/prazosDeControle';
 import { ContractFormModal } from './ContractFormModal';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
+import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
+import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 
 type AdjFilterType = 'Todas' | 'EmAndamento' | AdjustmentStatus;
 type DocFilterType =
@@ -47,11 +57,11 @@ type DocFilterType =
 type ObrFilterType = 'Todas' | 'PendentesTodas' | ObligationStatus;
 type ContinuityStageFilter = 'Todos' | 'pendente' | 'andamento' | 'concluido';
 type ContinuityStage = 'pendente' | 'andamento' | 'concluido';
-type DocIndicatorCategory = 'vigente' | 'proximo' | 'vencido' | 'pendente_no_prazo' | 'baixado_cancelado';
-
 type CardTone = 'neutral' | 'amber' | 'blue' | 'green' | 'red';
 
-const DOC_ALERT_WINDOW_DAYS = 30;
+// Janela e classificação dos documentos ficam em utils/prazosDeControle, compartilhadas com a
+// Gestão de Contratos e o detalhe do contrato.
+const DOC_ALERT_WINDOW_DAYS = JANELA_DE_ALERTA_DIAS;
 
 function getContinuityProcessStage(c: Contract, allContracts: Contract[]): ContinuityStage {
   if (c.situacao === 'Encerrado' || Boolean(c.processoEncerramento?.concluidoEm)) {
@@ -62,16 +72,15 @@ function getContinuityProcessStage(c: Contract, allContracts: Contract[]): Conti
   }
   if (c.decisaoContinuidade === 'Termo aditivo') {
     const latestAddendum = c.aditivos[0];
-    return latestAddendum?.situacaoFormalizacao === 'Formalizado' ? 'concluido' : 'andamento';
+    return latestAddendum?.situacaoFormalizacao === 'Assinado' ? 'concluido' : 'andamento';
   }
   if (c.decisaoContinuidade === 'Novo contrato') {
     const successor = allContracts.find((x) => x.contratoOrigemContinuacaoId === c.id);
     if (
       successor &&
-      (successor.situacao === 'Solicitação pendente' ||
-        successor.situacao === 'Em análise' ||
-        successor.situacao === 'Em elaboração' ||
-        successor.situacao === 'Pendente de assinatura')
+      (estaEmPendentes(successor) ||
+        successor.situacao === 'Pendente de assinatura' ||
+        successor.situacao === 'Assinado')
     ) {
       return 'andamento';
     }
@@ -81,36 +90,6 @@ function getContinuityProcessStage(c: Contract, allContracts: Contract[]): Conti
     return 'andamento';
   }
   return 'pendente';
-}
-
-function getDocIndicatorCategory(doc: ControlledDocument): DocIndicatorCategory {
-  if (doc.situacao === 'Baixado' || doc.situacao === 'Cancelado') {
-    return 'baixado_cancelado';
-  }
-  const hasExpiry = hasValidDate(doc.vencimento);
-  const days = hasExpiry ? daysUntil(doc.vencimento) : Number.POSITIVE_INFINITY;
-
-  // Regra: documentos cuja validade terminou e ainda não foram regularizados (inclui Pendente de atualização vencido)
-  if (doc.situacao === 'Vencido' || (hasExpiry && days < 0)) {
-    return 'vencido';
-  }
-  // Dentro da janela de alerta configurada (30 dias) ou explicitamente sinalizados como Próximo do vencimento
-  if (doc.situacao === 'Próximo do vencimento' || (hasExpiry && days >= 0 && days <= DOC_ALERT_WINDOW_DAYS)) {
-    return 'proximo';
-  }
-  if (doc.situacao === 'Ativo') {
-    return 'vigente';
-  }
-  // Pendente de atualização ainda dentro do prazo (não vencido e não regularizado como Ativo)
-  return 'pendente_no_prazo';
-}
-
-function getEffectiveObligationStatus(obr: ContractObligation): ObligationStatus {
-  if (obr.situacao === 'Concluída') return 'Concluída';
-  if (obr.situacao === 'Atrasada' || (hasValidDate(obr.prazo) && daysUntil(obr.prazo) < 0)) {
-    return 'Atrasada';
-  }
-  return obr.situacao;
 }
 
 const TOM_DO_CARTAO: Record<CardTone, TomDoSelo> = {
@@ -214,8 +193,7 @@ export const ControlView: React.FC = () => {
     () =>
       partyContracts.filter(
         (c) =>
-          c.situacao !== 'Solicitação pendente' &&
-          c.situacao !== 'Em análise' &&
+          !antesDaFormalizacao(c) &&
           (c.situacao === 'Em encerramento' ||
             c.situacao === 'Encerrado' ||
             hasValidDate(c.dataTermino))
@@ -292,7 +270,8 @@ export const ControlView: React.FC = () => {
     let atrasadas = 0;
     let concluidas = 0;
     partyJuridicoObligations.forEach((o) => {
-      const st = getEffectiveObligationStatus(o);
+      // Mesma regra das linhas da tabela: `grupoDaObrigacao`
+      const st = grupoDaObrigacao(o);
       if (st === 'Pendente') pendentes += 1;
       else if (st === 'Em andamento') andamento += 1;
       else if (st === 'Atrasada') atrasadas += 1;
@@ -312,8 +291,7 @@ export const ControlView: React.FC = () => {
   const contCount = partyContracts.filter(
     (c) =>
       c.situacao !== 'Encerrado' &&
-      c.situacao !== 'Solicitação pendente' &&
-      c.situacao !== 'Em análise' &&
+      !antesDaFormalizacao(c) &&
       (c.situacao === 'Em encerramento' ||
         (hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) <= 90) ||
         c.decisaoContinuidade === 'Em análise')
@@ -325,15 +303,13 @@ export const ControlView: React.FC = () => {
     (c) =>
       c.tipoParte === 'Cliente' &&
       c.situacao !== 'Encerrado' &&
-      c.situacao !== 'Solicitação pendente' &&
-      c.situacao !== 'Em análise'
+      !antesDaFormalizacao(c)
   ).length;
   const supplierControlCount = contracts.filter(
     (c) =>
       c.tipoParte === 'Fornecedor' &&
       c.situacao !== 'Encerrado' &&
-      c.situacao !== 'Solicitação pendente' &&
-      c.situacao !== 'Em análise'
+      !antesDaFormalizacao(c)
   ).length;
 
   // Filtered lists
@@ -381,7 +357,7 @@ export const ControlView: React.FC = () => {
           ? docCategory === 'proximo'
           : docStatusFilter === 'CardVencidos'
           ? docCategory === 'vencido'
-          : d.situacao === docStatusFilter;
+          : situacaoDoDocumento(d) === docStatusFilter;
       const matchesType = docTypeFilter === 'Todos' || d.tipo === docTypeFilter;
       const matchesSearch =
         !q ||
@@ -404,7 +380,7 @@ export const ControlView: React.FC = () => {
           ? ct.contratanteNome
           : ct.contratadaNome
         : '';
-      const effectiveStatus = getEffectiveObligationStatus(o);
+      const effectiveStatus = grupoDaObrigacao(o);
       const matchesStatus =
         obrStatusFilter === 'Todas'
           ? true
@@ -1189,7 +1165,7 @@ export const ControlView: React.FC = () => {
               count={docMetrics.total}
               subtitle={
                 docMetrics.outrosNaoReg > 0
-                  ? `Inclui ${docMetrics.outrosNaoReg} baixado(s)/em atualização`
+                  ? `Inclui ${docMetrics.outrosNaoReg} baixado(s), substituído(s) ou em atualização`
                   : 'Total cadastrado no controle'
               }
               tone="neutral"
@@ -1263,6 +1239,7 @@ export const ControlView: React.FC = () => {
               <option value="Pendente de atualização">Pendente de atualização</option>
               <option value="Baixado">Baixado</option>
               <option value="Cancelado">Cancelado</option>
+              <option value="Substituído">Substituído</option>
             </select>
           </div>
 
@@ -1334,7 +1311,7 @@ export const ControlView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-xs text-foreground">{doc.responsavel}</td>
                           <td className="py-3 px-4">
-                            <StatusBadge status={doc.situacao} />
+                            <SituacaoDoDocumento documento={doc} />
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <button
@@ -1504,9 +1481,17 @@ export const ControlView: React.FC = () => {
                       if (!ct) return null;
                       const partyName =
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
-                      const effectiveStatus = getEffectiveObligationStatus(obr);
+                      const effectiveStatus = grupoDaObrigacao(obr);
+                      const vencida = obrigacaoVencida(obr);
                       return (
-                        <tr key={obr.id} className="hover:bg-muted/40">
+                        <tr
+                          key={obr.id}
+                          className={
+                            vencida
+                              ? 'bg-urgente-suave/60 hover:bg-urgente-suave shadow-[inset_3px_0_0_var(--urgente)]'
+                              : 'hover:bg-muted/40'
+                          }
+                        >
                           <td className="py-3 px-4">
                             <div className="font-medium text-foreground">{obr.descricao}</div>
                             {obr.exigeDocumento && (
@@ -1526,11 +1511,15 @@ export const ControlView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-xs text-foreground">{partyName}</td>
                           <td className="py-3 px-4 text-xs text-foreground">{obr.responsavel}</td>
-                          <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                          <td
+                            className={`py-3 px-4 text-xs tabular-nums whitespace-nowrap ${
+                              vencida ? 'font-medium text-urgente-forte' : 'text-muted-foreground'
+                            }`}
+                          >
                             {formatDateBR(obr.prazo)}
                           </td>
                           <td className="py-3 px-4">
-                            <StatusBadge status={effectiveStatus} />
+                            <SituacaoDaObrigacao obrigacao={obr} />
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             {effectiveStatus !== 'Concluída' ? (

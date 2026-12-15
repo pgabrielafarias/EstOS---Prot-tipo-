@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { Client, ContactPerson, EntityStatus } from '../../types/estos';
+import { Client, ClientNature, ContactPerson, EntityStatus } from '../../types/estos';
 import { Modal } from '../ui/Modal';
 
 interface ClientFormModalProps {
@@ -20,6 +20,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
   const [nomeFantasia, setNomeFantasia] = useState('');
   const [cnpj, setCnpj] = useState('');
   const [segmento, setSegmento] = useState('');
+  const [natureza, setNatureza] = useState<ClientNature>('Privada');
   const [endereco, setEndereco] = useState('');
   const [cidadeUf, setCidadeUf] = useState('');
   const [situacao, setSituacao] = useState<EntityStatus>('Ativo');
@@ -35,6 +36,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       setNomeFantasia(editingClient.nomeFantasia);
       setCnpj(editingClient.cnpj);
       setSegmento(editingClient.segmento);
+      setNatureza(editingClient.natureza ?? 'Privada');
       setEndereco(editingClient.endereco);
       setCidadeUf(editingClient.cidadeUf);
       setSituacao(editingClient.situacao);
@@ -49,6 +51,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       setNomeFantasia('');
       setCnpj('');
       setSegmento('');
+      setNatureza('Privada');
       setEndereco('');
       setCidadeUf('');
       setSituacao('Ativo');
@@ -97,6 +100,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       nomeFantasia: nomeFantasia.trim() || razaoSocial.trim(),
       cnpj: cnpj.trim(),
       segmento: segmento.trim() || 'Geral',
+      natureza,
       endereco: endereco.trim(),
       cidadeUf: cidadeUf.trim(),
       situacao,
@@ -172,16 +176,30 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
               required
             />
           </label>
-          <label className="block">
-            <span className="text-xs font-medium text-foreground">Segmento</span>
-            <input
-              type="text"
-              value={segmento}
-              onChange={(e) => setSegmento(e.target.value)}
-              placeholder="Ex.: Operações Portuárias"
-              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
-            />
-          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Segmento</span>
+              <input
+                type="text"
+                value={segmento}
+                onChange={(e) => setSegmento(e.target.value)}
+                placeholder="Ex.: Operações Portuárias"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Natureza</span>
+              <select
+                value={natureza}
+                onChange={(e) => setNatureza(e.target.value as ClientNature)}
+                title="Define o documento da negociação de aditivos: proposta (privada) ou ofício (pública)"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
+              >
+                <option value="Privada">Privada</option>
+                <option value="Pública">Pública</option>
+              </select>
+            </label>
+          </div>
           <label className="block">
             <span className="text-xs font-medium text-foreground">Endereço</span>
             <input

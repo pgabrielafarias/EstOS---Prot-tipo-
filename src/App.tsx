@@ -9,6 +9,7 @@ import { SuppliersListView } from './components/crm/SuppliersListView';
 import { SupplierDetailView } from './components/crm/SupplierDetailView';
 import { ProposalsListView } from './components/crm/ProposalsListView';
 import { ProposalDetailView } from './components/crm/ProposalDetailView';
+import { AtividadesView } from './components/crm/AtividadesView';
 import { LegalOverviewView } from './components/legal/LegalOverviewView';
 import { ContractsListView } from './components/legal/ContractsListView';
 import { ContractDetailView } from './components/legal/ContractDetailView';
@@ -41,6 +42,10 @@ const WorkspaceContent: React.FC = () => {
       ) : (
         <ProposalsListView />
       );
+    }
+
+    if (nav.section === 'crm-atividades') {
+      return <AtividadesView />;
     }
 
     if (nav.section === 'juridico-visao-geral') {

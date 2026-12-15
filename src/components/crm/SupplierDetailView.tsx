@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { ExternalLink, Pencil, Truck, Users } from 'lucide-react';
+import { Pencil, Truck, Users } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { formatCurrency, formatDateBR, formatDateTimeBR } from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
 import { Cabecalho } from '../layout/Cabecalho';
 import { SupplierFormModal } from './SupplierFormModal';
+import { LinkDoContrato } from '../legal/LinkDoContrato';
 
 export const SupplierDetailView: React.FC<{ supplierId: string }> = ({ supplierId }) => {
-  const { suppliers, contracts, navigateTo, openContract, openClient } = useEstOS();
+  const { suppliers, contracts, navigateTo, openClient } = useEstOS();
   const supplier = suppliers.find((s) => s.id === supplierId);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -167,9 +168,9 @@ export const SupplierDetailView: React.FC<{ supplierId: string }> = ({ supplierI
                 {supplierContracts.map((ct) => (
                   <tr key={ct.id} className="hover:bg-muted/30">
                     <td className="py-2.5 px-4 font-mono text-xs font-medium text-primary">
-                      <button type="button" onClick={() => openContract(ct.id)} className="hover:underline">
+                      <LinkDoContrato contratoId={ct.id} className="hover:underline">
                         {ct.numero}
-                      </button>
+                      </LinkDoContrato>
                     </td>
                     <td className="py-2.5 px-4 font-medium text-foreground">{ct.titulo}</td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
@@ -182,14 +183,14 @@ export const SupplierDetailView: React.FC<{ supplierId: string }> = ({ supplierI
                       <StatusBadge status={ct.situacao} />
                     </td>
                     <td className="py-2.5 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openContract(ct.id)}
+                      <LinkDoContrato
+                        contratoId={ct.id}
+                        comIcone
+                        ocultarSemAcesso
                         className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
                         <span>Abrir contrato</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
+                      </LinkDoContrato>
                     </td>
                   </tr>
                 ))}
