@@ -12,6 +12,7 @@ import {
   ContractClosureChecklistItem,
   ContractObligation,
   ContractStatus,
+  ContractTratativa,
   ControlledDocument,
   ControlledDocStatus,
   EstOSEquipment,
@@ -36,6 +37,7 @@ import {
   SEED_OPPORTUNITIES,
   SEED_PROPOSALS,
   SEED_SUPPLIERS,
+  SEED_TRATATIVAS_DE_EXEMPLO,
   SEED_USERS,
 } from '../data/seedData';
 import {
@@ -158,6 +160,7 @@ interface EstOSContextValue extends EstOSState {
   assumeContractRequest: (contractId: string) => void;
   addContractComplementaryPending: (contractId: string, descricao: string) => void;
   toggleContractComplementaryPending: (contractId: string, pendingId: string) => void;
+  addContractTratativa: (contractId: string, descricao: string) => void;
   concludeCommercialActivity: (atividadeId: string, resposta: string) => void;
   sendContractToRenegotiation: (contractId: string, motivo: string, justificativa: string) => void;
 
@@ -307,6 +310,8 @@ function migrarEstadoSalvo(saved: EstOSState): EstOSState {
             ),
           }
         : {}),
+      // Tratativas de exemplo só entram em contrato que ainda não tem nenhuma (não substituem registros reais)
+      tratativas: c.tratativas ?? SEED_TRATATIVAS_DE_EXEMPLO[c.id],
       aditivos: (c.aditivos ?? []).map((a) => ({
         ...a,
         situacaoFormalizacao: SITUACAO_ANTIGA_DO_ADITIVO[a.situacaoFormalizacao] ?? a.situacaoFormalizacao,
@@ -1398,6 +1403,26 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title: 'Informações pendentes com o Comercial',
       description: `${clean} · Atividade criada para ${responsavel}.`,
     });
+  };
+
+  // Tratativa do Jurídico: usuário e data/hora automáticos, descrição obrigatória, sempre acrescentada
+  // no topo sem alterar as anteriores. Não mexe em pendências, situação nem histórico do contrato.
+  const addContractTratativa = (contractId: string, descricao: string) => {
+    const clean = descricao.trim();
+    if (!clean) return;
+    const tratativa: ContractTratativa = {
+      id: uid('trt'),
+      data: nowTimestamp(),
+      usuario: currentUser.nome,
+      descricao: clean,
+    };
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) =>
+        c.id === contractId ? { ...c, tratativas: [tratativa, ...(c.tratativas || [])] } : c
+      ),
+    }));
+    notify({ type: 'success', title: 'Tratativa registrada', description: `${currentUser.nome} · ${formatDateTimeBR(tratativa.data)}` });
   };
 
   // Atendimento marcado pelo próprio Jurídico (mantido do protótipo), sincronizado com a atividade
@@ -2594,6 +2619,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         assumeContractRequest,
         addContractComplementaryPending,
         toggleContractComplementaryPending,
+        addContractTratativa,
         concludeCommercialActivity,
         sendContractToRenegotiation,
         saveContract,

@@ -209,6 +209,16 @@ export interface ContractComplementaryPending {
   respondidaPor?: string;
 }
 
+// Tratativa: registro de uma interação, comunicação ou providência do Jurídico sobre o contrato.
+// Independente das pendências; o histórico só cresce (nada é editado nem excluído).
+export interface ContractTratativa {
+  id: string;
+  data: string; // YYYY-MM-DD HH:mm
+  usuario: string;
+  descricao: string;
+  exemplo?: boolean; // registro demonstrativo do protótipo
+}
+
 // Atividade criada para o Comercial quando o Jurídico pede informações complementares.
 export interface CommercialActivity {
   id: string;
@@ -468,6 +478,8 @@ export interface Contract {
   // Renegociação: períodos de congelamento e versões da proposta recebidas
   congelamentos?: ContractFreezePeriod[];
   versoesPropostaRecebidas?: ReceivedProposalVersion[];
+  // Tratativas do Jurídico (mais recente primeiro)
+  tratativas?: ContractTratativa[];
   // Arquivos, Aditivos, Encerramento & Histórico
   arquivos: AttachmentFile[];
   aditivos: ContractAddendum[];
