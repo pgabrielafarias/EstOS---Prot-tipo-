@@ -1,5 +1,7 @@
 import { CommercialItem, Proposal, ProposalStatus, ProposalVersionData } from '../types/estos';
-import { calculateProposalItemsTotal } from './formatters';
+import { formatarTotaisPorMoeda, moedaDoItem, totaisPorMoeda } from './formatters';
+import { copiarItens } from './custosDaProposta';
+import { mesmosSignatarios } from './signatarios';
 
 // Situações em que a proposta não aceita operações comerciais diretas (RN01 e cancelamento).
 export const SITUACOES_SEM_OPERACAO_COMERCIAL: ProposalStatus[] = ['Necessário reavaliação', 'Cancelada'];
@@ -22,7 +24,7 @@ export const dadosDaVersao = (p: ProposalVersionData): ProposalVersionData => ({
   validade: p.validade,
   titulo: p.titulo,
   descricaoSolucao: p.descricaoSolucao,
-  itens: p.itens.map((it) => ({ ...it })),
+  itens: copiarItens(p.itens),
   modeloPrecificacao: p.modeloPrecificacao,
   descontoGeralPercentual: p.descontoGeralPercentual,
   condicoesPagamento: p.condicoesPagamento,
@@ -31,6 +33,7 @@ export const dadosDaVersao = (p: ProposalVersionData): ProposalVersionData => ({
   garantias: p.garantias,
   condicoesEspecificas: p.condicoesEspecificas,
   arquivos: p.arquivos.map((a) => ({ ...a })),
+  signatarios: p.signatarios?.map((s) => ({ ...s })),
 });
 
 const juntar = (partes: string[]): string =>
@@ -49,8 +52,9 @@ export const descreverAlteracoes = (
   const texto = (a?: string, b?: string) => (a || '').trim() !== (b || '').trim();
 
   if (
-    calculateProposalItemsTotal(anterior.itens, anterior.descontoGeralPercentual) !==
-    calculateProposalItemsTotal(nova.itens, nova.descontoGeralPercentual)
+    // Compara os totais de cada moeda, sem somar moedas diferentes
+    formatarTotaisPorMoeda(totaisPorMoeda(anterior.itens, anterior.descontoGeralPercentual)) !==
+    formatarTotaisPorMoeda(totaisPorMoeda(nova.itens, nova.descontoGeralPercentual))
   )
     alterados.push('valor total');
   if (anterior.descontoGeralPercentual !== nova.descontoGeralPercentual) alterados.push('desconto geral');
@@ -62,7 +66,8 @@ export const descreverAlteracoes = (
   const pares = nova.itens
     .map((n) => [anterior.itens.find((a) => a.id === n.id), n] as const)
     .filter((par): par is readonly [CommercialItem, CommercialItem] => Boolean(par[0]));
-  if (pares.some(([a, b]) => mudouItem(a, b, 'valorUnitario'))) alterados.push('custo dos itens');
+  if (pares.some(([a, b]) => mudouItem(a, b, 'valorUnitario'))) alterados.push('valor unitário dos itens');
+  if (pares.some(([a, b]) => moedaDoItem(a) !== moedaDoItem(b))) alterados.push('moeda dos itens');
   if (pares.some(([a, b]) => mudouItem(a, b, 'quantidade'))) alterados.push('quantidade dos itens');
   if (pares.some(([a, b]) => mudouItem(a, b, 'descontoPercentual'))) alterados.push('desconto dos itens');
   if (
@@ -75,6 +80,15 @@ export const descreverAlteracoes = (
     )
   )
     alterados.push('descrição dos itens');
+  // Itens antigos sem coligada contam como da empresa fornecedora da proposta
+  if (
+    pares.some(
+      ([a, b]) => (a.coligada ?? anterior.empresaFornecedora) !== (b.coligada ?? nova.empresaFornecedora)
+    )
+  )
+    alterados.push('coligada dos itens');
+  if (pares.some(([a, b]) => JSON.stringify(a.custos || []) !== JSON.stringify(b.custos || [])))
+    alterados.push('composição de custos');
 
   if (texto(anterior.prazosEntrega, nova.prazosEntrega)) alterados.push('prazo de entrega');
   if (texto(anterior.condicoesPagamento, nova.condicoesPagamento)) alterados.push('condições de pagamento');
@@ -93,6 +107,7 @@ export const descreverAlteracoes = (
     nova.arquivos.some((a) => !nomesAnteriores.has(a.nome))
   )
     alterados.push('arquivos');
+  if (!mesmosSignatarios(anterior.signatarios, nova.signatarios)) alterados.push('signatários');
 
   if (alterados.length === 0) return `Sem alterações nos dados em relação à ${versaoAnterior}.`;
   return `Alterado em relação à ${versaoAnterior}: ${juntar(alterados)}.`;

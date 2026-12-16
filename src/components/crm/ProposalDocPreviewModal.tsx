@@ -2,12 +2,14 @@ import React from 'react';
 import { Printer } from 'lucide-react';
 import { Client, Opportunity, Proposal } from '../../types/estos';
 import {
-  calculateProposalItemsTotal,
   formatCurrency,
+  moedaDoItem,
   formatDateBR,
   GROUP_COMPANIES,
+  totaisPorMoeda,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 
 interface ProposalDocPreviewModalProps {
   open: boolean;
@@ -25,7 +27,8 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
   opportunity,
 }) => {
   const company = GROUP_COMPANIES[proposal.empresaFornecedora];
-  const total = calculateProposalItemsTotal(proposal.itens, proposal.descontoGeralPercentual);
+  // Um total por moeda: valores em moedas diferentes não são somados
+  const totais = totaisPorMoeda(proposal.itens, proposal.descontoGeralPercentual);
 
   return (
     <Modal
@@ -126,19 +129,19 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
                     <td className="p-2">{it.descricao}</td>
                     <td className="p-2 text-right tabular-nums">{it.quantidade}</td>
                     <td className="p-2">{it.unidade}</td>
-                    <td className="p-2 text-right font-mono tabular-nums">{formatCurrency(it.valorUnitario)}</td>
-                    <td className="p-2 text-right font-mono font-semibold tabular-nums">{formatCurrency(lineTotal)}</td>
+                    <td className="p-2 text-right font-mono tabular-nums">{formatCurrency(it.valorUnitario, moedaDoItem(it))}</td>
+                    <td className="p-2 text-right font-mono font-semibold tabular-nums">{formatCurrency(lineTotal, moedaDoItem(it))}</td>
                   </tr>
                 );
               })}
             </tbody>
             <tfoot>
               <tr className="bg-muted/50 font-semibold">
-                <td colSpan={5} className="p-2.5 text-right">
-                  Valor Total da Proposta:
+                <td colSpan={5} className="p-2.5 text-right align-top">
+                  {totais.length > 1 ? 'Valor Total da Proposta por moeda:' : 'Valor Total da Proposta:'}
                 </td>
                 <td className="p-2.5 text-right font-mono text-sm text-primary tabular-nums">
-                  {formatCurrency(total)}
+                  <ValoresPorMoeda totais={totais} className="items-end" />
                 </td>
               </tr>
             </tfoot>

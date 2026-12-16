@@ -14,21 +14,27 @@ import {
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
-  calculateProposalItemsTotal,
   formatCurrency,
+  moedaDoItem,
   formatDateBR,
   formatDateTimeBR,
   getContractDisplayCode,
+  totaisDaVersao,
+  totaisPorMoeda,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
+import { ResumoFinanceiroQuadros } from './ResumoFinanceiroQuadros';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { ProposalDocPreviewModal } from './ProposalDocPreviewModal';
 import { ProposalFormModal } from './ProposalFormModal';
 import { LinkDoContrato } from '../legal/LinkDoContrato';
 import { ProposalVersionSnapshot } from '../../types/estos';
+import { custoDoItem, resumoFinanceiro, totalDoComponente, vendaDoItem } from '../../utils/custosDaProposta';
 import { operacoesComerciaisBloqueadas } from '../../utils/versoesDaProposta';
+import { SeloDosSignatarios, TabelaDeSignatarios } from '../ui/TabelaDeSignatarios';
 
 type ProposalTab =
   | 'resumo'
@@ -84,7 +90,9 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   const client = clients.find((c) => c.id === proposal.clienteId);
   const opportunity = opportunities.find((o) => o.id === proposal.oportunidadeId);
   const linkedContracts = contracts.filter((c) => c.propostaOrigemId === proposal.id);
-  const total = calculateProposalItemsTotal(proposal.itens, proposal.descontoGeralPercentual);
+  // Um total por moeda: valores em moedas diferentes não são somados
+  const totais = totaisPorMoeda(proposal.itens, proposal.descontoGeralPercentual);
+  const financeiro = resumoFinanceiro(proposal.itens, proposal.descontoGeralPercentual);
   const isApproved = proposal.situacao === 'Aprovada';
   const hasLinkedContractOrRequest = linkedContracts.length > 0;
   const primaryLinked = linkedContracts[0];
@@ -254,7 +262,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         <div>
           <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Valor Total</div>
           <div className="text-sm font-mono font-semibold text-foreground mt-0.5 tabular-nums">
-            {formatCurrency(total)}
+            <ValoresPorMoeda totais={totais} />
           </div>
           <div className="text-xs text-muted-foreground">{proposal.itens.length} item(ns) no escopo</div>
         </div>
@@ -487,7 +495,28 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         </div>
       )}
 
+      {activeTab === 'dados' && (
+        <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Signatários do cliente</h2>
+            {/* Conferência do Jurídico no contrato vinculado, para acompanhamento do Comercial */}
+            {primaryLinked?.conferenciaSignatarios && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span>Conferência do Jurídico:</span>
+                <SeloDosSignatarios situacao={primaryLinked.conferenciaSignatarios.situacao} />
+              </div>
+            )}
+          </div>
+          {proposal.signatarios && proposal.signatarios.length > 0 ? (
+            <TabelaDeSignatarios signatarios={proposal.signatarios} />
+          ) : (
+            <p className="text-xs text-muted-foreground">Nenhum signatário indicado nesta proposta.</p>
+          )}
+        </div>
+      )}
+
       {activeTab === 'itens' && (
+        <div className="space-y-4">
         <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
           <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground">Produtos, Serviços e Equipamentos</h2>
@@ -507,8 +536,10 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-2.5 px-4">Categoria</th>
                   <th className="py-2.5 px-4">Descrição / Equipamento EstOS</th>
+                  <th className="py-2.5 px-4">Coligada</th>
                   <th className="py-2.5 px-4 text-right">Qtd</th>
                   <th className="py-2.5 px-4">UN</th>
+                  <th className="py-2.5 px-4">Moeda</th>
                   <th className="py-2.5 px-4 text-right">Valor Unitário</th>
                   <th className="py-2.5 px-4 text-right">Desc.</th>
                   <th className="py-2.5 px-4 text-right">Total</th>
@@ -530,16 +561,20 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                           </div>
                         )}
                       </td>
+                      <td className="py-2.5 px-4 text-xs text-foreground">
+                        {it.coligada ?? proposal.empresaFornecedora}
+                      </td>
                       <td className="py-2.5 px-4 text-right tabular-nums">{it.quantidade}</td>
                       <td className="py-2.5 px-4 text-xs text-muted-foreground">{it.unidade}</td>
+                      <td className="py-2.5 px-4 text-xs text-foreground">{moedaDoItem(it)}</td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
-                        {formatCurrency(it.valorUnitario)}
+                        {formatCurrency(it.valorUnitario, moedaDoItem(it))}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
                         {it.descontoPercentual}%
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs font-semibold text-foreground tabular-nums">
-                        {formatCurrency(lineTotal)}
+                        {formatCurrency(lineTotal, moedaDoItem(it))}
                       </td>
                     </tr>
                   );
@@ -547,16 +582,83 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
               </tbody>
               <tfoot>
                 <tr className="bg-muted/50 border-t border-border font-semibold">
-                  <td colSpan={6} className="py-3 px-4 text-right text-xs text-muted-foreground">
-                    Total geral ({proposal.descontoGeralPercentual > 0 ? `desconto global ${proposal.descontoGeralPercentual}%` : 'sem desconto global'}):
+                  <td colSpan={8} className="py-3 px-4 text-right text-xs text-muted-foreground align-top">
+                    {totais.length > 1 ? 'Totais por moeda' : 'Total geral'} ({proposal.descontoGeralPercentual > 0 ? `desconto global ${proposal.descontoGeralPercentual}%` : 'sem desconto global'}):
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-sm text-primary tabular-nums">
-                    {formatCurrency(total)}
+                    <ValoresPorMoeda totais={totais} className="items-end" />
                   </td>
                 </tr>
               </tfoot>
             </table>
           </div>
+        </div>
+
+        {/* Composição de custos e resultado: informação interna, fora do documento do cliente */}
+        <div className="bg-card border border-dashed border-border rounded-3xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-foreground">Composição de custos e resultado</h2>
+            <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutro-forte bg-neutro-suave rounded">
+              Interno
+            </span>
+            <span className="text-xs text-muted-foreground">Não aparece no documento enviado ao cliente.</span>
+          </div>
+          <ResumoFinanceiroQuadros resumo={financeiro} quadroClassName="p-3 bg-muted/30 border border-border rounded-lg" />
+          <ul className="divide-y divide-border border border-border rounded-lg text-xs">
+            {proposal.itens.map((it) => {
+              const custoItem = custoDoItem(it);
+              const moeda = moedaDoItem(it); // custos e resultado na moeda do item
+              const custos = it.custos || [];
+              return (
+                <li key={it.id} className="px-3 py-2.5 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">
+                      {it.descricao}{' '}
+                      <span className="font-normal text-muted-foreground">
+                        · {it.coligada ?? proposal.empresaFornecedora}
+                      </span>
+                    </span>
+                    <span className="flex gap-3 font-mono tabular-nums text-muted-foreground">
+                      <span>
+                        Custo <span className="font-semibold text-foreground">{formatCurrency(custoItem, moeda)}</span>
+                      </span>
+                      <span>
+                        Resultado{' '}
+                        <span
+                          className={`font-semibold ${vendaDoItem(it) - custoItem < 0 ? 'text-urgente-forte' : 'text-bom-forte'}`}
+                        >
+                          {formatCurrency(vendaDoItem(it) - custoItem, moeda)}
+                        </span>
+                      </span>
+                    </span>
+                  </div>
+                  {custos.length === 0 ? (
+                    <div className="text-muted-foreground">Sem componentes de custo cadastrados.</div>
+                  ) : (
+                    <ul className="space-y-0.5 text-muted-foreground">
+                      {custos.map((c) => (
+                        <li key={c.id} className="flex flex-wrap justify-between gap-2">
+                          <span>
+                            {c.categoria || 'Sem categoria'}
+                            {c.descricao ? ` — ${c.descricao}` : ''} ·{' '}
+                            {c.quantidade.toLocaleString('pt-BR')} {c.unidade} × {formatCurrency(c.valorUnitario, moeda)}
+                          </span>
+                          <span className="font-mono tabular-nums">{formatCurrency(totalDoComponente(c), moeda)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {proposal.descontoGeralPercentual > 0 && (
+            <p className="text-xs text-muted-foreground">
+              O resultado de cada item é calculado antes do desconto geral de{' '}
+              {proposal.descontoGeralPercentual.toLocaleString('pt-BR')}%; os totais acima já o consideram.
+            </p>
+          )}
+        </div>
         </div>
       )}
 
@@ -716,7 +818,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                   )}
                   <div className="text-xs text-muted-foreground flex items-center justify-between tabular-nums">
                     <span>{v.usuario} · {formatDateBR(v.data)}</span>
-                    <span className="font-mono font-medium text-foreground">{formatCurrency(v.valorTotal)}</span>
+                    <ValoresPorMoeda totais={totaisDaVersao(v)} className="items-end font-mono font-medium text-foreground" />
                   </div>
                 </div>
               ))}

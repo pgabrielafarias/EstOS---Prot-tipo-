@@ -1,18 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { FilePlus2, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, FilePlus2, Plus, Trash2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
   AttachmentFile,
   CommercialItem,
+  CostComponent,
   GroupCompany,
+  Moeda,
   ItemCategory,
   Proposal,
   ProposalStatus,
   ProposalVersionSnapshot,
+  SignatarioIndicado,
 } from '../../types/estos';
 import { proximaVersao } from '../../utils/versoesDaProposta';
-import { calculateProposalItemsTotal, formatCurrency, REFERENCE_TODAY } from '../../utils/formatters';
+import { formatarTotaisPorMoeda, formatCurrency, MOEDAS, moedaDoItem, REFERENCE_TODAY, simboloDaMoeda, totaisPorMoeda } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { CampoNumerico } from '../ui/CampoNumerico';
+import { ResumoFinanceiroQuadros } from './ResumoFinanceiroQuadros';
+import { SignatariosDaProposta } from './SignatariosDaProposta';
+import {
+  CATEGORIAS_DE_CUSTO,
+  COLIGADAS,
+  coligadasDosItens,
+  copiarItens,
+  custoDoItem,
+  resumoFinanceiro,
+  totalDoComponente,
+  vendaDoItem,
+} from '../../utils/custosDaProposta';
 
 interface ProposalFormModalProps {
   open: boolean;
@@ -70,11 +86,16 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
   const [newFileName, setNewFileName] = useState('');
   const [newFileCategory, setNewFileCategory] = useState('Proposta Word');
 
+  // Signatários do cliente (contatos do cliente da proposta)
+  const [signatarios, setSignatarios] = useState<SignatarioIndicado[]>([]);
+  const [avisoSignatarios, setAvisoSignatarios] = useState('');
+
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setAvisoSignatarios('');
     if (editingProposal) {
       // Consulta: dados guardados da versão escolhida; nova versão: parte da última versão
       const base =
@@ -91,7 +112,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setSituacao(base.situacao);
       setTitulo(base.titulo);
       setDescricaoSolucao(base.descricaoSolucao);
-      setItens(base.itens);
+      setItens(copiarItens(base.itens, base.empresaFornecedora));
       setModeloPrecificacao(base.modeloPrecificacao);
       setDescontoGeralPercentual(base.descontoGeralPercentual);
       setCondicoesPagamento(base.condicoesPagamento);
@@ -100,6 +121,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setGarantias(base.garantias);
       setCondicoesEspecificas(base.condicoesEspecificas);
       setArquivos(base.arquivos);
+      setSignatarios(base.signatarios || []);
       if (novaVersao) {
         setVersao(proximaVersao(base.versao));
         setSituacao('Em elaboração');
@@ -126,6 +148,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
           unidade: 'UN',
           valorUnitario: 0,
           descontoPercentual: 0,
+          moeda: 'BRL',
+          coligada: 'Techscan',
+          custos: [],
         },
       ]);
       setModeloPrecificacao('Preço fechado por fornecimento + serviços');
@@ -136,6 +161,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setGarantias('12 meses de garantia integral');
       setCondicoesEspecificas('');
       setArquivos([]);
+      setSignatarios([]);
     }
   }, [open, editingProposal, presetClientId, presetOpportunityId, modo, versaoConsultada]);
 
@@ -152,6 +178,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
         unidade: 'UN',
         valorUnitario: 0,
         descontoPercentual: 0,
+        moeda: 'BRL',
+        coligada: empresaFornecedora,
+        custos: [],
       },
     ]);
   };
@@ -159,6 +188,30 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
   const handleUpdateItem = (idx: number, patch: Partial<CommercialItem>) => {
     setItens((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
   };
+
+  // Composição de custos: cada componente pertence ao item e herda a coligada dele
+  const alterarCustos = (idx: number, alterar: (custos: CostComponent[]) => CostComponent[]) => {
+    setItens((prev) => prev.map((it, i) => (i === idx ? { ...it, custos: alterar(it.custos || []) } : it)));
+  };
+
+  const handleAddCusto = (idx: number) =>
+    alterarCustos(idx, (custos) => [
+      ...custos,
+      {
+        id: `pc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        categoria: '',
+        descricao: '',
+        quantidade: 1,
+        unidade: 'UN',
+        valorUnitario: 0,
+      },
+    ]);
+
+  const handleUpdateCusto = (idx: number, custoId: string, patch: Partial<CostComponent>) =>
+    alterarCustos(idx, (custos) => custos.map((c) => (c.id === custoId ? { ...c, ...patch } : c)));
+
+  const handleRemoveCusto = (idx: number, custoId: string) =>
+    alterarCustos(idx, (custos) => custos.filter((c) => c.id !== custoId));
 
   const handleRemoveItem = (idx: number) => {
     if (itens.length <= 1) return;
@@ -181,7 +234,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     setNewFileName('');
   };
 
-  const totalGeral = calculateProposalItemsTotal(itens, descontoGeralPercentual);
+  const totaisGerais = totaisPorMoeda(itens, descontoGeralPercentual); // um total por moeda, sem conversão
+  const resumo = resumoFinanceiro(itens, descontoGeralPercentual);
+  const coligadasEnvolvidas = coligadasDosItens(itens);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,9 +245,25 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setError('Selecione o cliente e informe o título/objeto da proposta.');
       return;
     }
-    const validItens = itens.filter((i) => i.descricao.trim() !== '');
+    // Componentes de custo totalmente vazios não são guardados
+    const validItens = itens
+      .filter((i) => i.descricao.trim() !== '')
+      .map((i) => ({
+        ...i,
+        custos: (i.custos || []).filter(
+          (c) => c.categoria.trim() !== '' || c.descricao.trim() !== '' || c.valorUnitario > 0
+        ),
+      }));
     if (validItens.length === 0) {
       setError('Cadastre ao menos um item (produto, equipamento ou serviço) na proposta.');
+      return;
+    }
+    if (validItens.some((i) => !(i.quantidade >= 1))) {
+      setError('Informe a quantidade (mínimo 1) de todos os itens da proposta.');
+      return;
+    }
+    if (validItens.some((i) => !i.coligada)) {
+      setError('Informe a coligada responsável de todos os itens da proposta.');
       return;
     }
 
@@ -215,6 +286,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
         garantias,
         condicoesEspecificas,
         arquivos,
+        signatarios,
       });
       onClose();
       return;
@@ -241,6 +313,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       garantias,
       condicoesEspecificas,
       arquivos,
+      signatarios,
     });
     onClose();
     if (!editingProposal && saved) {
@@ -272,9 +345,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       footer={
         <>
           <div className="mr-auto text-sm text-muted-foreground">
-            Valor total da proposta:{' '}
+            {totaisGerais.length > 1 ? 'Totais da proposta por moeda:' : 'Valor total da proposta:'}{' '}
             <span className="font-mono font-semibold text-foreground tabular-nums">
-              {formatCurrency(totalGeral)}
+              {formatarTotaisPorMoeda(totaisGerais)}
             </span>
           </div>
           <button
@@ -350,6 +423,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                 onChange={(e) => {
                   const nextCid = e.target.value;
                   setClienteId(nextCid);
+                  // RN10: signatários de outro cliente não seguem com a proposta
+                  if (signatarios.length > 0) {
+                    setSignatarios([]);
+                    setAvisoSignatarios('Cliente alterado: os signatários indicados do cliente anterior foram retirados da proposta.');
+                  }
                   const firstOpp = opportunities.find((o) => o.clienteId === nextCid);
                   setOportunidadeId(firstOpp?.id || '');
                 }}
@@ -431,8 +509,37 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                 />
               </label>
             </div>
+
+            <div className="md:col-span-3">
+              <span className="text-xs font-medium text-foreground">Coligadas envolvidas</span>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                {coligadasEnvolvidas.length === 0 ? (
+                  <span className="text-muted-foreground">Definidas pela coligada responsável de cada item.</span>
+                ) : (
+                  coligadasEnvolvidas.map((g) => (
+                    <span
+                      key={g.coligada}
+                      className="px-2 py-0.5 font-medium text-foreground bg-muted border border-border rounded-full"
+                    >
+                      {g.coligada} · {g.itens.length} {g.itens.length === 1 ? 'item' : 'itens'}
+                    </span>
+                  ))
+                )}
+                <span className="text-muted-foreground">(conforme os itens do grupo C)</span>
+              </div>
+            </div>
           </div>
         </section>
+
+        <SignatariosDaProposta
+          cliente={clients.find((c) => c.id === clienteId)}
+          signatarios={signatarios}
+          onChange={(lista) => {
+            setSignatarios(lista);
+            setAvisoSignatarios('');
+          }}
+          aviso={avisoSignatarios}
+        />
 
         {/* Grupo B */}
         <section className="space-y-3">
@@ -479,8 +586,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
           </div>
           <div className="space-y-2.5">
             {itens.map((item, idx) => {
-              const itemTotal =
-                item.quantidade * item.valorUnitario * (1 - (item.descontoPercentual || 0) / 100);
+              const itemTotal = vendaDoItem(item);
+              const moeda = moedaDoItem(item); // valores do item e dos seus custos ficam nesta moeda
+              const simbolo = simboloDaMoeda(moeda);
+              const custoItem = custoDoItem(item);
+              const custos = item.custos || [];
               return (
                 <div
                   key={item.id}
@@ -500,7 +610,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                       <option value="Serviço">Serviço</option>
                     </select>
                   </label>
-                  <label className="md:col-span-4 block">
+                  <label className="md:col-span-3 block">
                     <span className="text-xs font-medium text-muted-foreground">Descrição *</span>
                     <input
                       type="text"
@@ -512,13 +622,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                   </label>
                   <label className="md:col-span-1 block">
                     <span className="text-xs font-medium text-muted-foreground">Qtd</span>
-                    <input
-                      type="number"
+                    <CampoNumerico
                       min={1}
+                      zeroComoVazio
                       value={item.quantidade}
-                      onChange={(e) =>
-                        handleUpdateItem(idx, { quantidade: Math.max(1, Number(e.target.value)) })
-                      }
+                      onValueChange={(n) => handleUpdateItem(idx, { quantidade: n ?? 0 })}
                       className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                     />
                   </label>
@@ -531,35 +639,51 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                       className="mt-1 w-full px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                     />
                   </label>
+                  <label className="md:col-span-1 block">
+                    <span className="text-xs font-medium text-muted-foreground">Moeda</span>
+                    <select
+                      value={moeda}
+                      onChange={(e) => handleUpdateItem(idx, { moeda: e.target.value as Moeda })}
+                      title={MOEDAS.find((m) => m.codigo === moeda)?.nome}
+                      className="mt-1 w-full px-1.5 py-1.5 text-xs bg-card border border-input rounded-lg"
+                    >
+                      {MOEDAS.map((m) => (
+                        <option key={m.codigo} value={m.codigo} title={`${m.nome} (${m.simbolo})`}>
+                          {m.codigo}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <label className="md:col-span-2 block">
-                    <span className="text-xs font-medium text-muted-foreground">Valor unit. (R$)</span>
-                    <input
-                      type="number"
+                    <span className="text-xs font-medium text-muted-foreground">Valor unit. ({simbolo})</span>
+                    <CampoNumerico
+                      formato="moeda"
                       min={0}
-                      step="0.01"
+                      zeroComoVazio
+                      moeda={moeda}
+                      placeholder={`${simbolo} 0,00`}
                       value={item.valorUnitario}
-                      onChange={(e) =>
-                        handleUpdateItem(idx, { valorUnitario: Number(e.target.value) || 0 })
-                      }
+                      onValueChange={(n) => handleUpdateItem(idx, { valorUnitario: n ?? 0 })}
                       className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                     />
                   </label>
                   <label className="md:col-span-1 block">
                     <span className="text-xs font-medium text-muted-foreground">Desc %</span>
-                    <input
-                      type="number"
+                    <CampoNumerico
+                      formato="decimal"
                       min={0}
                       max={100}
+                      passo={1}
+                      zeroComoVazio
+                      placeholder="0"
                       value={item.descontoPercentual}
-                      onChange={(e) =>
-                        handleUpdateItem(idx, { descontoPercentual: Number(e.target.value) || 0 })
-                      }
+                      onValueChange={(n) => handleUpdateItem(idx, { descontoPercentual: n ?? 0 })}
                       className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                     />
                   </label>
                   <div className="md:col-span-1 flex items-center justify-between gap-1 pb-1">
-                    <span className="text-xs font-mono font-semibold text-foreground truncate" title={formatCurrency(itemTotal)}>
-                      {formatCurrency(itemTotal)}
+                    <span className="text-xs font-mono font-semibold text-foreground truncate" title={formatCurrency(itemTotal, moeda)}>
+                      {formatCurrency(itemTotal, moeda)}
                     </span>
                     {itens.length > 1 && (
                       <button
@@ -590,9 +714,184 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                       </select>
                     </div>
                   )}
+                  <label className="md:col-span-3 block">
+                    <span className="text-xs font-medium text-muted-foreground">Coligada responsável *</span>
+                    <select
+                      value={item.coligada || ''}
+                      onChange={(e) =>
+                        handleUpdateItem(idx, { coligada: (e.target.value || undefined) as GroupCompany | undefined })
+                      }
+                      className="mt-1 w-full px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
+                    >
+                      <option value="">Selecione a coligada</option>
+                      {COLIGADAS.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {/* Composição de custos: informação interna, não vai ao documento do cliente */}
+                  <details className="group md:col-span-12 bg-card border border-dashed border-border rounded-lg">
+                    <summary className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                      <ChevronDown className="w-3.5 h-3.5 text-muted-foreground transition-transform -rotate-90 group-open:rotate-0" />
+                      <span className="font-medium text-foreground">Composição de custos</span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutro-forte bg-neutro-suave rounded">
+                        Interno
+                      </span>
+                      <span className="text-muted-foreground">
+                        {custos.length === 0
+                          ? 'Nenhum componente'
+                          : `${custos.length} ${custos.length === 1 ? 'componente' : 'componentes'}`}
+                      </span>
+                      <span className="ml-auto flex flex-wrap gap-x-3 font-mono tabular-nums">
+                        <span className="text-muted-foreground">
+                          Custo <span className="font-semibold text-foreground">{formatCurrency(custoItem, moeda)}</span>
+                        </span>
+                        <span className="text-muted-foreground">
+                          Resultado{' '}
+                          <span
+                            className={`font-semibold ${itemTotal - custoItem < 0 ? 'text-urgente-forte' : 'text-bom-forte'}`}
+                          >
+                            {formatCurrency(itemTotal - custoItem, moeda)}
+                          </span>
+                        </span>
+                      </span>
+                    </summary>
+                    <div className="px-3 pb-3 space-y-2 border-t border-dashed border-border pt-2.5">
+                      <p className="text-xs text-muted-foreground">
+                        Custos para viabilizar este item, sob responsabilidade de{' '}
+                        <span className="font-medium text-foreground">{item.coligada || 'coligada não definida'}</span>, em {simbolo} ({moeda}), a moeda do item.
+                        Não aparecem no documento enviado ao cliente.
+                      </p>
+                      {custos.map((custo) => (
+                        <div key={custo.id} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+                          <label className="md:col-span-3 block">
+                            <span className="text-xs font-medium text-muted-foreground">Categoria</span>
+                            <input
+                              type="text"
+                              list="categorias-de-custo"
+                              value={custo.categoria}
+                              onChange={(e) => handleUpdateCusto(idx, custo.id, { categoria: e.target.value })}
+                              placeholder="Selecione ou digite"
+                              className="mt-1 w-full px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
+                            />
+                          </label>
+                          <label className="md:col-span-3 block">
+                            <span className="text-xs font-medium text-muted-foreground">Descrição complementar</span>
+                            <input
+                              type="text"
+                              value={custo.descricao}
+                              onChange={(e) => handleUpdateCusto(idx, custo.id, { descricao: e.target.value })}
+                              placeholder="Ex.: Técnico de campo"
+                              className="mt-1 w-full px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
+                            />
+                          </label>
+                          <label className="md:col-span-1 block">
+                            <span className="text-xs font-medium text-muted-foreground">Qtd</span>
+                            <CampoNumerico
+                              formato="decimal"
+                              min={0}
+                              passo={1}
+                              zeroComoVazio
+                              placeholder="0"
+                              aria-label="Quantidade do custo"
+                              value={custo.quantidade}
+                              onValueChange={(n) => handleUpdateCusto(idx, custo.id, { quantidade: n ?? 0 })}
+                              className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
+                            />
+                          </label>
+                          <label className="md:col-span-1 block">
+                            <span className="text-xs font-medium text-muted-foreground">UN</span>
+                            <input
+                              type="text"
+                              value={custo.unidade}
+                              onChange={(e) => handleUpdateCusto(idx, custo.id, { unidade: e.target.value })}
+                              className="mt-1 w-full px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
+                            />
+                          </label>
+                          <label className="md:col-span-2 block">
+                            <span className="text-xs font-medium text-muted-foreground">Valor unit. ({simbolo})</span>
+                            <CampoNumerico
+                              formato="moeda"
+                              min={0}
+                              zeroComoVazio
+                              moeda={moeda}
+                              placeholder={`${simbolo} 0,00`}
+                              aria-label="Valor unitário do custo"
+                              value={custo.valorUnitario}
+                              onValueChange={(n) => handleUpdateCusto(idx, custo.id, { valorUnitario: n ?? 0 })}
+                              className="mt-1 w-full px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
+                            />
+                          </label>
+                          <div className="md:col-span-2 flex items-center justify-between gap-1 pb-1">
+                            <span
+                              className="text-xs font-mono font-semibold text-foreground truncate"
+                              title={formatCurrency(totalDoComponente(custo), moeda)}
+                            >
+                              {formatCurrency(totalDoComponente(custo), moeda)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCusto(idx, custo.id)}
+                              className="text-muted-foreground/70 hover:text-urgente p-0.5 shrink-0"
+                              title="Remover componente de custo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => handleAddCusto(idx)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Adicionar componente de custo</span>
+                      </button>
+                    </div>
+                  </details>
                 </div>
               );
             })}
+          </div>
+          <datalist id="categorias-de-custo">
+            {CATEGORIAS_DE_CUSTO.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+
+          {/* Resumo financeiro e coligadas: informação gerencial, derivada dos itens */}
+          <div className="p-3.5 bg-muted/30 border border-dashed border-border rounded-lg space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-foreground">Resumo financeiro da proposta</span>
+              <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutro-forte bg-neutro-suave rounded">
+                Interno
+              </span>
+              <span className="text-xs text-muted-foreground">Não aparece no documento enviado ao cliente.</span>
+            </div>
+            <ResumoFinanceiroQuadros resumo={resumo} quadroClassName="p-2.5 bg-card border border-border rounded-lg" />
+            {descontoGeralPercentual > 0 && (
+              <p className="text-xs text-muted-foreground">
+                O resultado de cada item é calculado antes do desconto geral de{' '}
+                {descontoGeralPercentual.toLocaleString('pt-BR')}%; os totais acima já o consideram.
+              </p>
+            )}
+            {coligadasEnvolvidas.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-foreground">Itens por coligada</div>
+                <ul className="space-y-0.5 text-xs text-muted-foreground">
+                  {coligadasEnvolvidas.map((g) => (
+                    <li key={g.coligada}>
+                      <span className="font-medium text-foreground">{g.coligada}:</span>{' '}
+                      {g.itens.map((it) => it.descricao.trim() || 'Item sem descrição').join('; ')}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </section>
 
@@ -613,12 +912,15 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </label>
             <label className="block">
               <span className="text-xs font-medium text-foreground">Desconto geral (%)</span>
-              <input
-                type="number"
+              <CampoNumerico
+                formato="decimal"
                 min={0}
                 max={100}
+                passo={1}
+                zeroComoVazio
+                placeholder="0"
                 value={descontoGeralPercentual}
-                onChange={(e) => setDescontoGeralPercentual(Number(e.target.value) || 0)}
+                onValueChange={(n) => setDescontoGeralPercentual(n ?? 0)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
             </label>

@@ -28,13 +28,18 @@ import {
 } from '../../types/estos';
 import {
   daysUntil,
+  formatarTotaisPorMoeda,
   formatCurrency,
   formatDateBR,
   formatDateTimeBR,
   getContractDisplayCode,
   hasValidDate,
+  moedaDoItem,
+  totaisDaVersao,
+  totaisDoContrato,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Selo } from '../ui/Selo';
 import {
@@ -51,10 +56,12 @@ import {
   TOM_DA_SITUACAO_DO_PRAZO,
 } from '../../utils/prazosDeControle';
 import { Botao } from '../ui/Botao';
+import { CampoNumerico } from '../ui/CampoNumerico';
 import { CaminhoDeEtapas } from '../ui/CaminhoDeEtapas';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
 import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
+import { ConferenciaDeSignatarios } from './ConferenciaDeSignatarios';
 import { ContractFormModal } from './ContractFormModal';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
@@ -202,7 +209,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
 
   // Adjustment modal
   const [editingAdj, setEditingAdj] = useState<ContractAdjustment | null>(null);
-  const [adjPerc, setAdjPerc] = useState('4.85');
+  const [adjPerc, setAdjPerc] = useState<number | null>(4.85);
   const [adjStatus, setAdjStatus] = useState<ContractAdjustment['situacao']>('Concluído');
   const [adjObs, setAdjObs] = useState('');
 
@@ -273,8 +280,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
 
   const contractDocs = controlledDocs.filter((d) => d.contratoId === contract.id);
   const contractObligations = obligations.filter((o) => o.contratoId === contract.id);
-  const juridicoObligations = contractObligations.filter((o) => o.departamento === 'Jurídico');
-  const otherDeptObligations = contractObligations.filter((o) => o.departamento !== 'Jurídico');
   const contractAdjustments = adjustments.filter((a) => a.contratoId === contract.id);
   // Prazos de controle (reajuste, renovação, término) com a mesma regra da Gestão de Contratos
   const prazosDoContrato = prazosDeControle(contract, adjustments);
@@ -397,7 +402,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const handleSaveAdj = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAdj) return;
-    const perc = parseFloat(adjPerc) || 0;
+    const perc = adjPerc ?? 0;
     const novoValor =
       adjStatus === 'Concluído'
         ? editingAdj.valorAnterior * (1 + perc / 100)
@@ -573,7 +578,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         <div>
           <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Valor</div>
           <div className="text-sm font-mono font-semibold text-foreground mt-0.5 tabular-nums">
-            {formatCurrency(contract.valorTotal)}
+            {/* Valor total em reais e, abaixo, os totais em outras moedas vindos da proposta (sem conversão) */}
+            <ValoresPorMoeda totais={totaisDoContrato(contract)} />
           </div>
           <div className="text-xs text-muted-foreground font-mono tabular-nums truncate">
             {contract.valorMensalEstimado
@@ -1102,12 +1108,24 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               <div className="font-semibold text-foreground">Contratante</div>
               <div className="text-foreground font-medium">{contract.contratanteNome}</div>
               <div className="font-mono text-muted-foreground">CNPJ: {contract.contratanteCnpj}</div>
-              {contract.representantesContratante.map((r, i) => (
-                <div key={i} className="text-muted-foreground pt-1">
-                  {r.tipo}: <strong>{r.nome}</strong> ({r.cargo})
-                </div>
-              ))}
+              {/* Com signatários recebidos do CRM, a lista e a situação aparecem na conferência abaixo */}
+              {!contract.conferenciaSignatarios &&
+                contract.representantesContratante.map((r, i) => (
+                  <div key={i} className="text-muted-foreground pt-1">
+                    {r.tipo}: <strong>{r.nome}</strong> ({r.cargo})
+                  </div>
+                ))}
             </div>
+            {contract.conferenciaSignatarios && (
+              <>
+                <ConferenciaDeSignatarios conferencia={contract.conferenciaSignatarios} somenteLeitura />
+                {contract.conferenciaSignatarios.situacao !== 'Confirmado' && (
+                  <p className="text-xs text-muted-foreground">
+                    A conferência é feita no cadastro do contrato, em "{isPreContractStage ? 'Complementar dados' : 'Editar'}".
+                  </p>
+                )}
+              </>
+            )}
             <div className="p-3 bg-muted/50 border border-border rounded-md text-xs space-y-1">
               <div className="font-semibold text-foreground">Contratada</div>
               <div className="text-foreground font-medium">{contract.contratadaNome}</div>
@@ -1243,8 +1261,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-2.5 px-4">Categoria</th>
                   <th className="py-2.5 px-4">Descrição / Equipamento EstOS</th>
+                  {/* Coligada por item, herdada da proposta (só quando os itens a trazem) */}
+                  {contract.itens.some((it) => it.coligada) && <th className="py-2.5 px-4">Coligada</th>}
                   <th className="py-2.5 px-4 text-right">Qtd</th>
                   <th className="py-2.5 px-4">UN</th>
+                  {/* Moeda por item, herdada da proposta (só quando os itens a trazem) */}
+                  {contract.itens.some((it) => it.moeda) && <th className="py-2.5 px-4">Moeda</th>}
                   <th className="py-2.5 px-4 text-right">Valor unitário</th>
                   <th className="py-2.5 px-4 text-right">Total</th>
                 </tr>
@@ -1265,13 +1287,19 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           </div>
                         )}
                       </td>
+                      {contract.itens.some((i) => i.coligada) && (
+                        <td className="py-2.5 px-4 text-xs text-foreground">{it.coligada || '—'}</td>
+                      )}
                       <td className="py-2.5 px-4 text-right tabular-nums">{it.quantidade}</td>
                       <td className="py-2.5 px-4 text-xs text-muted-foreground">{it.unidade}</td>
+                      {contract.itens.some((i) => i.moeda) && (
+                        <td className="py-2.5 px-4 text-xs text-foreground">{moedaDoItem(it)}</td>
+                      )}
                       <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
-                        {formatCurrency(it.valorUnitario)}
+                        {formatCurrency(it.valorUnitario, moedaDoItem(it))}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums">
-                        {formatCurrency(total)}
+                        {formatCurrency(total, moedaDoItem(it))}
                       </td>
                     </tr>
                   );
@@ -1485,20 +1513,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             </button>
           </div>
 
-          {/* Jurídico Obligations */}
           <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
-            <div className="px-5 py-3 bg-muted/50 border-b border-border text-xs font-semibold text-foreground">
-              Obrigações de responsabilidade do Jurídico ({juridicoObligations.length})
-            </div>
-            {juridicoObligations.length === 0 ? (
+            {contractObligations.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">
-                Nenhuma obrigação jurídica registrada.
+                Nenhuma obrigação registrada neste contrato.
               </div>
             ) : (
               <table className="tabela w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                     <th className="py-2.5 px-4">Obrigação</th>
+                    <th className="py-2.5 px-4">Departamento</th>
                     <th className="py-2.5 px-4">Responsável</th>
                     <th className="py-2.5 px-4">Prazo</th>
                     <th className="py-2.5 px-4">Periodicidade</th>
@@ -1507,7 +1532,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {juridicoObligations.map((obr) => {
+                  {contractObligations.map((obr) => {
                     const genDoc = obr.documentoGeradoId
                       ? controlledDocs.find((d) => d.id === obr.documentoGeradoId)
                       : null;
@@ -1522,6 +1547,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                             </div>
                           )}
                         </td>
+                        <td className="py-3 px-4 text-xs font-medium text-foreground">{obr.departamento}</td>
                         <td className="py-3 px-4 text-xs text-foreground">{obr.responsavel}</td>
                         <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
                           {formatDateBR(obr.prazo)}
@@ -1532,13 +1558,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         </td>
                         <td className="py-3 px-4 text-right">
                           {obr.situacao !== 'Concluída' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedObligation(obr)}
-                              className="px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
-                            >
-                              Executar / Concluir
-                            </button>
+                            obr.departamento === 'Jurídico' ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedObligation(obr)}
+                                className="px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
+                              >
+                                Executar / Concluir
+                              </button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground/70">—</span>
+                            )
                           ) : genDoc ? (
                             <button
                               type="button"
@@ -1556,47 +1586,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          {/* Other Departments Obligations */}
-          <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
-            <div className="px-5 py-3 bg-muted/50 border-b border-border text-xs font-semibold text-foreground">
-              Obrigações operacionais de outros departamentos ({otherDeptObligations.length}) — Não exibidas na fila operacional do Jurídico
-            </div>
-            {otherDeptObligations.length === 0 ? (
-              <div className="p-6 text-center text-xs text-muted-foreground">
-                Nenhuma obrigação de outro departamento registrada neste contrato.
-              </div>
-            ) : (
-              <table className="tabela w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
-                    <th className="py-2.5 px-4">Obrigação</th>
-                    <th className="py-2.5 px-4">Departamento</th>
-                    <th className="py-2.5 px-4">Responsável</th>
-                    <th className="py-2.5 px-4">Prazo</th>
-                    <th className="py-2.5 px-4">Situação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {otherDeptObligations.map((obr) => (
-                    <tr key={obr.id}>
-                      <td className="py-2.5 px-4 font-medium text-foreground">{obr.descricao}</td>
-                      <td className="py-2.5 px-4 text-xs font-medium text-foreground">
-                        {obr.departamento}
-                      </td>
-                      <td className="py-2.5 px-4 text-xs text-muted-foreground">{obr.responsavel}</td>
-                      <td className="py-2.5 px-4 text-xs text-muted-foreground tabular-nums">
-                        {formatDateBR(obr.prazo)}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <SituacaoDaObrigacao obrigacao={obr} />
-                      </td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
             )}
@@ -1653,7 +1642,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           type="button"
                           onClick={() => {
                             setEditingAdj(adj);
-                            setAdjPerc('4.85');
+                            setAdjPerc(4.85);
                             setAdjStatus('Concluído');
                             setAdjObs('');
                           }}
@@ -1850,7 +1839,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         {originProposal ? `${originProposal.numero} ` : ''}
                         {v.versao}
                       </span>
-                      <span className="text-muted-foreground"> — {formatCurrency(v.valorTotal)}</span>
+                      <span className="text-muted-foreground"> — {formatarTotaisPorMoeda(totaisDaVersao(v))}</span>
                     </div>
                     <span className="text-muted-foreground/70 tabular-nums">
                       {v.usuario || '—'} · {v.data ? formatDateTimeBR(v.data) : '—'}
@@ -2237,11 +2226,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-xs font-medium text-foreground">Percentual (%)</span>
-                <input
-                  type="number"
-                  step="0.01"
+                <CampoNumerico
+                  formato="decimal"
+                  passo={0.01}
                   value={adjPerc}
-                  onChange={(e) => setAdjPerc(e.target.value)}
+                  onValueChange={setAdjPerc}
                   className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
                 />
               </label>

@@ -16,17 +16,20 @@ import {
 import { useEstOS } from '../../context/EstOSContext';
 import { GroupCompany, Opportunity } from '../../types/estos';
 import {
-  calculateProposalItemsTotal,
+  formatarTotaisPorMoeda,
   formatCurrency,
   formatDateBR,
   formatDateTimeBR,
   getContractDisplayCode,
   REFERENCE_TODAY,
+  totaisPorMoeda,
 } from '../../utils/formatters';
 import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
+import { CampoNumerico } from '../ui/CampoNumerico';
 import { Cabecalho } from '../layout/Cabecalho';
 import { ClientFormModal } from './ClientFormModal';
 import { ProposalFormModal } from './ProposalFormModal';
@@ -150,7 +153,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
   const [oppTitle, setOppTitle] = useState('');
   const [oppCompany, setOppCompany] = useState<GroupCompany>('Techscan');
   const [oppOwner, setOppOwner] = useState('Carlos Eduardo');
-  const [oppValue, setOppValue] = useState('250000');
+  const [oppValue, setOppValue] = useState<number | null>(250000);
   const [oppStage, setOppStage] = useState<Opportunity['estagio']>('Qualificação');
 
   useEffect(() => {
@@ -235,7 +238,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
   );
 
   const getProposalTotal = (p: (typeof clientProposals)[number]) =>
-    calculateProposalItemsTotal(p.itens, p.descontoGeralPercentual);
+    totaisPorMoeda(p.itens, p.descontoGeralPercentual); // um total por moeda, sem conversão
 
   const handleCreateOpp = (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,7 +248,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
       clienteId: client.id,
       empresaGrupo: oppCompany,
       responsavel: oppOwner,
-      valorEstimado: Number(oppValue) || 0,
+      valorEstimado: oppValue ?? 0,
       estagio: oppStage,
       dataAbertura: REFERENCE_TODAY,
       previsaoFechamento: '2027-02-28',
@@ -394,6 +397,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               <thead>
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-1.5 px-3.5">Nome</th>
+                  <th className="py-1.5 px-2.5">CPF</th>
                   <th className="py-1.5 px-2.5">Cargo</th>
                   <th className="py-1.5 px-2.5">E-mail</th>
                   <th className="py-1.5 px-2.5">Telefone</th>
@@ -405,6 +409,9 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   <tr key={ct.id} className="hover:bg-muted/30">
                     <td className="py-2 px-3.5 font-medium text-foreground whitespace-nowrap">
                       {ct.nome}
+                    </td>
+                    <td className="py-2 px-2.5 text-muted-foreground font-mono whitespace-nowrap">
+                      {ct.cpf || '—'}
                     </td>
                     <td className="py-2 px-2.5 text-muted-foreground max-w-[160px] truncate" title={ct.cargo}>
                       {ct.cargo || '—'}
@@ -598,7 +605,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
                     <div className="text-muted-foreground tabular-nums truncate min-w-0">
                       <span className="font-mono font-semibold text-foreground">
-                        {formatCurrency(getProposalTotal(p))}
+                        {formatarTotaisPorMoeda(getProposalTotal(p))}
                       </span>
                       <span className="mx-1" aria-hidden="true">
                         ·
@@ -806,6 +813,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
             <thead>
               <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                 <th className="pb-2 pr-3">Nome</th>
+                <th className="pb-2 pr-3">CPF</th>
                 <th className="pb-2 pr-3">Cargo</th>
                 <th className="pb-2 pr-3">E-mail</th>
                 <th className="pb-2 pr-3">Telefone</th>
@@ -816,6 +824,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               {client.contatos.map((ct) => (
                 <tr key={ct.id}>
                   <td className="py-2.5 pr-3 font-medium text-foreground">{ct.nome}</td>
+                  <td className="py-2.5 pr-3 text-muted-foreground text-xs font-mono whitespace-nowrap">{ct.cpf || '—'}</td>
                   <td className="py-2.5 pr-3 text-muted-foreground">{ct.cargo || '—'}</td>
                   <td className="py-2.5 pr-3 text-muted-foreground text-xs">{ct.email || '—'}</td>
                   <td className="py-2.5 pr-3 text-muted-foreground text-xs tabular-nums whitespace-nowrap">
@@ -918,7 +927,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                   </td>
                   <td className="py-2.5 px-3 font-medium text-foreground">{p.titulo}</td>
                   <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums">
-                    {formatCurrency(getProposalTotal(p))}
+                    <ValoresPorMoeda totais={getProposalTotal(p)} className="items-end" />
                   </td>
                   <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">
                     {formatDateBR(p.dataEmissao)}
@@ -1110,10 +1119,11 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
             </label>
             <label className="block">
               <span className="text-xs font-medium text-foreground">Valor estimado (R$)</span>
-              <input
-                type="number"
+              <CampoNumerico
+                formato="moeda"
+                placeholder="R$ 0,00"
                 value={oppValue}
-                onChange={(e) => setOppValue(e.target.value)}
+                onValueChange={setOppValue}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
             </label>

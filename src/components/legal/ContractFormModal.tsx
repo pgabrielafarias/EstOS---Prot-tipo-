@@ -3,22 +3,40 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
   CommercialItem,
+  ConferenciaSignatarios,
   Contract,
   ContractPartyType,
   ContractStatus,
   GroupCompany,
   ItemCategory,
   LegalRepresentative,
+  TotalPorMoeda,
 } from '../../types/estos';
 import {
   calculateProposalItemsTotal,
+  formatarTotaisPorMoeda,
   formatCurrency,
   getContractDisplayCode,
   GROUP_COMPANIES,
+  mesesDeVigencia,
+  nowTimestamp,
   REFERENCE_TODAY,
+  temMoedaEstrangeira,
+  totaisDoContrato,
+  totaisPorMoeda,
+  totalEmReais,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { CampoNumerico } from '../ui/CampoNumerico';
 import { cadastroPendente } from '../../utils/situacoesDoContrato';
+import { copiarItens } from '../../utils/custosDaProposta';
+import {
+  assinaturaBloqueadaPorSignatarios,
+  ETAPAS_QUE_RECEBEM_ATUALIZACAO,
+  receberSignatarios,
+  representantesDaConferencia,
+} from '../../utils/signatarios';
+import { ConferenciaDeSignatarios } from './ConferenciaDeSignatarios';
 
 // Situações escolhidas diretamente no formulário
 const SITUACOES_DO_FORMULARIO: ContractStatus[] = [
@@ -58,6 +76,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     contracts,
     equipments,
     users,
+    currentUser,
     podeOperarContratos,
     avisarAcessoRestrito,
     saveContract,
@@ -106,17 +125,22 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const [principaisCondicoesPagamento, setPrincipaisCondicoesPagamento] = useState('');
   const [informacoesComerciaisResumo, setInformacoesComerciaisResumo] = useState('');
   const [itens, setItens] = useState<CommercialItem[]>([]);
+  // Totais por moeda da proposta de origem: o Valor total acima guarda só a parte em reais (sem conversão)
+  const [totaisOrigem, setTotaisOrigem] = useState<TotalPorMoeda[] | undefined>(undefined);
+  // Signatários do cliente recebidos do CRM, em conferência pelo Jurídico (gravada ao salvar)
+  const [conferencia, setConferencia] = useState<ConferenciaSignatarios | undefined>(undefined);
 
   // Vigência & Renovação & Reajuste
   const [dataInicio, setDataInicio] = useState(REFERENCE_TODAY);
   const [dataTermino, setDataTermino] = useState('2027-12-08');
-  const [prazoMeses, setPrazoMeses] = useState(12);
+  // Calculado a partir das datas de início e término; vazio se uma delas faltar ou for inválida
+  const [prazoMeses, setPrazoMeses] = useState<number | null>(12);
   const [dataEficacia, setDataEficacia] = useState(REFERENCE_TODAY);
   const [renovacaoPermitida, setRenovacaoPermitida] = useState(true);
   const [modalidadeRenovacao, setModalidadeRenovacao] = useState<Contract['modalidadeRenovacao']>(
     'Mediante aditivo expresso'
   );
-  const [prazoAntecedenciaDias, setPrazoAntecedenciaDias] = useState(60);
+  const [prazoAntecedenciaDias, setPrazoAntecedenciaDias] = useState<number | null>(60);
   const [indiceReajuste, setIndiceReajuste] = useState('IPCA');
   const [periodicidadeReajuste, setPeriodicidadeReajuste] =
     useState<Contract['periodicidadeReajuste']>('Anual');
@@ -132,13 +156,19 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
   const [error, setError] = useState('');
 
+  const alterarVigencia = (inicio: string, termino: string) => {
+    setDataInicio(inicio);
+    setDataTermino(termino);
+    setPrazoMeses(mesesDeVigencia(inicio, termino));
+  };
+
   const applyApprovedProposal = (propId: string) => {
     const prop = approvedProposals.find((p) => p.id === propId);
     if (!prop) return;
     const cli = clients.find((c) => c.id === prop.clienteId);
     const opp = opportunities.find((o) => o.id === prop.oportunidadeId);
     const group = GROUP_COMPANIES[prop.empresaFornecedora];
-    const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
+    const total = totalEmReais(prop.itens, prop.descontoGeralPercentual);
     const primaryContact = cli?.contatos.find((c) => c.principal) || cli?.contatos[0];
 
     setPropostaOrigemId(prop.id);
@@ -161,18 +191,31 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       `${prop.itens.length} item(ns) conforme proposta aprovada ${prop.numero} (${prop.versao}).`
     );
     setValorTotal(total);
+    setTotaisOrigem(totaisPorMoeda(prop.itens, prop.descontoGeralPercentual));
+    setConferencia(
+      prop.signatarios && prop.signatarios.length > 0
+        ? receberSignatarios(
+            prop.signatarios,
+            `${prop.numero} ${prop.versao}`,
+            currentUser.nome,
+            nowTimestamp(),
+            'Signatários recebidos do CRM'
+          )
+        : undefined
+    );
     setPrincipaisCondicoesPagamento(`${prop.condicoesPagamento} (${prop.parcelas})`);
     setInformacoesComerciaisResumo(
       `Entrega: ${prop.prazosEntrega} · Garantias: ${prop.garantias}${
         prop.condicoesEspecificas ? ` · ${prop.condicoesEspecificas}` : ''
       }`
     );
-    setItens(prop.itens);
+    setItens(copiarItens(prop.itens, prop.empresaFornecedora));
   };
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setConferencia(undefined);
     if (editingContract) {
       setTipoParte(editingContract.tipoParte);
       setTipoContrato(editingContract.tipoContrato);
@@ -200,12 +243,17 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setDescricaoFormal(editingContract.descricaoFormal);
       setEscopoContratado(editingContract.escopoContratado);
       setValorTotal(editingContract.valorTotal);
+      setTotaisOrigem(editingContract.totaisPorMoeda);
+      setConferencia(editingContract.conferenciaSignatarios);
       setPrincipaisCondicoesPagamento(editingContract.principaisCondicoesPagamento);
       setInformacoesComerciaisResumo(editingContract.informacoesComerciaisResumo);
       setItens(editingContract.itens);
       setDataInicio(editingContract.dataInicio);
       setDataTermino(editingContract.dataTermino);
-      setPrazoMeses(editingContract.prazoMeses);
+      setPrazoMeses(
+        mesesDeVigencia(editingContract.dataInicio, editingContract.dataTermino) ??
+          editingContract.prazoMeses
+      );
       setDataEficacia(editingContract.dataEficacia);
       setRenovacaoPermitida(editingContract.renovacaoPermitida);
       setModalidadeRenovacao(editingContract.modalidadeRenovacao);
@@ -236,9 +284,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     // Novo contrato decorrente de negociação tem tramitação própria a partir de "Solicitação pendente"
     setSituacao(originContract ? 'Solicitação pendente' : 'Em elaboração');
     setResponsavelJuridico('Renata Moura');
-    setDataInicio(REFERENCE_TODAY);
-    setDataTermino('2027-12-08');
-    setPrazoMeses(12);
+    alterarVigencia(REFERENCE_TODAY, '2027-12-08');
     setDataEficacia(REFERENCE_TODAY);
     setDataBaseReajuste('2027-12-09');
     setModalidadeRenovacao('Mediante aditivo expresso');
@@ -273,6 +319,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setDescricaoFormal(originContract.descricaoFormal);
       setEscopoContratado(originContract.escopoContratado);
       setValorTotal(originContract.valorTotal);
+      setTotaisOrigem(originContract.totaisPorMoeda);
       setPrincipaisCondicoesPagamento(originContract.principaisCondicoesPagamento);
       setInformacoesComerciaisResumo(`Novo contrato originado do contrato anterior ${originContract.numero}.`);
       setItens(originContract.itens);
@@ -295,6 +342,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         setDescricaoFormal('');
         setEscopoContratado('');
         setValorTotal(0);
+        setTotaisOrigem(undefined);
+        setConferencia(undefined);
         setItens([]);
       }
     } else {
@@ -318,6 +367,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setDescricaoFormal('');
       setEscopoContratado('');
       setValorTotal(0);
+      setTotaisOrigem(undefined);
+      setConferencia(undefined);
       setPrincipaisCondicoesPagamento('Faturamento mensal em 30 dias após aprovação técnica');
       setInformacoesComerciaisResumo('');
       setItens([
@@ -384,7 +435,21 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       return;
     }
 
-    const rep1: LegalRepresentative[] = repContratanteNome.trim()
+    // Com signatários recebidos do CRM, os representantes do contratante são os confirmados na conferência
+    if (
+      assinaturaBloqueadaPorSignatarios(
+        { situacao: editingContract?.situacao || 'Em elaboração', conferenciaSignatarios: conferencia },
+        situacao
+      )
+    ) {
+      setError('Confirme os signatários do contratante (recebidos do CRM) antes da etapa de assinatura.');
+      return;
+    }
+    const rep1: LegalRepresentative[] = conferencia
+      ? conferencia.situacao === 'Confirmado'
+        ? representantesDaConferencia(conferencia)
+        : []
+      : repContratanteNome.trim()
       ? [{ nome: repContratanteNome.trim(), cargo: repContratanteCargo.trim(), cpfMascarado: '***.000.000-**', tipo: 'Signatário' }]
       : [];
     const rep2: LegalRepresentative[] = repContratadaNome.trim()
@@ -392,6 +457,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       : [];
 
     const validItens = itens.filter((i) => i.descricao.trim() !== '');
+    if (tipoParte === 'Fornecedor' && validItens.some((i) => !(i.quantidade >= 1))) {
+      setError('Informe a quantidade (mínimo 1) de todos os itens do contrato.');
+      return;
+    }
     const computedValue =
       tipoParte === 'Fornecedor' && validItens.length > 0
         ? calculateProposalItemsTotal(validItens, 0)
@@ -428,11 +497,13 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       contratadaCnpj,
       representantesContratante: rep1,
       representantesContratada: rep2,
+      conferenciaSignatarios: conferencia,
       titulo: titulo.trim(),
       descricaoFormal: descricaoFormal.trim() || titulo.trim(),
       escopoContratado: escopoContratado.trim() || titulo.trim(),
       valorTotal: computedValue,
-      valorMensalEstimado: prazoMeses > 0 ? computedValue / prazoMeses : undefined,
+      totaisPorMoeda: totaisOrigem,
+      valorMensalEstimado: Number(prazoMeses) > 0 ? computedValue / Number(prazoMeses) : undefined,
       principaisCondicoesPagamento,
       informacoesComerciaisResumo,
       itens: validItens,
@@ -462,7 +533,6 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       // com o cadastro pendente até o Jurídico assumi-los e salvar o cadastro.
       cadastroConcluido: editingContract ? true : undefined,
     });
-
     onClose();
     if (!editingContract && saved) {
       openContract(saved.id);
@@ -503,7 +573,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           <div className="mr-auto text-sm text-muted-foreground">
             Valor contratual:{' '}
             <span className="font-mono font-semibold text-foreground tabular-nums">
-              {formatCurrency(valorTotal)}
+              {formatarTotaisPorMoeda(totaisDoContrato({ valorTotal, totaisPorMoeda: totaisOrigem }))}
             </span>
           </div>
           <button
@@ -689,13 +759,22 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             </label>
             <label className="block">
               <span className="text-xs font-medium text-foreground">Valor total (R$)</span>
-              <input
-                type="number"
-                step="0.01"
+              <CampoNumerico
+                formato="moeda"
+                zeroComoVazio
+                placeholder="R$ 0,00"
                 value={valorTotal}
-                onChange={(e) => setValorTotal(Number(e.target.value) || 0)}
+                onValueChange={(n) => setValorTotal(n ?? 0)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
+              {temMoedaEstrangeira(totaisOrigem) && (
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  Soma só dos itens em reais. Itens da proposta em outra moeda, sem conversão:{' '}
+                  <span className="font-mono font-medium text-foreground">
+                    {formatarTotaisPorMoeda((totaisOrigem || []).filter((t) => t.moeda !== 'BRL'))}
+                  </span>
+                </span>
+              )}
             </label>
           </div>
         </section>
@@ -722,22 +801,28 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 placeholder="CNPJ"
                 className="w-full px-2.5 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
               />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={repContratanteNome}
-                  onChange={(e) => setRepContratanteNome(e.target.value)}
-                  placeholder="Signatário"
-                  className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
-                />
-                <input
-                  type="text"
-                  value={repContratanteCargo}
-                  onChange={(e) => setRepContratanteCargo(e.target.value)}
-                  placeholder="Cargo"
-                  className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
-                />
-              </div>
+              {conferencia ? (
+                <div className="text-xs text-muted-foreground">
+                  Signatários: {conferencia.signatarios.length} indicado(s) pelo Comercial, em conferência abaixo.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={repContratanteNome}
+                    onChange={(e) => setRepContratanteNome(e.target.value)}
+                    placeholder="Signatário"
+                    className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
+                  />
+                  <input
+                    type="text"
+                    value={repContratanteCargo}
+                    onChange={(e) => setRepContratanteCargo(e.target.value)}
+                    placeholder="Cargo"
+                    className="px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="p-3 bg-muted/50 border border-border rounded-lg space-y-2.5">
@@ -774,6 +859,15 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               </div>
             </div>
           </div>
+          {conferencia && (
+            <ConferenciaDeSignatarios
+              conferencia={conferencia}
+              cliente={clients.find((c) => c.id === clienteId)}
+              // Depois da etapa de assinatura a conferência fica só para consulta
+              somenteLeitura={Boolean(editingContract) && !ETAPAS_QUE_RECEBEM_ATUALIZACAO.includes(editingContract!.situacao)}
+              onChange={setConferencia}
+            />
+          )}
         </section>
 
         {/* Objeto & Condições comerciais resumidas */}
@@ -884,13 +978,12 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     placeholder="Descrição do item / serviço"
                     className="md:col-span-4 px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
                   />
-                  <input
-                    type="number"
+                  <CampoNumerico
                     min={1}
+                    zeroComoVazio
+                    aria-label="Quantidade"
                     value={it.quantidade}
-                    onChange={(e) =>
-                      handleSupplierItemUpdate(idx, { quantidade: Math.max(1, Number(e.target.value)) })
-                    }
+                    onValueChange={(n) => handleSupplierItemUpdate(idx, { quantidade: n ?? 0 })}
                     className="md:col-span-1 px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                   />
                   <input
@@ -899,14 +992,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     onChange={(e) => handleSupplierItemUpdate(idx, { unidade: e.target.value })}
                     className="md:col-span-1 px-2 py-1.5 text-xs bg-card border border-input rounded-lg"
                   />
-                  <input
-                    type="number"
+                  <CampoNumerico
+                    formato="moeda"
                     min={0}
-                    step="0.01"
+                    zeroComoVazio
+                    placeholder="R$ 0,00"
+                    aria-label="Valor unitário"
                     value={it.valorUnitario}
-                    onChange={(e) =>
-                      handleSupplierItemUpdate(idx, { valorUnitario: Number(e.target.value) || 0 })
-                    }
+                    onValueChange={(n) => handleSupplierItemUpdate(idx, { valorUnitario: n ?? 0 })}
                     className="md:col-span-2 px-2 py-1.5 text-xs font-mono bg-card border border-input rounded-lg"
                   />
                   <select
@@ -951,7 +1044,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               <input
                 type="date"
                 value={dataInicio}
-                onChange={(e) => setDataInicio(e.target.value)}
+                onChange={(e) => alterarVigencia(e.target.value, dataTermino)}
                 className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
@@ -960,17 +1053,16 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               <input
                 type="date"
                 value={dataTermino}
-                onChange={(e) => setDataTermino(e.target.value)}
+                onChange={(e) => alterarVigencia(dataInicio, e.target.value)}
                 className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
               />
             </label>
             <label className="block">
               <span className="text-xs font-medium text-foreground">Prazo (meses)</span>
-              <input
-                type="number"
+              <CampoNumerico
                 min={0}
                 value={prazoMeses}
-                onChange={(e) => setPrazoMeses(Math.max(0, Number(e.target.value) || 0))}
+                onValueChange={setPrazoMeses}
                 className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
               />
             </label>
@@ -1012,11 +1104,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             </label>
             <label className="block">
               <span className="text-xs font-medium text-foreground">Antecedência (dias)</span>
-              <input
-                type="number"
+              <CampoNumerico
                 min={0}
                 value={prazoAntecedenciaDias}
-                onChange={(e) => setPrazoAntecedenciaDias(Math.max(0, Number(e.target.value) || 0))}
+                onValueChange={setPrazoAntecedenciaDias}
                 className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
               />
             </label>
