@@ -27,6 +27,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
+import { CampoNumerico } from '../ui/CampoNumerico';
 import { CartaoDeNumero } from '../ui/CartaoDeNumero';
 import { TomDoSelo } from '../ui/Selo';
 import { Aba, Cabecalho, SubAba } from '../layout/Cabecalho';
@@ -171,7 +172,7 @@ export const ControlView: React.FC = () => {
   const [selectedDoc, setSelectedDoc] = useState<ControlledDocument | null>(null);
   const [selectedObligation, setSelectedObligation] = useState<ContractObligation | null>(null);
   const [editingAdj, setEditingAdj] = useState<ContractAdjustment | null>(null);
-  const [adjPerc, setAdjPerc] = useState('4.85');
+  const [adjPerc, setAdjPerc] = useState<number | null>(4.85);
   const [adjStatus, setAdjStatus] = useState<AdjustmentStatus>('Concluído');
 
   const partyContracts = useMemo(
@@ -865,7 +866,7 @@ export const ControlView: React.FC = () => {
                                   type="button"
                                   onClick={() => {
                                     setEditingAdj(adj);
-                                    setAdjPerc('4.85');
+                                    setAdjPerc(4.85);
                                     setAdjStatus('Concluído');
                                   }}
                                   className="px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12"
@@ -1614,7 +1615,7 @@ export const ControlView: React.FC = () => {
               type="button"
               onClick={() => {
                 if (!editingAdj) return;
-                const perc = parseFloat(adjPerc) || 0;
+                const perc = adjPerc ?? 0;
                 updateAdjustment(editingAdj.id, {
                   situacao: adjStatus,
                   percentualAplicado: perc,
@@ -1641,11 +1642,11 @@ export const ControlView: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-xs font-medium text-foreground">Percentual (%)</span>
-                <input
-                  type="number"
-                  step="0.01"
+                <CampoNumerico
+                  formato="decimal"
+                  passo={0.01}
                   value={adjPerc}
-                  onChange={(e) => setAdjPerc(e.target.value)}
+                  onValueChange={setAdjPerc}
                   className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
                 />
               </label>

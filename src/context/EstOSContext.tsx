@@ -5,6 +5,7 @@ import {
   AttachmentFile,
   Client,
   ClosureChecklistTemplateItem,
+  ContactPerson,
   CommercialActivity,
   Contract,
   ContractAddendum,
@@ -12,6 +13,7 @@ import {
   ContractClosureChecklistItem,
   ContractObligation,
   ContractStatus,
+  ContractTratativa,
   ControlledDocument,
   ControlledDocStatus,
   EstOSEquipment,
@@ -36,16 +38,20 @@ import {
   SEED_OPPORTUNITIES,
   SEED_PROPOSALS,
   SEED_SUPPLIERS,
+  SEED_TRATATIVAS_DE_EXEMPLO,
   SEED_USERS,
 } from '../data/seedData';
 import {
-  calculateProposalItemsTotal,
+  formatarTotaisPorMoeda,
   formatCurrency,
   formatDateBR,
   formatDateTimeBR,
   getContractDisplayCode,
   GROUP_COMPANIES,
+  nowTimestamp,
   REFERENCE_TODAY,
+  totaisPorMoeda,
+  totalEmReais,
 } from '../utils/formatters';
 import { cadastroPendente, estaEmPendentes, secaoDoContrato } from '../utils/situacoesDoContrato';
 import {
@@ -55,6 +61,17 @@ import {
   proximaVersao,
 } from '../utils/versoesDaProposta';
 import { situacaoDoDocumento } from '../utils/prazosDeControle';
+import { copiarItens } from '../utils/custosDaProposta';
+import {
+  assinaturaBloqueadaPorSignatarios,
+  contatoDuplicado,
+  ETAPAS_QUE_RECEBEM_ATUALIZACAO,
+  mesmosSignatarios,
+  nomesDosSignatarios,
+  receberSignatarios,
+  signatariosCorrigidosPeloJuridico,
+  signatariosDoCliente,
+} from '../utils/signatarios';
 
 interface ToastMessage {
   id: string;
@@ -134,6 +151,11 @@ interface EstOSContextValue extends EstOSState {
 
   // Client & Supplier & Opportunity CRUD
   saveClient: (client: Omit<Client, 'id' | 'historico'> & { id?: string }) => Client;
+  // Contato novo na base do próprio cliente (cadastro único; recusa duplicidade)
+  addClientContact: (
+    clientId: string,
+    dados: Omit<ContactPerson, 'id' | 'principal'>
+  ) => { ok: boolean; contato?: ContactPerson; motivo?: string };
   saveSupplier: (supplier: Omit<Supplier, 'id' | 'historico'> & { id?: string }) => Supplier;
   addOpportunity: (opp: Omit<Opportunity, 'id' | 'codigo'>) => Opportunity;
 
@@ -158,6 +180,7 @@ interface EstOSContextValue extends EstOSState {
   assumeContractRequest: (contractId: string) => void;
   addContractComplementaryPending: (contractId: string, descricao: string) => void;
   toggleContractComplementaryPending: (contractId: string, pendingId: string) => void;
+  addContractTratativa: (contractId: string, descricao: string) => void;
   concludeCommercialActivity: (atividadeId: string, resposta: string) => void;
   sendContractToRenegotiation: (contractId: string, motivo: string, justificativa: string) => void;
 
@@ -307,6 +330,8 @@ function migrarEstadoSalvo(saved: EstOSState): EstOSState {
             ),
           }
         : {}),
+      // Tratativas de exemplo só entram em contrato que ainda não tem nenhuma (não substituem registros reais)
+      tratativas: c.tratativas ?? SEED_TRATATIVAS_DE_EXEMPLO[c.id],
       aditivos: (c.aditivos ?? []).map((a) => ({
         ...a,
         situacaoFormalizacao: SITUACAO_ANTIGA_DO_ADITIVO[a.situacaoFormalizacao] ?? a.situacaoFormalizacao,
@@ -316,13 +341,6 @@ function migrarEstadoSalvo(saved: EstOSState): EstOSState {
 }
 
 const EstOSContext = createContext<EstOSContextValue | null>(null);
-
-function nowTimestamp(): string {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${REFERENCE_TODAY} ${hh}:${mm}`;
-}
 
 // Evita ponto duplo ao encaixar um texto digitado no meio de uma frase do histórico
 const semPontoFinal = (texto: string): string => texto.trim().replace(/[.\s]+$/, '');
@@ -512,6 +530,14 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         'O Comercial acompanha a situação do contrato pela proposta. Cadastro, complementação e edição são feitos pelo Jurídico.',
     });
 
+  const avisarSignatariosPendentes = () =>
+    notify({
+      type: 'warning',
+      title: 'Signatários não confirmados',
+      description:
+        'Confirme os signatários do cliente no cadastro do contrato antes de seguir para a etapa de assinatura.',
+    });
+
   const openContract = (contractId: string) => {
     if (!podeOperarContratos) {
       avisarAcessoRestrito();
@@ -619,6 +645,53 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return newClient;
   };
 
+  // Inclusão de um contato na base do cliente a partir da proposta: não altera os contatos existentes
+  const addClientContact: EstOSContextValue['addClientContact'] = (clientId, dados) => {
+    const cliente = state.clients.find((c) => c.id === clientId);
+    if (!cliente) return { ok: false, motivo: 'Cliente não encontrado.' };
+    const nome = dados.nome.trim();
+    if (!nome) return { ok: false, motivo: 'Informe o nome do contato.' };
+    const duplicado = contatoDuplicado(cliente.contatos, dados);
+    if (duplicado) {
+      return {
+        ok: false,
+        motivo: `Já existe um contato deste cliente com o mesmo ${duplicado.campo}: ${duplicado.contato.nome}. Selecione-o na lista de signatários.`,
+      };
+    }
+    const contato: ContactPerson = {
+      id: uid('c'),
+      nome,
+      cargo: dados.cargo.trim(),
+      email: dados.email.trim(),
+      telefone: dados.telefone.trim(),
+      cpf: dados.cpf?.trim() || undefined,
+      principal: cliente.contatos.length === 0,
+    };
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === clientId
+          ? {
+              ...c,
+              contatos: [...c.contatos, contato],
+              historico: [
+                {
+                  id: uid('h'),
+                  data: nowTimestamp(),
+                  usuario: currentUser.nome,
+                  acao: 'Contato cadastrado pela proposta comercial',
+                  detalhe: `${contato.nome}${contato.cargo ? ` · ${contato.cargo}` : ''}`,
+                },
+                ...c.historico,
+              ],
+            }
+          : c
+      ),
+    }));
+    notify({ type: 'success', title: 'Contato cadastrado no cliente', description: `${contato.nome} · ${cliente.razaoSocial}` });
+    return { ok: true, contato };
+  };
+
   const saveSupplier = (payload: Omit<Supplier, 'id' | 'historico'> & { id?: string }): Supplier => {
     if (payload.id) {
       let updatedSupplier!: Supplier;
@@ -677,8 +750,16 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return created;
   };
 
-  const saveProposal: EstOSContextValue['saveProposal'] = (payload) => {
-    const total = calculateProposalItemsTotal(payload.itens, payload.descontoGeralPercentual);
+  const saveProposal: EstOSContextValue['saveProposal'] = (dadosRecebidos) => {
+    // RN10: só contatos do cliente da proposta, com os dados atuais do cadastro do contato
+    const signatarios = signatariosDoCliente(
+      dadosRecebidos.signatarios,
+      state.clients.find((c) => c.id === dadosRecebidos.clienteId)
+    );
+    const payload = { ...dadosRecebidos, signatarios };
+    // Valor numérico único = só os itens em BRL; os totais por moeda acompanham a versão (sem conversão)
+    const total = totalEmReais(payload.itens, payload.descontoGeralPercentual);
+    const totais = totaisPorMoeda(payload.itens, payload.descontoGeralPercentual);
     if (payload.id) {
       const atual = state.proposals.find((p) => p.id === payload.id);
       // RN01: a versão devolvida pelo Jurídico (ou cancelada) não pode ser editada diretamente
@@ -691,6 +772,19 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return atual;
       }
       let updated!: Proposal;
+      const timestamp = nowTimestamp();
+      const signatariosMudaram = Boolean(atual) && !mesmosSignatarios(atual?.signatarios, signatarios);
+      // Atualização dos signatários pelo Comercial: chega ao contrato vinculado enquanto o Jurídico não
+      // corrigiu nem confirmou a lista, para nova conferência (sem criar outra associação)
+      const contratoAtualizado = state.contracts.find(
+        (c) =>
+          c.propostaOrigemId === payload.id &&
+          ETAPAS_QUE_RECEBEM_ATUALIZACAO.includes(c.situacao) &&
+          c.conferenciaSignatarios?.situacao !== 'Confirmado' &&
+          !signatariosCorrigidosPeloJuridico(c.conferenciaSignatarios) &&
+          signatarios.length > 0 &&
+          !mesmosSignatarios(c.conferenciaSignatarios?.recebidos, signatarios)
+      );
       setState((prev) => ({
         ...prev,
         proposals: prev.proposals.map((p) => {
@@ -703,17 +797,64 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             versao: p.versao,
             // O bloco Versionamento acompanha o valor e a situação da versão ativa
             versoes: p.versoes.map((v) =>
-              v.versao === p.versao ? { ...v, valorTotal: total, situacao: payload.situacao } : v
+              v.versao === p.versao ? { ...v, valorTotal: total, totaisPorMoeda: totais, situacao: payload.situacao } : v
             ),
             historico: [
-              { id: uid('hp'), data: nowTimestamp(), usuario: currentUser.nome, acao: `Proposta editada (${p.versao})`, detalhe: `Valor atual: R$ ${total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` },
+              ...(signatariosMudaram
+                ? [
+                    {
+                      id: uid('hp'),
+                      data: timestamp,
+                      usuario: currentUser.nome,
+                      acao: `Signatários do cliente atualizados (${p.versao})`,
+                      detalhe: `${nomesDosSignatarios(signatarios)}${
+                        contratoAtualizado ? ` · Enviados ao Jurídico para nova conferência (${getContractDisplayCode(contratoAtualizado)}).` : ''
+                      }`,
+                    },
+                  ]
+                : []),
+              { id: uid('hp'), data: timestamp, usuario: currentUser.nome, acao: `Proposta editada (${p.versao})`, detalhe: `Valor atual: ${formatarTotaisPorMoeda(totais)}` },
               ...p.historico,
             ],
           };
           return updated;
         }),
+        contracts: contratoAtualizado
+          ? prev.contracts.map((c) => {
+              if (c.id !== contratoAtualizado.id) return c;
+              const origem = `${atual?.numero || ''} ${atual?.versao || ''}`.trim();
+              return {
+                ...c,
+                conferenciaSignatarios: receberSignatarios(
+                  signatarios,
+                  origem,
+                  currentUser.nome,
+                  timestamp,
+                  'Signatários atualizados pelo Comercial',
+                  c.conferenciaSignatarios
+                ),
+                historico: [
+                  {
+                    id: uid('hc'),
+                    data: timestamp,
+                    usuario: currentUser.nome,
+                    acao: 'Signatários do cliente atualizados pelo Comercial',
+                    detalhe: `${origem} · ${nomesDosSignatarios(signatarios)}. Aguardando nova conferência do Jurídico; os dados anteriores ficam no histórico da conferência.`,
+                  },
+                  ...c.historico,
+                ],
+              };
+            })
+          : prev.contracts,
       }));
       notify({ type: 'success', title: 'Proposta atualizada', description: updated?.numero || payload.titulo });
+      if (contratoAtualizado) {
+        notify({
+          type: 'info',
+          title: 'Signatários enviados ao Jurídico',
+          description: `${getContractDisplayCode(contratoAtualizado)}: nova conferência dos signatários.`,
+        });
+      }
       return updated;
     }
 
@@ -733,6 +874,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           data: REFERENCE_TODAY,
           usuario: currentUser.nome,
           valorTotal: total,
+          totaisPorMoeda: totais,
           situacao: payload.situacao,
           resumoAlteracao: 'Emissão inicial da proposta comercial.',
         },
@@ -810,10 +952,16 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       clienteId: p.clienteId,
       oportunidadeId: p.oportunidadeId,
       empresaFornecedora: p.empresaFornecedora,
+      signatarios: signatariosDoCliente(
+        dados.signatarios,
+        state.clients.find((c) => c.id === p.clienteId)
+      ),
     };
     const resumo = descreverAlteracoes(anterior, novosDados, p.versao);
-    const totalAnterior = calculateProposalItemsTotal(anterior.itens, anterior.descontoGeralPercentual);
-    const total = calculateProposalItemsTotal(novosDados.itens, novosDados.descontoGeralPercentual);
+    const totalAnterior = totalEmReais(anterior.itens, anterior.descontoGeralPercentual);
+    const totaisAnterior = totaisPorMoeda(anterior.itens, anterior.descontoGeralPercentual);
+    const total = totalEmReais(novosDados.itens, novosDados.descontoGeralPercentual);
+    const totais = totaisPorMoeda(novosDados.itens, novosDados.descontoGeralPercentual);
     const versoesAnteriores = p.versoes.some((v) => v.versao === p.versao)
       ? p.versoes
       : [
@@ -822,6 +970,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             data: p.dataEmissao,
             usuario: p.responsavelComercial,
             valorTotal: totalAnterior,
+            totaisPorMoeda: totaisAnterior,
             situacao: p.situacao,
             resumoAlteracao: 'Versão registrada antes do versionamento.',
           },
@@ -838,12 +987,13 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           data: REFERENCE_TODAY,
           usuario: currentUser.nome,
           valorTotal: total,
+          totaisPorMoeda: totais,
           situacao: 'Em elaboração',
           resumoAlteracao: resumo,
         },
         // A versão anterior fica com a situação final, o valor e todos os dados que tinha
         ...versoesAnteriores.map((v) =>
-          v.versao === p.versao ? { ...v, situacao: p.situacao, valorTotal: totalAnterior, dados: anterior } : v
+          v.versao === p.versao ? { ...v, situacao: p.situacao, valorTotal: totalAnterior, totaisPorMoeda: totaisAnterior, dados: anterior } : v
         ),
       ],
       historico: [
@@ -978,7 +1128,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Atualiza o contrato congelado com a nova versão da proposta, sem criar outro registro
   const receiveRenegotiatedProposal = (prop: Proposal, contrato: Contract) => {
-    const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
+    // "Valor total" do contrato = só os itens em BRL; as demais moedas seguem em totaisPorMoeda, sem conversão
+    const total = totalEmReais(prop.itens, prop.descontoGeralPercentual);
+    const totais = totaisPorMoeda(prop.itens, prop.descontoGeralPercentual);
     const timestamp = nowTimestamp();
     const codigo = getContractDisplayCode(contrato);
     const versaoAnterior = contrato.propostaVersaoAprovada || '—';
@@ -1031,14 +1183,27 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         responsavelComercialOrigem: prop.responsavelComercial,
         titulo: prop.titulo,
         valorTotal: total,
+        totaisPorMoeda: totais,
         principaisCondicoesPagamento: commercialConditions,
         informacoesComerciaisResumo: commercialSummaryParts.join(' · '),
         prazosEntregaComercial: prop.prazosEntrega || undefined,
         garantiasComercial: prop.garantias || undefined,
-        itens: prop.itens.map((it) => ({ ...it })),
+        itens: copiarItens(prop.itens, prop.empresaFornecedora),
         arquivos: [...novosAnexos, ...atual.arquivos],
+        // Signatários da versão renegociada substituem os anteriores (mesma associação, histórico preservado)
+        conferenciaSignatarios:
+          prop.signatarios && prop.signatarios.length > 0
+            ? receberSignatarios(
+                prop.signatarios,
+                `${prop.numero} ${prop.versao}`,
+                currentUser.nome,
+                timestamp,
+                'Signatários recebidos da proposta renegociada',
+                atual.conferenciaSignatarios
+              )
+            : atual.conferenciaSignatarios,
         versoesPropostaRecebidas: [
-          { versao: prop.versao, data: timestamp, usuario: currentUser.nome, valorTotal: total },
+          { versao: prop.versao, data: timestamp, usuario: currentUser.nome, valorTotal: total, totaisPorMoeda: totais },
           ...recebidas,
         ],
         congelamentos: (atual.congelamentos || []).map((p) =>
@@ -1122,7 +1287,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const client = state.clients.find((c) => c.id === prop.clienteId);
     const opp = state.opportunities.find((o) => o.id === prop.oportunidadeId);
     const group = GROUP_COMPANIES[prop.empresaFornecedora];
-    const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
+    // "Valor total" do contrato = só os itens em BRL; as demais moedas seguem em totaisPorMoeda, sem conversão
+    const total = totalEmReais(prop.itens, prop.descontoGeralPercentual);
+    const totais = totaisPorMoeda(prop.itens, prop.descontoGeralPercentual);
     const timestamp = nowTimestamp();
 
     const approvalHistory = prop.historico.find((h) =>
@@ -1170,15 +1337,27 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       contratadaCnpj: group.cnpj,
       representantesContratante: [],
       representantesContratada: [],
+      // RN05: os signatários indicados pelo Comercial acompanham a solicitação, para conferência do Jurídico
+      conferenciaSignatarios:
+        prop.signatarios && prop.signatarios.length > 0
+          ? receberSignatarios(
+              prop.signatarios,
+              `${prop.numero} ${prop.versao}`,
+              currentUser.nome,
+              timestamp,
+              'Signatários recebidos do CRM'
+            )
+          : undefined,
       titulo: prop.titulo,
       descricaoFormal: prop.descricaoSolucao || '',
       escopoContratado: prop.descricaoSolucao || '',
       valorTotal: total,
+      totaisPorMoeda: totais,
       principaisCondicoesPagamento: commercialConditions,
       informacoesComerciaisResumo: commercialSummaryParts.join(' · '),
       prazosEntregaComercial: prop.prazosEntrega || undefined,
       garantiasComercial: prop.garantias || undefined,
-      itens: prop.itens.map((it) => ({ ...it })),
+      itens: copiarItens(prop.itens, prop.empresaFornecedora),
       dataInicio: '',
       dataTermino: '',
       prazoMeses: 0,
@@ -1210,7 +1389,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           acao: `Solicitação encaminhada do CRM (${requestCode})`,
           detalhe: `Origem: Proposta ${prop.numero} (${prop.versao})${
             opp ? ` · Oportunidade ${opp.codigo}` : ''
-          }. Status inicial: Solicitação pendente.`,
+          }. Status inicial: Solicitação pendente.${
+            prop.signatarios && prop.signatarios.length > 0
+              ? ` Signatários indicados pelo Comercial: ${nomesDosSignatarios(prop.signatarios)}.`
+              : ''
+          }`,
         },
       ],
     };
@@ -1398,6 +1581,26 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title: 'Informações pendentes com o Comercial',
       description: `${clean} · Atividade criada para ${responsavel}.`,
     });
+  };
+
+  // Tratativa do Jurídico: usuário e data/hora automáticos, descrição obrigatória, sempre acrescentada
+  // no topo sem alterar as anteriores. Não mexe em pendências, situação nem histórico do contrato.
+  const addContractTratativa = (contractId: string, descricao: string) => {
+    const clean = descricao.trim();
+    if (!clean) return;
+    const tratativa: ContractTratativa = {
+      id: uid('trt'),
+      data: nowTimestamp(),
+      usuario: currentUser.nome,
+      descricao: clean,
+    };
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) =>
+        c.id === contractId ? { ...c, tratativas: [tratativa, ...(c.tratativas || [])] } : c
+      ),
+    }));
+    notify({ type: 'success', title: 'Tratativa registrada', description: `${currentUser.nome} · ${formatDateTimeBR(tratativa.data)}` });
   };
 
   // Atendimento marcado pelo próprio Jurídico (mantido do protótipo), sincronizado com a atividade
@@ -1590,6 +1793,18 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const saveContract: EstOSContextValue['saveContract'] = (payload) => {
     if (!podeOperarContratos) {
       avisarAcessoRestrito();
+      return undefined;
+    }
+    // A confirmação dos signatários recebidos do CRM vem antes da etapa de assinatura
+    const registroAtual = payload.id ? state.contracts.find((c) => c.id === payload.id) : undefined;
+    if (
+      assinaturaBloqueadaPorSignatarios(
+        { situacao: registroAtual?.situacao || 'Em elaboração', conferenciaSignatarios: registroAtual?.conferenciaSignatarios },
+        payload.situacao,
+        'conferenciaSignatarios' in payload ? payload.conferenciaSignatarios : registroAtual?.conferenciaSignatarios
+      )
+    ) {
+      avisarSignatariosPendentes();
       return undefined;
     }
     if (payload.id) {
@@ -1817,6 +2032,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateContractStatus = (contractId: string, situacao: ContractStatus, note?: string) => {
     if (!podeOperarContratos) {
       avisarAcessoRestrito();
+      return;
+    }
+    const contratoAtual = state.contracts.find((c) => c.id === contractId);
+    if (contratoAtual && assinaturaBloqueadaPorSignatarios(contratoAtual, situacao)) {
+      avisarSignatariosPendentes();
       return;
     }
     let generatedCode: string | undefined;
@@ -2583,6 +2803,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         dismissToast,
         resetDemoData,
         saveClient,
+        addClientContact,
         saveSupplier,
         addOpportunity,
         saveProposal,
@@ -2594,6 +2815,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         assumeContractRequest,
         addContractComplementaryPending,
         toggleContractComplementaryPending,
+        addContractTratativa,
         concludeCommercialActivity,
         sendContractToRenegotiation,
         saveContract,

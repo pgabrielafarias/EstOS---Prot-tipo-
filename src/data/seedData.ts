@@ -4,6 +4,7 @@ import {
   Contract,
   ContractAdjustment,
   ContractObligation,
+  ContractTratativa,
   ControlledDocument,
   EstOSEquipment,
   Opportunity,
@@ -569,6 +570,37 @@ export const SEED_PROPOSALS: Proposal[] = [
   },
 ];
 
+// Tratativas demonstrativas (marcadas como exemplo), por contrato. Também entram nos dados já salvos
+// no navegador quando o contrato ainda não tem nenhuma tratativa.
+export const SEED_TRATATIVAS_DE_EXEMPLO: Record<string, ContractTratativa[]> = {
+  'ct-1': [
+    {
+      id: 'trt-ex-3',
+      data: '2026-12-11 15:20',
+      usuario: 'Renata Moura',
+      descricao:
+        'Contato por telefone com o financeiro da Logística Portuária Atlântico sobre o seguro garantia contratual (5%). O cliente informou que a apólice está em emissão pela seguradora e se comprometeu a enviar o documento até 18/12/2026.',
+      exemplo: true,
+    },
+    {
+      id: 'trt-ex-2',
+      data: '2026-12-08 10:05',
+      usuario: 'Thiago Ramos',
+      descricao:
+        'Reunião com a engenharia do cliente para alinhar a emissão da ART de instalação do scanner SVX 6040. Ficou definido que o responsável técnico enviará os dados da obra por e-mail para o registro.',
+      exemplo: true,
+    },
+    {
+      id: 'trt-ex-1',
+      data: '2026-12-01 09:40',
+      usuario: 'Beatriz Lima',
+      descricao:
+        'Enviado e-mail ao cliente solicitando a apólice do seguro garantia prevista no contrato e a confirmação do contato responsável pela instalação do equipamento.',
+      exemplo: true,
+    },
+  ],
+};
+
 export const SEED_CONTRACTS: Contract[] = [
   {
     id: 'ct-1',
@@ -631,6 +663,7 @@ export const SEED_CONTRACTS: Contract[] = [
       { id: 'hc-2', data: '2026-04-09 16:30', usuario: 'Beatriz Lima', acao: 'Minuta v2.0 revisada enviada para assinatura', detalhe: 'Situação alterada para Pendente de assinatura.' },
       { id: 'hc-3', data: '2026-04-18 14:15', usuario: 'Renata Moura', acao: 'Contrato assinado e ativado', detalhe: 'Situação alterada para Vigente.' },
     ],
+    tratativas: SEED_TRATATIVAS_DE_EXEMPLO['ct-1'],
   },
   {
     id: 'ct-2',

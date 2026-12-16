@@ -21,6 +21,18 @@ export interface ContactPerson {
   email: string;
   telefone: string;
   principal: boolean;
+  cpf?: string; // opcional; usado quando o contato é indicado como signatário
+}
+
+// Signatário indicado: vínculo com o contato do cliente (contatoId) e cópia dos dados no momento da
+// indicação. A cópia garante que mudanças posteriores no cadastro do contato não alterem o registro.
+export interface SignatarioIndicado {
+  contatoId: string;
+  nome: string;
+  cpf?: string;
+  email: string;
+  telefone: string;
+  cargo: string;
 }
 
 export interface HistoryLog {
@@ -88,6 +100,15 @@ export type ProposalStatus =
 
 export type ItemCategory = 'Produto' | 'Equipamento' | 'Serviço';
 
+// Moeda de negociação do item, pelo código ISO 4217.
+export type Moeda = 'BRL' | 'USD' | 'EUR' | 'GBP';
+
+// Total de uma moeda. Valores em moedas diferentes nunca são somados entre si.
+export interface TotalPorMoeda {
+  moeda: Moeda;
+  total: number;
+}
+
 export interface CommercialItem {
   id: string;
   categoria: ItemCategory;
@@ -96,7 +117,20 @@ export interface CommercialItem {
   unidade: string;
   valorUnitario: number;
   descontoPercentual: number;
+  moeda?: Moeda; // moeda do item; itens antigos sem moeda estão em BRL
   equipamentoEstOSId?: string; // optional link to EstOS equipment
+  coligada?: GroupCompany; // coligada responsável pelo fornecimento ou execução do item
+  custos?: CostComponent[]; // composição de custos do item (informação interna, não vai ao cliente)
+}
+
+// Componente de custo de um item da proposta. Herda a coligada do item.
+export interface CostComponent {
+  id: string;
+  categoria: string;
+  descricao: string;
+  quantidade: number;
+  unidade: string;
+  valorUnitario: number;
 }
 
 export interface AttachmentFile {
@@ -116,6 +150,7 @@ export interface ProposalVersionSnapshot {
   data: string;
   usuario: string;
   valorTotal: number;
+  totaisPorMoeda?: TotalPorMoeda[]; // totais por moeda; valorTotal guarda só a parte em BRL
   situacao: ProposalStatus;
   resumoAlteracao: string;
   dados?: ProposalVersionData; // dados comerciais da versão, guardados quando outra versão a substitui
@@ -141,6 +176,7 @@ export type ProposalVersionData = Pick<
   | 'garantias'
   | 'condicoesEspecificas'
   | 'arquivos'
+  | 'signatarios'
 >;
 
 export interface Proposal {
@@ -169,6 +205,8 @@ export interface Proposal {
   condicoesEspecificas: string;
   // E. Documentos
   arquivos: AttachmentFile[];
+  // Signatários do cliente indicados pelo Comercial (contatos do próprio cliente da proposta)
+  signatarios?: SignatarioIndicado[];
   versoes: ProposalVersionSnapshot[];
   motivoCancelamento?: string;
   historico: HistoryLog[];
@@ -209,6 +247,16 @@ export interface ContractComplementaryPending {
   respondidaPor?: string;
 }
 
+// Tratativa: registro de uma interação, comunicação ou providência do Jurídico sobre o contrato.
+// Independente das pendências; o histórico só cresce (nada é editado nem excluído).
+export interface ContractTratativa {
+  id: string;
+  data: string; // YYYY-MM-DD HH:mm
+  usuario: string;
+  descricao: string;
+  exemplo?: boolean; // registro demonstrativo do protótipo
+}
+
 // Atividade criada para o Comercial quando o Jurídico pede informações complementares.
 export interface CommercialActivity {
   id: string;
@@ -245,6 +293,7 @@ export interface ReceivedProposalVersion {
   data: string;
   usuario: string;
   valorTotal: number;
+  totaisPorMoeda?: TotalPorMoeda[];
 }
 
 export type ContinuityDecisionType =
@@ -383,6 +432,27 @@ export interface LegalRepresentative {
   cargo: string;
   cpfMascarado: string;
   tipo: 'Representante Legal' | 'Signatário' | 'Testemunha';
+  // Presentes quando o signatário veio do CRM e foi confirmado pelo Jurídico
+  contatoId?: string;
+  email?: string;
+  telefone?: string;
+}
+
+export type SituacaoConferenciaSignatarios = 'Aguardando confirmação' | 'Confirmado';
+
+// Conferência, pelo Jurídico, dos signatários do cliente indicados pelo Comercial na proposta.
+export interface ConferenciaSignatarios {
+  situacao: SituacaoConferenciaSignatarios;
+  // Como chegaram do CRM no último recebimento; nunca editados pelo Jurídico
+  recebidos: SignatarioIndicado[];
+  recebidosEm: string; // YYYY-MM-DD HH:mm
+  recebidosDe: string; // proposta e versão de origem (ex.: PROP-2026-0170 v1.0)
+  // Lista em conferência: igual à recebida ou com as correções do Jurídico
+  // (signatário incluído pelo Jurídico fora dos contatos do cliente tem contatoId "manual-…")
+  signatarios: SignatarioIndicado[];
+  confirmadoPor?: string;
+  confirmadoEm?: string;
+  historico: HistoryLog[]; // recebimentos, correções e confirmações (mais recente primeiro)
 }
 
 export interface EstOSEquipment {
@@ -427,12 +497,16 @@ export interface Contract {
   contratadaCnpj: string;
   representantesContratante: LegalRepresentative[];
   representantesContratada: LegalRepresentative[];
+  // Signatários do cliente recebidos da proposta, em conferência pelo Jurídico. Ao confirmar, viram
+  // os representantes do Contratante (cópia própria do contrato).
+  conferenciaSignatarios?: ConferenciaSignatarios;
   // Objeto contratual
   titulo: string;
   descricaoFormal: string;
   escopoContratado: string;
   // Condições comerciais
   valorTotal: number;
+  totaisPorMoeda?: TotalPorMoeda[]; // totais da proposta de origem por moeda; valorTotal guarda só a parte em BRL
   valorMensalEstimado?: number;
   principaisCondicoesPagamento: string;
   informacoesComerciaisResumo: string;
@@ -468,6 +542,8 @@ export interface Contract {
   // Renegociação: períodos de congelamento e versões da proposta recebidas
   congelamentos?: ContractFreezePeriod[];
   versoesPropostaRecebidas?: ReceivedProposalVersion[];
+  // Tratativas do Jurídico (mais recente primeiro)
+  tratativas?: ContractTratativa[];
   // Arquivos, Aditivos, Encerramento & Histórico
   arquivos: AttachmentFile[];
   aditivos: ContractAddendum[];

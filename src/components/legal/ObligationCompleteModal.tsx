@@ -4,6 +4,7 @@ import { useEstOS } from '../../context/EstOSContext';
 import { ContractObligation } from '../../types/estos';
 import { REFERENCE_TODAY } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { CampoNumerico } from '../ui/CampoNumerico';
 
 interface ObligationCompleteModalProps {
   open: boolean;
@@ -22,7 +23,7 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
   const [tipo, setTipo] = useState('Apólice de Seguro');
   const [numero, setNumero] = useState('');
   const [emissao, setEmissao] = useState(REFERENCE_TODAY);
-  const [validadeMeses, setValidadeMeses] = useState(12);
+  const [validadeMeses, setValidadeMeses] = useState<number | null>(12);
   const [vencimento, setVencimento] = useState('2027-12-09');
   const [arquivoNome, setArquivoNome] = useState('');
   const [necessitaBaixa, setNecessitaBaixa] = useState(true);
@@ -66,6 +67,10 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
         setError('Preencha o nome do documento, número de registro e o arquivo anexo simulado.');
         return;
       }
+      if (!validadeMeses) {
+        setError('Informe a validade do documento, em meses.');
+        return;
+      }
     }
 
     completeObligation(obligation.id, {
@@ -76,7 +81,7 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
             tipo,
             numero: numero.trim(),
             emissao,
-            validadeMeses: Number(validadeMeses) || 12,
+            validadeMeses: validadeMeses as number,
             vencimento,
             arquivoNome: arquivoNome.trim(),
             necessitaBaixaNoEncerramento: necessitaBaixa,
@@ -186,10 +191,9 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-xs font-medium text-foreground">Validade (meses)</span>
-                  <input
-                    type="number"
+                  <CampoNumerico
                     value={validadeMeses}
-                    onChange={(e) => setValidadeMeses(Number(e.target.value) || 12)}
+                    onValueChange={setValidadeMeses}
                     className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
                   />
                 </label>

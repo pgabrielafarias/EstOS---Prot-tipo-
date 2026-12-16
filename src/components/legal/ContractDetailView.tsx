@@ -8,13 +8,13 @@ import {
   ExternalLink,
   FilePlus2,
   FileText,
-  Inbox,
   Info,
   MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
   Snowflake,
+  Undo2,
   UserCheck,
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
@@ -28,13 +28,18 @@ import {
 } from '../../types/estos';
 import {
   daysUntil,
+  formatarTotaisPorMoeda,
   formatCurrency,
   formatDateBR,
   formatDateTimeBR,
   getContractDisplayCode,
   hasValidDate,
+  moedaDoItem,
+  totaisDaVersao,
+  totaisDoContrato,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Selo } from '../ui/Selo';
 import {
@@ -51,15 +56,18 @@ import {
   TOM_DA_SITUACAO_DO_PRAZO,
 } from '../../utils/prazosDeControle';
 import { Botao } from '../ui/Botao';
+import { CampoNumerico } from '../ui/CampoNumerico';
 import { CaminhoDeEtapas } from '../ui/CaminhoDeEtapas';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
 import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
+import { ConferenciaDeSignatarios } from './ConferenciaDeSignatarios';
 import { ContractFormModal } from './ContractFormModal';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
 import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
+import { TratativasDoContrato } from './TratativasDoContrato';
 import {
   cadastroPendente,
   contratoFinalizado,
@@ -86,20 +94,21 @@ const CONTRACT_STEPS: ContractStatus[] = FLUXO_PRINCIPAL.filter(
 
 const CONTRACT_FULL_STEPS: ContractStatus[] = FLUXO_PRINCIPAL;
 
-// Próxima etapa do fluxo principal enquanto o contrato está em Pendentes
-const PROXIMA_ETAPA_EM_PENDENTES: Partial<Record<ContractStatus, ContractStatus>> = {
-  'Em análise': 'Em elaboração',
-  'Em elaboração': 'Em análise do cliente',
-  'Em análise do cliente': 'Pendente de assinatura',
-};
+// O status muda só pelas ações do fluxo (sem lista de seleção). "Avançar" segue o fluxo principal até
+// Vigente; daí em diante o caminho é a Continuidade. "Solicitação pendente" sai por "Assumir".
+const ETAPAS_SEM_AVANCO_PELO_CABECALHO: ContractStatus[] = [
+  'Solicitação pendente',
+  'Vigente',
+  'Em encerramento',
+  'Encerrado',
+];
 
-const TITULO_DA_ETAPA_EM_PENDENTES: Partial<Record<ContractStatus, string>> = {
-  'Solicitação pendente': 'Solicitação recebida do CRM aguardando triagem jurídica',
-  'Em análise': 'Solicitação em análise e complementação jurídica',
-  'Informações pendentes': 'Aguardando informações complementares do Comercial',
-  Congelado: 'Contrato congelado aguardando renegociação da proposta',
-  'Em elaboração': 'Contrato em elaboração pelo Jurídico',
-  'Em análise do cliente': 'Minuta em análise do cliente',
+// Registro do avanço no histórico, nas etapas que já tinham texto próprio
+const NOTA_DO_AVANCO: Partial<Record<ContractStatus, string>> = {
+  'Em elaboração': 'Solicitação analisada pelo Jurídico e avançada para elaboração contratual.',
+  'Em análise do cliente': 'Minuta encaminhada para análise do cliente.',
+  'Pendente de assinatura':
+    'Análise do cliente concluída. Contrato transferido para Gestão de Contratos para assinatura.',
 };
 
 // Tramitação própria do termo aditivo, dentro da Gestão de Contratos
@@ -164,7 +173,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     addContractAttachment,
     addObligation,
     updateAdjustment,
-    notify,
   } = useEstOS();
 
   const contract = contracts.find((c) => c.id === contractId);
@@ -174,6 +182,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const [renegociacaoAberta, setRenegociacaoAberta] = useState(false);
   const [justificativaRenegociacao, setJustificativaRenegociacao] = useState('');
   const [motivoRenegociacao, setMotivoRenegociacao] = useState('');
+  const [retornoAberto, setRetornoAberto] = useState(false);
+  const [motivoRetorno, setMotivoRetorno] = useState('');
+  const [tentouRetornar, setTentouRetornar] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [continuityOpen, setContinuityOpen] = useState(false);
   const [closureOpen, setClosureOpen] = useState(false);
@@ -198,7 +209,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
 
   // Adjustment modal
   const [editingAdj, setEditingAdj] = useState<ContractAdjustment | null>(null);
-  const [adjPerc, setAdjPerc] = useState('4.85');
+  const [adjPerc, setAdjPerc] = useState<number | null>(4.85);
   const [adjStatus, setAdjStatus] = useState<ContractAdjustment['situacao']>('Concluído');
   const [adjObs, setAdjObs] = useState('');
 
@@ -269,8 +280,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
 
   const contractDocs = controlledDocs.filter((d) => d.contratoId === contract.id);
   const contractObligations = obligations.filter((o) => o.contratoId === contract.id);
-  const juridicoObligations = contractObligations.filter((o) => o.departamento === 'Jurídico');
-  const otherDeptObligations = contractObligations.filter((o) => o.departamento !== 'Jurídico');
   const contractAdjustments = adjustments.filter((a) => a.contratoId === contract.id);
   // Prazos de controle (reajuste, renovação, término) com a mesma regra da Gestão de Contratos
   const prazosDoContrato = prazosDeControle(contract, adjustments);
@@ -310,16 +319,29 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const isPreContractStage =
     contract.situacao === 'Solicitação pendente' || contract.situacao === 'Em análise';
   const emPendentes = estaEmPendentes(contract);
-  const proximaEtapa = PROXIMA_ETAPA_EM_PENDENTES[contract.situacao];
+  // Avançar e voltar só valem dentro do fluxo principal; interrupções (Informações pendentes,
+  // Congelado) e continuidade mudam por ações próprias.
+  const posicaoNoFluxo = activeSteps.indexOf(contract.situacao);
+  const proximaEtapa: ContractStatus | undefined =
+    posicaoNoFluxo >= 0 && !ETAPAS_SEM_AVANCO_PELO_CABECALHO.includes(contract.situacao)
+      ? activeSteps[posicaoNoFluxo + 1]
+      : undefined;
+  const etapaAnterior: ContractStatus | undefined =
+    posicaoNoFluxo > 0 &&
+    contract.situacao !== 'Em encerramento' &&
+    contract.situacao !== 'Encerrado' &&
+    activeSteps[posicaoNoFluxo - 1] !== 'Solicitação pendente'
+      ? activeSteps[posicaoNoFluxo - 1]
+      : undefined;
   const podeRenegociar =
     Boolean(originProposal) &&
     emPendentes &&
     contract.situacao !== 'Solicitação pendente' &&
     contract.situacao !== 'Congelado';
+  // Pendências ao Comercial: mesmas etapas em que o registro já era oferecido
+  const podeRegistrarPendencia =
+    emPendentes && contract.situacao !== 'Solicitação pendente' && contract.situacao !== 'Congelado';
   const congelamentoAtual = contract.situacao === 'Congelado' ? contract.congelamentos?.[0] : undefined;
-  const opcoesDeSituacao: ContractStatus[] = (isFromCrmIntake ? CONTRACT_FULL_STEPS : CONTRACT_STEPS).filter(
-    (s) => s !== 'Em encerramento' && s !== 'Encerrado'
-  );
 
   const tabs: Array<{ id: ContractTab; label: string; count?: number }> = [
     { id: 'resumo', label: 'Resumo' },
@@ -332,22 +354,31 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     { id: 'continuidade', label: 'Continuidade e aditivos', count: contract.aditivos.length },
   ];
 
-  const handleStatusChange = (nextStatus: ContractStatus) => {
-    if (nextStatus === 'Encerrado' && contract.situacao !== 'Encerrado') {
-      notify({
-        type: 'warning',
-        title: 'Encerramento exige processo formal',
-        description:
-          'Um contrato não pode ser encerrado diretamente. Utilize a opção Encerramento na análise de Continuidade e conclua o checklist obrigatório.',
-      });
-      setContinuityOpen(true);
+  const avancarEtapa = () => {
+    if (!proximaEtapa) return;
+    updateContractStatus(contract.id, proximaEtapa, NOTA_DO_AVANCO[proximaEtapa]);
+  };
+
+  const abrirRetorno = () => {
+    setMotivoRetorno('');
+    setTentouRetornar(false);
+    setRetornoAberto(true);
+  };
+
+  // Voltar uma etapa exige o motivo, que fica no histórico do contrato
+  const confirmarRetorno = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!etapaAnterior) return;
+    if (!motivoRetorno.trim()) {
+      setTentouRetornar(true);
       return;
     }
-    if (nextStatus === 'Em encerramento') {
-      setContinuityOpen(true);
-      return;
-    }
-    updateContractStatus(contract.id, nextStatus, 'Alteração manual da situação de formalização.');
+    updateContractStatus(
+      contract.id,
+      etapaAnterior,
+      `Etapa retornada de ${contract.situacao} para ${etapaAnterior}. Motivo: ${motivoRetorno.trim()}`
+    );
+    setRetornoAberto(false);
   };
 
   const handleAddObligationSubmit = (e: React.FormEvent) => {
@@ -371,7 +402,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const handleSaveAdj = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAdj) return;
-    const perc = parseFloat(adjPerc) || 0;
+    const perc = adjPerc ?? 0;
     const novoValor =
       adjStatus === 'Concluído'
         ? editingAdj.valorAnterior * (1 + perc / 100)
@@ -461,35 +492,40 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <span>Assumir solicitação</span>
               </Botao>
             )}
-            {!finalizado && (
-              <select
-                aria-label="Alterar situação de formalização"
-                value={contract.situacao}
-                onChange={(e) => handleStatusChange(e.target.value as ContractStatus)}
-                className="h-9 rounded-xl border border-input bg-card px-3 text-sm font-medium text-foreground"
-              >
-                {!opcoesDeSituacao.includes(contract.situacao) && contract.situacao !== 'Em encerramento' && (
-                  <option value={contract.situacao} disabled>
-                    {contract.situacao}
-                  </option>
-                )}
-                {opcoesDeSituacao.map((s) => (
-                  <option
-                    key={s}
-                    value={s}
-                    disabled={s === 'Solicitação pendente' && contract.situacao !== 'Solicitação pendente'}
-                  >
-                    {s}
-                  </option>
-                ))}
-                <option value="Em encerramento">Iniciar encerramento...</option>
-                <option value="Encerrado">Encerrar (via checklist)</option>
-              </select>
-            )}
+            {/* Sem lista de status: cada mudança acontece pela ação do fluxo correspondente */}
             <Botao variante="contorno" onClick={() => setEditOpen(true)}>
               <Pencil />
               <span>{isPreContractStage ? 'Complementar dados' : 'Editar'}</span>
             </Botao>
+            {podeRenegociar && (
+              <Botao
+                variante="contorno"
+                onClick={() => {
+                  setMotivoRenegociacao('');
+                  setJustificativaRenegociacao('');
+                  setRenegociacaoAberta(true);
+                }}
+              >
+                <Snowflake />
+                <span>Encaminhar para renegociação Comercial</span>
+              </Botao>
+            )}
+            {etapaAnterior && (
+              <Botao variante="contorno" onClick={abrirRetorno}>
+                <Undo2 />
+                <span>Voltar para {etapaAnterior}</span>
+              </Botao>
+            )}
+            {proximaEtapa && (
+              <Botao variante="principal" onClick={avancarEtapa}>
+                <span>
+                  Avançar para {proximaEtapa}
+                  {proximaEtapa === 'Em elaboração' && !contract.numero ? ' (gerar nº)' : ''}
+                  {proximaEtapa === 'Pendente de assinatura' ? ' (vai para Gestão)' : ''}
+                </span>
+                <ArrowRight />
+              </Botao>
+            )}
             {!finalizado && !emPendentes && (
               <Botao
                 variante="laranja" tamanho="grande"
@@ -542,7 +578,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         <div>
           <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Valor</div>
           <div className="text-sm font-mono font-semibold text-foreground mt-0.5 tabular-nums">
-            {formatCurrency(contract.valorTotal)}
+            {/* Valor total em reais e, abaixo, os totais em outras moedas vindos da proposta (sem conversão) */}
+            <ValoresPorMoeda totais={totaisDoContrato(contract)} />
           </div>
           <div className="text-xs text-muted-foreground font-mono tabular-nums truncate">
             {contract.valorMensalEstimado
@@ -610,239 +647,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       {/* TAB 1: RESUMO (Reference 1 layout) */}
       {activeTab === 'resumo' && (
         <div className="space-y-5">
-          {/* Área de trabalho do Jurídico enquanto o contrato está em Pendentes */}
-          {emPendentes && (
-            <div
-              className={`rounded-xl border p-5 space-y-4 ${
-                contract.situacao === 'Solicitação pendente' || contract.situacao === 'Informações pendentes'
-                  ? 'bg-atencao-suave/70 border-atencao/30'
-                  : contract.situacao === 'Congelado'
-                  ? 'bg-muted/60 border-border'
-                  : 'bg-primary/5 border-primary/20'
-              }`}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div
-                    className={`p-2 rounded-lg shrink-0 ${
-                      contract.situacao === 'Solicitação pendente' || contract.situacao === 'Informações pendentes'
-                        ? 'bg-atencao/15 text-atencao-forte'
-                        : contract.situacao === 'Congelado'
-                        ? 'bg-muted text-muted-foreground'
-                        : 'bg-primary/12 text-primary'
-                    }`}
-                  >
-                    {contract.situacao === 'Congelado' ? (
-                      <Snowflake className="w-5 h-5" />
-                    ) : (
-                      <Inbox className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-semibold text-foreground">
-                      {TITULO_DA_ETAPA_EM_PENDENTES[contract.situacao]}
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {contract.dataEncaminhamento
-                        ? `Encaminhada em ${formatDateTimeBR(contract.dataEncaminhamento)} por ${
-                            contract.responsavelEncaminhamento || 'Comercial'
-                          }. `
-                        : ''}
-                      {contract.dataAprovacaoProposta
-                        ? `Proposta aprovada em ${formatDateBR(contract.dataAprovacaoProposta)}.`
-                        : ''}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {contract.situacao === 'Solicitação pendente' ? (
-                    <button
-                      type="button"
-                      onClick={() => assumeContractRequest(contract.id)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>Assumir solicitação e iniciar análise</span>
-                    </button>
-                  ) : (
-                    <>
-                      {proximaEtapa && (
-                        <button
-                          type="button"
-                          onClick={() => setEditOpen(true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Complementar dados contratuais</span>
-                        </button>
-                      )}
-                      {podeRenegociar && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMotivoRenegociacao('');
-                            setJustificativaRenegociacao('');
-                            setRenegociacaoAberta(true);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
-                        >
-                          <Snowflake className="w-3.5 h-3.5" />
-                          <span>Encaminhar para renegociação Comercial</span>
-                        </button>
-                      )}
-                      {proximaEtapa && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateContractStatus(
-                              contract.id,
-                              proximaEtapa,
-                              proximaEtapa === 'Em elaboração'
-                                ? 'Solicitação analisada pelo Jurídico e avançada para elaboração contratual.'
-                                : proximaEtapa === 'Pendente de assinatura'
-                                ? 'Análise do cliente concluída. Contrato transferido para Gestão de Contratos para assinatura.'
-                                : 'Minuta encaminhada para análise do cliente.'
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
-                        >
-                          <span>
-                            Avançar para {proximaEtapa}
-                            {proximaEtapa === 'Em elaboração' && !contract.numero ? ' (gerar nº)' : ''}
-                            {proximaEtapa === 'Pendente de assinatura' ? ' (vai para Gestão)' : ''}
-                          </span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {contract.situacao === 'Informações pendentes' && (
-                <div className="text-xs text-atencao-forte">
-                  {openCommercialPendings.length} pendência(s) em aberto com o Comercial. Quando todas forem
-                  respondidas, o contrato volta automaticamente para{' '}
-                  <strong>{contract.situacaoAntesDaPendencia || 'Em análise'}</strong>.
-                </div>
-              )}
-
-              {congelamentoAtual && (
-                <div className="text-xs text-muted-foreground space-y-0.5">
-                  <div>
-                    Congelado em {formatDateTimeBR(congelamentoAtual.inicio)} por {congelamentoAtual.iniciadoPor}
-                    {congelamentoAtual.situacaoAnterior ? ` (estava em ${congelamentoAtual.situacaoAnterior})` : ''}.
-                    Proposta devolvida ao CRM como <strong>Necessário reavaliação</strong>.
-                  </div>
-                  {congelamentoAtual.motivo && <div>Motivo: {congelamentoAtual.motivo}</div>}
-                  <div>Justificativa: {congelamentoAtual.justificativa}</div>
-                  <div>
-                    A contagem do período fica suspensa. Quando o Comercial reencaminhar a proposta renegociada,
-                    este mesmo registro é atualizado e volta para Solicitação pendente.
-                  </div>
-                </div>
-              )}
-
-              {/* Commercial data received vs Legal complementation checklist */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="bg-card border border-border rounded-lg p-3.5 space-y-1.5">
-                  <div className="font-semibold text-foreground">
-                    Informações comerciais recebidas do CRM
-                  </div>
-                  <div className="text-muted-foreground">
-                    <strong>Proposta / Versão:</strong>{' '}
-                    {originProposal
-                      ? `${originProposal.numero} (${contract.propostaVersaoAprovada || originProposal.versao})`
-                      : '—'}
-                    {originOpportunity ? ` · Opp. ${originOpportunity.codigo}` : ''}
-                  </div>
-                  <div className="text-muted-foreground">
-                    <strong>Condições de pagamento:</strong>{' '}
-                    {contract.principaisCondicoesPagamento || 'Não informado na proposta'}
-                  </div>
-                  {contract.prazosEntregaComercial && (
-                    <div className="text-muted-foreground">
-                      <strong>Prazos de entrega:</strong> {contract.prazosEntregaComercial}
-                    </div>
-                  )}
-                  {contract.garantiasComercial && (
-                    <div className="text-muted-foreground">
-                      <strong>Garantias comerciais:</strong> {contract.garantiasComercial}
-                    </div>
-                  )}
-                </div>
-
-                <div className="bg-card border border-border rounded-lg p-3.5 space-y-2">
-                  <div className="font-semibold text-foreground">
-                    Complementações jurídicas pendentes (sem presunção automática)
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { label: 'Tipo contratual', ok: Boolean(contract.tipoContrato) },
-                      {
-                        label: 'Vigência (início/término)',
-                        ok: hasValidDate(contract.dataInicio) && hasValidDate(contract.dataTermino),
-                      },
-                      {
-                        label: 'Signatários',
-                        ok: contract.representantesContratante.length > 0,
-                      },
-                      { label: 'Gestor operacional', ok: Boolean(contract.gestorOperacional) },
-                      {
-                        label: 'Renovação / Reajuste',
-                        ok:
-                          contract.modalidadeRenovacao !== 'Não definido' ||
-                          contract.periodicidadeReajuste !== 'Não definido',
-                      },
-                    ].map((chk) => (
-                      <span
-                        key={chk.label}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs ${
-                          chk.ok
-                            ? 'bg-bom-suave text-bom-forte border-bom/25'
-                            : 'bg-muted/50 text-muted-foreground border-border'
-                        }`}
-                      >
-                        <span>{chk.ok ? '✓' : '○'}</span>
-                        <span>{chk.label}</span>
-                      </span>
-                    ))}
-                  </div>
-
-                  {/* Request complementation from Commercial */}
-                  {contract.situacao !== 'Congelado' && (
-                  <div className="pt-1 border-t border-border/60 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={newPendingDesc}
-                        onChange={(e) => setNewPendingDesc(e.target.value)}
-                        placeholder="Solicitar informação complementar ao Comercial..."
-                        className="flex-1 px-2.5 py-1.5 text-xs bg-muted/50 border border-input rounded-lg"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!newPendingDesc.trim()) return;
-                          addContractComplementaryPending(contract.id, newPendingDesc);
-                          setNewPendingDesc('');
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 shrink-0"
-                      >
-                        <MessageSquarePlus className="w-3.5 h-3.5" />
-                        <span>Registrar pendência</span>
-                      </button>
-                    </div>
-                  </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left column (Status do contrato + Objeto) */}
+          {/* Left column (Status do contrato + Tratativas + Objeto) */}
           <div className="lg:col-span-8 space-y-5">
             {/* Status stepper */}
             <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-4">
@@ -907,9 +713,36 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                     : isPreContractStage
                     ? 'A numeração definitiva do contrato (CT-2026-XXXX) é gerada automaticamente ao avançar para Em elaboração.'
                     : 'O vencimento da data não encerra o contrato automaticamente; o encerramento exige fluxo formal com checklist.'}
+
+                  {/* Avisos que ficavam no antigo bloco de análise: pendências em aberto e congelamento */}
+                  {contract.situacao === 'Informações pendentes' && (
+                    <p className="mt-1.5 text-atencao-forte">
+                      {openCommercialPendings.length} pendência(s) em aberto com o Comercial. Quando todas forem
+                      respondidas, o contrato volta automaticamente para{' '}
+                      <strong>{contract.situacaoAntesDaPendencia || 'Em análise'}</strong>.
+                    </p>
+                  )}
+                  {congelamentoAtual && (
+                    <div className="mt-1.5 space-y-0.5">
+                      <p>
+                        Congelado em {formatDateTimeBR(congelamentoAtual.inicio)} por {congelamentoAtual.iniciadoPor}
+                        {congelamentoAtual.situacaoAnterior ? ` (estava em ${congelamentoAtual.situacaoAnterior})` : ''}.
+                        Proposta devolvida ao CRM como <strong>Necessário reavaliação</strong>.
+                      </p>
+                      {congelamentoAtual.motivo && <p>Motivo: {congelamentoAtual.motivo}</p>}
+                      <p>Justificativa: {congelamentoAtual.justificativa}</p>
+                      <p>
+                        A contagem do período fica suspensa. Quando o Comercial reencaminhar a proposta renegociada,
+                        este mesmo registro é atualizado e volta para Solicitação pendente.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
+
+            {/* Tratativas do Jurídico (independentes das Pendências) */}
+            <TratativasDoContrato contract={contract} codigo={displayCode} />
 
             {/* Objeto */}
             <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-3">
@@ -963,6 +796,32 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   {pendenciasCount}
                 </span>
               </div>
+
+              {/* Solicitação de informação ao Comercial: opcional, quando o Jurídico precisar */}
+              {podeRegistrarPendencia && (
+                <div className="flex items-center gap-2 mb-2.5">
+                  <input
+                    type="text"
+                    aria-label="Informação a solicitar ao Comercial"
+                    value={newPendingDesc}
+                    onChange={(e) => setNewPendingDesc(e.target.value)}
+                    placeholder="Solicitar informação complementar ao Comercial..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-muted/50 border border-input rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newPendingDesc.trim()) return;
+                      addContractComplementaryPending(contract.id, newPendingDesc);
+                      setNewPendingDesc('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 shrink-0"
+                  >
+                    <MessageSquarePlus className="w-3.5 h-3.5" />
+                    <span>Registrar pendência</span>
+                  </button>
+                </div>
+              )}
 
               {(contract.pendenciasComercial || []).length > 0 && (
                 <div className="space-y-2 mb-2.5 text-xs">
@@ -1162,18 +1021,111 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       {/* TAB 2: DADOS CONTRATUAIS */}
       {activeTab === 'dados' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Referência comercial recebida do CRM (só leitura), separada do cadastro feito pelo Jurídico */}
+          {originProposal && (
+            <div className="lg:col-span-2 rounded-3xl border border-primary/20 bg-primary/5 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">Informações comerciais recebidas do CRM</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Referência da proposta aprovada. Não substitui os dados do cadastro contratual abaixo.
+                  </p>
+                </div>
+                <Selo tom="marca">Origem: CRM · somente leitura</Selo>
+              </div>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <dt className="text-muted-foreground">Proposta / Versão</dt>
+                  <dd className="mt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => openProposal(originProposal.id)}
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      <span className="font-mono">
+                        {originProposal.numero} ({contract.propostaVersaoAprovada || originProposal.versao})
+                      </span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Oportunidade</dt>
+                  <dd className="font-mono font-medium text-foreground mt-0.5">
+                    {originOpportunity ? originOpportunity.codigo : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Solicitação</dt>
+                  <dd className="font-medium text-foreground mt-0.5">
+                    <span className="font-mono">{contract.numeroSolicitacao || '—'}</span>
+                    {contract.dataEncaminhamento && (
+                      <span className="block text-muted-foreground font-normal">
+                        Encaminhada em {formatDateTimeBR(contract.dataEncaminhamento)} por{' '}
+                        {contract.responsavelEncaminhamento || 'Comercial'}
+                      </span>
+                    )}
+                    {contract.dataAprovacaoProposta && (
+                      <span className="block text-muted-foreground font-normal">
+                        Proposta aprovada em {formatDateBR(contract.dataAprovacaoProposta)}
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Condições de pagamento</dt>
+                  <dd className="font-medium text-foreground mt-0.5">
+                    {contract.principaisCondicoesPagamento || 'Não informado na proposta'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Prazos de entrega</dt>
+                  <dd className="font-medium text-foreground mt-0.5">
+                    {contract.prazosEntregaComercial || 'Não informado na proposta'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Garantias comerciais</dt>
+                  <dd className="font-medium text-foreground mt-0.5">
+                    {contract.garantiasComercial || 'Não informado na proposta'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
+          {originProposal && (
+            <div className="lg:col-span-2 -mb-2">
+              <h2 className="text-sm font-semibold text-foreground">Cadastro contratual</h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Dados preenchidos e complementados pelo Jurídico em "{isPreContractStage ? 'Complementar dados' : 'Editar'}".
+              </p>
+            </div>
+          )}
+
           <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-3">
             <h2 className="text-sm font-semibold text-foreground">Partes e Representantes Legais</h2>
             <div className="p-3 bg-muted/50 border border-border rounded-md text-xs space-y-1">
               <div className="font-semibold text-foreground">Contratante</div>
               <div className="text-foreground font-medium">{contract.contratanteNome}</div>
               <div className="font-mono text-muted-foreground">CNPJ: {contract.contratanteCnpj}</div>
-              {contract.representantesContratante.map((r, i) => (
-                <div key={i} className="text-muted-foreground pt-1">
-                  {r.tipo}: <strong>{r.nome}</strong> ({r.cargo})
-                </div>
-              ))}
+              {/* Com signatários recebidos do CRM, a lista e a situação aparecem na conferência abaixo */}
+              {!contract.conferenciaSignatarios &&
+                contract.representantesContratante.map((r, i) => (
+                  <div key={i} className="text-muted-foreground pt-1">
+                    {r.tipo}: <strong>{r.nome}</strong> ({r.cargo})
+                  </div>
+                ))}
             </div>
+            {contract.conferenciaSignatarios && (
+              <>
+                <ConferenciaDeSignatarios conferencia={contract.conferenciaSignatarios} somenteLeitura />
+                {contract.conferenciaSignatarios.situacao !== 'Confirmado' && (
+                  <p className="text-xs text-muted-foreground">
+                    A conferência é feita no cadastro do contrato, em "{isPreContractStage ? 'Complementar dados' : 'Editar'}".
+                  </p>
+                )}
+              </>
+            )}
             <div className="p-3 bg-muted/50 border border-border rounded-md text-xs space-y-1">
               <div className="font-semibold text-foreground">Contratada</div>
               <div className="text-foreground font-medium">{contract.contratadaNome}</div>
@@ -1309,8 +1261,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-2.5 px-4">Categoria</th>
                   <th className="py-2.5 px-4">Descrição / Equipamento EstOS</th>
+                  {/* Coligada por item, herdada da proposta (só quando os itens a trazem) */}
+                  {contract.itens.some((it) => it.coligada) && <th className="py-2.5 px-4">Coligada</th>}
                   <th className="py-2.5 px-4 text-right">Qtd</th>
                   <th className="py-2.5 px-4">UN</th>
+                  {/* Moeda por item, herdada da proposta (só quando os itens a trazem) */}
+                  {contract.itens.some((it) => it.moeda) && <th className="py-2.5 px-4">Moeda</th>}
                   <th className="py-2.5 px-4 text-right">Valor unitário</th>
                   <th className="py-2.5 px-4 text-right">Total</th>
                 </tr>
@@ -1331,13 +1287,19 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           </div>
                         )}
                       </td>
+                      {contract.itens.some((i) => i.coligada) && (
+                        <td className="py-2.5 px-4 text-xs text-foreground">{it.coligada || '—'}</td>
+                      )}
                       <td className="py-2.5 px-4 text-right tabular-nums">{it.quantidade}</td>
                       <td className="py-2.5 px-4 text-xs text-muted-foreground">{it.unidade}</td>
+                      {contract.itens.some((i) => i.moeda) && (
+                        <td className="py-2.5 px-4 text-xs text-foreground">{moedaDoItem(it)}</td>
+                      )}
                       <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
-                        {formatCurrency(it.valorUnitario)}
+                        {formatCurrency(it.valorUnitario, moedaDoItem(it))}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums">
-                        {formatCurrency(total)}
+                        {formatCurrency(total, moedaDoItem(it))}
                       </td>
                     </tr>
                   );
@@ -1551,20 +1513,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             </button>
           </div>
 
-          {/* Jurídico Obligations */}
           <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
-            <div className="px-5 py-3 bg-muted/50 border-b border-border text-xs font-semibold text-foreground">
-              Obrigações de responsabilidade do Jurídico ({juridicoObligations.length})
-            </div>
-            {juridicoObligations.length === 0 ? (
+            {contractObligations.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">
-                Nenhuma obrigação jurídica registrada.
+                Nenhuma obrigação registrada neste contrato.
               </div>
             ) : (
               <table className="tabela w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                     <th className="py-2.5 px-4">Obrigação</th>
+                    <th className="py-2.5 px-4">Departamento</th>
                     <th className="py-2.5 px-4">Responsável</th>
                     <th className="py-2.5 px-4">Prazo</th>
                     <th className="py-2.5 px-4">Periodicidade</th>
@@ -1573,7 +1532,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {juridicoObligations.map((obr) => {
+                  {contractObligations.map((obr) => {
                     const genDoc = obr.documentoGeradoId
                       ? controlledDocs.find((d) => d.id === obr.documentoGeradoId)
                       : null;
@@ -1588,6 +1547,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                             </div>
                           )}
                         </td>
+                        <td className="py-3 px-4 text-xs font-medium text-foreground">{obr.departamento}</td>
                         <td className="py-3 px-4 text-xs text-foreground">{obr.responsavel}</td>
                         <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
                           {formatDateBR(obr.prazo)}
@@ -1598,13 +1558,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         </td>
                         <td className="py-3 px-4 text-right">
                           {obr.situacao !== 'Concluída' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedObligation(obr)}
-                              className="px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
-                            >
-                              Executar / Concluir
-                            </button>
+                            obr.departamento === 'Jurídico' ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedObligation(obr)}
+                                className="px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
+                              >
+                                Executar / Concluir
+                              </button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground/70">—</span>
+                            )
                           ) : genDoc ? (
                             <button
                               type="button"
@@ -1622,47 +1586,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          {/* Other Departments Obligations */}
-          <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
-            <div className="px-5 py-3 bg-muted/50 border-b border-border text-xs font-semibold text-foreground">
-              Obrigações operacionais de outros departamentos ({otherDeptObligations.length}) — Não exibidas na fila operacional do Jurídico
-            </div>
-            {otherDeptObligations.length === 0 ? (
-              <div className="p-6 text-center text-xs text-muted-foreground">
-                Nenhuma obrigação de outro departamento registrada neste contrato.
-              </div>
-            ) : (
-              <table className="tabela w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
-                    <th className="py-2.5 px-4">Obrigação</th>
-                    <th className="py-2.5 px-4">Departamento</th>
-                    <th className="py-2.5 px-4">Responsável</th>
-                    <th className="py-2.5 px-4">Prazo</th>
-                    <th className="py-2.5 px-4">Situação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {otherDeptObligations.map((obr) => (
-                    <tr key={obr.id}>
-                      <td className="py-2.5 px-4 font-medium text-foreground">{obr.descricao}</td>
-                      <td className="py-2.5 px-4 text-xs font-medium text-foreground">
-                        {obr.departamento}
-                      </td>
-                      <td className="py-2.5 px-4 text-xs text-muted-foreground">{obr.responsavel}</td>
-                      <td className="py-2.5 px-4 text-xs text-muted-foreground tabular-nums">
-                        {formatDateBR(obr.prazo)}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <SituacaoDaObrigacao obrigacao={obr} />
-                      </td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
             )}
@@ -1719,7 +1642,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           type="button"
                           onClick={() => {
                             setEditingAdj(adj);
-                            setAdjPerc('4.85');
+                            setAdjPerc(4.85);
                             setAdjStatus('Concluído');
                             setAdjObs('');
                           }}
@@ -1916,7 +1839,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         {originProposal ? `${originProposal.numero} ` : ''}
                         {v.versao}
                       </span>
-                      <span className="text-muted-foreground"> — {formatCurrency(v.valorTotal)}</span>
+                      <span className="text-muted-foreground"> — {formatarTotaisPorMoeda(totaisDaVersao(v))}</span>
                     </div>
                     <span className="text-muted-foreground/70 tabular-nums">
                       {v.usuario || '—'} · {v.data ? formatDateTimeBR(v.data) : '—'}
@@ -2050,6 +1973,63 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             Comercial aprovar e reencaminhar a nova versão, este mesmo registro volta para Solicitação pendente.
           </p>
         </div>
+      </Modal>
+
+      {/* Retorno de etapa: única forma de voltar o status, sempre com o motivo registrado */}
+      <Modal
+        open={retornoAberto && Boolean(etapaAnterior)}
+        onClose={() => setRetornoAberto(false)}
+        title={`Voltar para ${etapaAnterior ?? ''}`}
+        subtitle={`${displayCode} · ${contract.titulo}`}
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setRetornoAberto(false)}
+              className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="retorno-de-etapa-form"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
+            >
+              Voltar etapa
+            </button>
+          </>
+        }
+      >
+        <form id="retorno-de-etapa-form" onSubmit={confirmarRetorno} noValidate className="space-y-3 text-sm">
+          <dl className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/40 p-3">
+            <div>
+              <dt className="text-xs text-muted-foreground">Etapa atual</dt>
+              <dd className="font-medium text-foreground">{contract.situacao}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Volta para</dt>
+              <dd className="font-medium text-foreground">{etapaAnterior}</dd>
+            </div>
+          </dl>
+          <label className="block">
+            <span className="text-xs font-medium text-foreground">Motivo do retorno *</span>
+            <textarea
+              rows={4}
+              value={motivoRetorno}
+              onChange={(e) => setMotivoRetorno(e.target.value)}
+              aria-invalid={tentouRetornar && !motivoRetorno.trim()}
+              className={`mt-1 w-full px-3 py-1.5 text-sm bg-card border rounded-lg ${
+                tentouRetornar && !motivoRetorno.trim() ? 'border-urgente' : 'border-input'
+              }`}
+              autoFocus
+            />
+            {tentouRetornar && !motivoRetorno.trim() && (
+              <span className="mt-1 block text-xs text-urgente-forte">Informe o motivo do retorno.</span>
+            )}
+          </label>
+          <p className="text-xs text-muted-foreground">O motivo fica registrado no histórico do contrato.</p>
+        </form>
       </Modal>
 
       <ContractFormModal
@@ -2246,11 +2226,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-xs font-medium text-foreground">Percentual (%)</span>
-                <input
-                  type="number"
-                  step="0.01"
+                <CampoNumerico
+                  formato="decimal"
+                  passo={0.01}
                   value={adjPerc}
-                  onChange={(e) => setAdjPerc(e.target.value)}
+                  onValueChange={setAdjPerc}
                   className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
                 />
               </label>

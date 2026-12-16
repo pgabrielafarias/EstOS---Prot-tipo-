@@ -10,12 +10,13 @@ import {
 } from '../../types/estos';
 import {
   daysUntil,
-  formatCurrency,
   formatDateBR,
   getContractDisplayCode,
   hasValidDate,
+  totaisDoContrato,
 } from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { Selo } from '../ui/Selo';
 import { EstadoVazio } from '../ui/EstadoVazio';
 import { ContractFormModal } from './ContractFormModal';
@@ -520,7 +521,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                         )}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
-                        {formatCurrency(ct.valorTotal)}
+                        <ValoresPorMoeda totais={totaisDoContrato(ct)} className="items-end" />
                       </td>
                       <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                         {hasValidityDates ? (

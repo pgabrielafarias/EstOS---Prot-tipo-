@@ -5,6 +5,7 @@ import { AddendumDocumentType, ContractAddendum } from '../../types/estos';
 import { formatCurrency, formatDateBR, getContractDisplayCode } from '../../utils/formatters';
 import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
+import { CampoNumerico } from '../ui/CampoNumerico';
 
 interface ContinuityAnalysisModalProps {
   open: boolean;
@@ -30,7 +31,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
     useState<ContractAddendum['finalidade']>('Renovação de prazo');
   const [objeto, setObjeto] = useState('');
   const [novaDataTermino, setNovaDataTermino] = useState('2028-01-05');
-  const [novoValor, setNovoValor] = useState('');
+  const [novoValor, setNovoValor] = useState<number | null>(null);
   const [documentoVinculado, setDocumentoVinculado] = useState('');
   // Fornecedor: o Jurídico escolhe o documento da negociação (aditivo ou ofício)
   const [tipoFornecedor, setTipoFornecedor] = useState<AddendumDocumentType>('Aditivo');
@@ -61,7 +62,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
       finalidade,
       objeto: objeto.trim(),
       novaDataTermino: finalidade === 'Renovação de prazo' ? novaDataTermino : undefined,
-      novoValor: novoValor ? Number(novoValor) : undefined,
+      novoValor: novoValor || undefined,
       documentoVinculado:
         documentoVinculado.trim() || `${codigo}_${identificacao.replace(/\s+/g, '_')}.pdf`,
       tipoDocumento,
@@ -297,11 +298,10 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
 
               <label className="block">
                 <span className="text-xs font-medium text-foreground">Novo valor (opcional)</span>
-                <input
-                  type="number"
-                  step="0.01"
+                <CampoNumerico
+                  formato="moeda"
                   value={novoValor}
-                  onChange={(e) => setNovoValor(e.target.value)}
+                  onValueChange={setNovoValor}
                   placeholder="Manter valor atual"
                   className="mt-1 w-full px-3 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
                 />

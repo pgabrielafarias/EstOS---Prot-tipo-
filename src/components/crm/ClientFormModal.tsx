@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { Client, ClientNature, ContactPerson, EntityStatus } from '../../types/estos';
 import { Modal } from '../ui/Modal';
+import { cpfIncompleto, formatarCpf } from '../../utils/signatarios';
 
 interface ClientFormModalProps {
   open: boolean;
@@ -92,6 +93,10 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
     const cleanContacts = contatos.filter((c) => c.nome.trim() !== '');
     if (cleanContacts.length === 0) {
       setError('Informe ao menos um contato principal.');
+      return;
+    }
+    if (cleanContacts.some((c) => cpfIncompleto(c.cpf))) {
+      setError('CPF de contato incompleto: informe os 11 dígitos ou deixe em branco.');
       return;
     }
     saveClient({
@@ -271,13 +276,24 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                 key={c.id}
                 className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end p-3 bg-muted/50 border border-border rounded-lg"
               >
-                <label className="md:col-span-3 block">
+                <label className="md:col-span-2 block">
                   <span className="text-xs font-medium text-muted-foreground">Nome *</span>
                   <input
                     type="text"
                     value={c.nome}
                     onChange={(e) => handleContactChange(idx, 'nome', e.target.value)}
                     className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
+                  />
+                </label>
+                <label className="md:col-span-2 block">
+                  <span className="text-xs font-medium text-muted-foreground">CPF</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={c.cpf || ''}
+                    onChange={(e) => handleContactChange(idx, 'cpf', formatarCpf(e.target.value))}
+                    placeholder="000.000.000-00"
+                    className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
                   />
                 </label>
                 <label className="md:col-span-2 block">
@@ -289,7 +305,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                     className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
                   />
                 </label>
-                <label className="md:col-span-3 block">
+                <label className="md:col-span-2 block">
                   <span className="text-xs font-medium text-muted-foreground">E-mail</span>
                   <input
                     type="email"

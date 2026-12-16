@@ -3,13 +3,14 @@ import { ArrowUpDown, Eye, FileSpreadsheet, Plus, Search } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { GroupCompany, ProposalStatus } from '../../types/estos';
 import {
-  calculateProposalItemsTotal,
-  formatCurrency,
   formatDateBR,
   getContractDisplayCode,
+  totaisPorMoeda,
+  totalEmReais,
 } from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
 import { EstadoVazio } from '../ui/EstadoVazio';
+import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { Botao } from '../ui/Botao';
 import { Cabecalho } from '../layout/Cabecalho';
 import { ProposalFormModal } from './ProposalFormModal';
@@ -63,8 +64,9 @@ export const ProposalsListView: React.FC = () => {
       })
       .sort((a, b) => {
         if (sortBy === 'valor') {
-          const va = calculateProposalItemsTotal(a.itens, a.descontoGeralPercentual);
-          const vb = calculateProposalItemsTotal(b.itens, b.descontoGeralPercentual);
+          // Ordena pelo valor em reais: moedas diferentes não são convertidas nem somadas
+          const va = totalEmReais(a.itens, a.descontoGeralPercentual);
+          const vb = totalEmReais(b.itens, b.descontoGeralPercentual);
           return sortDir === 'desc' ? vb - va : va - vb;
         }
         return sortDir === 'desc'
@@ -191,7 +193,7 @@ export const ProposalsListView: React.FC = () => {
                   const cli = clients.find((c) => c.id === prop.clienteId);
                   const opp = opportunities.find((o) => o.id === prop.oportunidadeId);
                   const linkedContract = contracts.find((c) => c.propostaOrigemId === prop.id);
-                  const total = calculateProposalItemsTotal(prop.itens, prop.descontoGeralPercentual);
+                  const totais = totaisPorMoeda(prop.itens, prop.descontoGeralPercentual);
                   return (
                     <tr key={prop.id} className="hover:bg-muted/40 transition-colors">
                       <td className="py-3 px-4 font-mono text-xs font-medium text-primary whitespace-nowrap">
@@ -227,7 +229,7 @@ export const ProposalsListView: React.FC = () => {
                         {formatDateBR(prop.validade)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
-                        {formatCurrency(total)}
+                        <ValoresPorMoeda totais={totais} className="items-end" />
                       </td>
                       <td className="py-3 px-4">
                         {/* Situação comercial da proposta; abaixo, separada, a situação do contrato vinculado
