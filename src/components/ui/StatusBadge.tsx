@@ -19,6 +19,7 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   Cancelada: 'neutro',
   Aprovada: 'bom',
   Recusada: 'urgente',
+  Expirada: 'urgente', // D-90: validade encerrada sem aprovação
 
   // Contratos
   'Solicitação pendente': 'atencao',

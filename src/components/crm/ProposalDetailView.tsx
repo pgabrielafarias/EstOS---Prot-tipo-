@@ -34,6 +34,9 @@ import { LinkDoContrato } from '../legal/LinkDoContrato';
 import { ProposalVersionSnapshot } from '../../types/estos';
 import { custoDoItem, resumoFinanceiro, totalDoComponente, vendaDoItem } from '../../utils/custosDaProposta';
 import { operacoesComerciaisBloqueadas } from '../../utils/versoesDaProposta';
+import { prazosInformados } from '../../utils/prazosDoItem';
+import { registroDeEnvio } from '../../utils/validadeDaProposta';
+import { contratoTemProposta } from '../../utils/propostasVinculadas';
 import { SeloDosSignatarios, TabelaDeSignatarios } from '../ui/TabelaDeSignatarios';
 
 type ProposalTab =
@@ -89,7 +92,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
 
   const client = clients.find((c) => c.id === proposal.clienteId);
   const opportunity = opportunities.find((o) => o.id === proposal.oportunidadeId);
-  const linkedContracts = contracts.filter((c) => c.propostaOrigemId === proposal.id);
+  const linkedContracts = contracts.filter((c) => contratoTemProposta(c, proposal.id));
   // Um total por moeda: valores em moedas diferentes não são somados
   const totais = totaisPorMoeda(proposal.itens, proposal.descontoGeralPercentual);
   const financeiro = resumoFinanceiro(proposal.itens, proposal.descontoGeralPercentual);
@@ -103,6 +106,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   const emReavaliacao = proposal.situacao === 'Necessário reavaliação';
   const cancelada = proposal.situacao === 'Cancelada';
   const bloqueada = operacoesComerciaisBloqueadas(proposal);
+  const envio = registroDeEnvio(proposal);
 
   const tabs: Array<{ id: ProposalTab; label: string; count?: number }> = [
     { id: 'resumo', label: 'Resumo' },
@@ -372,6 +376,26 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
         </div>
       )}
 
+      {/* D-90: alerta da proposta expirada (validade encerrada sem aprovação) */}
+      {proposal.situacao === 'Expirada' && (
+        <div className="flex items-start gap-2.5 px-4 py-3 bg-urgente-suave border border-urgente/25 rounded-lg text-xs text-urgente-forte">
+          <AlertTriangle className="w-4 h-4 text-urgente shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="font-semibold text-sm">Proposta expirada</div>
+            <p>
+              Esta proposta ultrapassou o período de validade sem aprovação do cliente. É necessário verificar com o
+              Comercial se haverá negociação, atualização ou encerramento da oportunidade.
+            </p>
+            <p>
+              Validade encerrada em <strong>{formatDateBR(proposal.expiracao?.validadeEncerrada || proposal.validade)}</strong>
+              {envio ? ` · Envio registrado em ${formatDateTimeBR(envio.data)}` : ''}
+              {proposal.expiracao ? ` · Expirada em ${formatDateTimeBR(proposal.expiracao.em)} (verificação automática)` : ''}
+              {proposal.expiracao ? ` · Situação anterior: ${proposal.expiracao.situacaoAnterior}` : ''}.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Guardrail notice if not approved */}
       {!isApproved && !bloqueada && (
         <div className="flex items-center gap-2.5 px-4 py-2.5 bg-atencao-suave border border-atencao/30 rounded-lg text-xs text-atencao-forte">
@@ -560,6 +584,11 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                             Patrimônio EstOS: {eq.patrimonio} · {eq.modelo}
                           </div>
                         )}
+                        {prazosInformados(it.prazos).length > 0 && (
+                          <div className="text-xs text-muted-foreground">
+                            Prazos: {prazosInformados(it.prazos).map((p) => `${p.rotulo} ${p.valor}`).join(' · ')}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 text-xs text-foreground">
                         {it.coligada ?? proposal.empresaFornecedora}
@@ -693,6 +722,34 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <div className="md:col-span-2">
               <dt className="text-xs text-muted-foreground">Condições específicas</dt>
               <dd className="text-foreground mt-0.5">{proposal.condicoesEspecificas || 'Nenhuma condição específica registrada.'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Data do primeiro faturamento</dt>
+              <dd className="text-foreground mt-0.5">
+                {proposal.dataPrimeiroFaturamento ? formatDateBR(proposal.dataPrimeiroFaturamento) : 'Não informado'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Vencimento do pagamento</dt>
+              <dd className="text-foreground mt-0.5">{proposal.vencimentoPagamento || 'Não informado'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Periodicidade de faturamento</dt>
+              <dd className="text-foreground mt-0.5">{proposal.periodicidadeFaturamento || 'Não informado'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Prazo de vigência</dt>
+              <dd className="text-foreground mt-0.5">
+                {proposal.prazoVigenciaMeses != null ? `${proposal.prazoVigenciaMeses} meses` : 'Não informado'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Período mínimo de vigência</dt>
+              <dd className="text-foreground mt-0.5">
+                {proposal.periodoMinimoVigenciaMeses != null
+                  ? `${proposal.periodoMinimoVigenciaMeses} meses`
+                  : 'Não informado'}
+              </dd>
             </div>
           </dl>
         </div>

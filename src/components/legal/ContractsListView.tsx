@@ -20,6 +20,7 @@ import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { Selo } from '../ui/Selo';
 import { EstadoVazio } from '../ui/EstadoVazio';
 import { ContractFormModal } from './ContractFormModal';
+import { propostasDoContrato } from '../../utils/propostasVinculadas';
 import { cadastroPendente, SITUACOES_GESTAO, SITUACOES_PENDENTES } from '../../utils/situacoesDoContrato';
 import {
   alertasDeControle,
@@ -92,7 +93,8 @@ const AlertasDeControleDaLinha: React.FC<{
 
 // Jurídico › Contratos usa esta lista em duas telas, e o status decide em qual o contrato aparece
 // (regra única em utils/situacoesDoContrato):
-// - Pendentes: da solicitação do Comercial até "Em análise do cliente", sem "Novo contrato";
+// - Pendentes: da solicitação do Comercial até "Em análise do cliente"; na aba Fornecedores,
+//   "Cadastrar contrato" abre o mesmo cadastro manual da Gestão (D-89);
 // - Gestão de Contratos: a partir de "Pendente de assinatura".
 
 export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ modo }) => {
@@ -195,7 +197,9 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
       !q ||
       c.numero.toLowerCase().includes(q) ||
       (c.numeroSolicitacao || '').toLowerCase().includes(q) ||
-      (originProp?.numero || '').toLowerCase().includes(q) ||
+      propostasDoContrato(c).some((v) =>
+        (proposals.find((p) => p.id === v.propostaId)?.numero || '').toLowerCase().includes(q)
+      ) ||
       (originOpp?.codigo || '').toLowerCase().includes(q) ||
       c.titulo.toLowerCase().includes(q) ||
       c.contratanteNome.toLowerCase().includes(q) ||
@@ -236,7 +240,15 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
         titulo={pendentes ? 'Pendentes' : 'Gestão de Contratos'}
         descricao={pendentes ? 'Contratos em tramitação, da solicitação do Comercial até a análise do cliente' : 'Assinatura, vigência e acervo contratual'}
         acoes={
-          pendentes ? undefined : (
+          pendentes ? (
+            // D-89: em Pendentes, só na aba Fornecedores; abre o mesmo cadastro manual da Gestão de Contratos
+            activeTab === 'Fornecedor' ? (
+              <Botao variante="laranja" tamanho="grande" onClick={() => setModalOpen(true)}>
+                <Plus />
+                <span>Cadastrar contrato</span>
+              </Botao>
+            ) : undefined
+          ) : (
           <Botao variante="laranja" tamanho="grande" onClick={() => setModalOpen(true)}>
             <Plus />
             <span>
@@ -507,6 +519,18 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                               >
                                 {originProp.numero} ({ct.propostaVersaoAprovada || originProp.versao})
                               </button>
+                              {/* D-88: demais propostas vinculadas ao mesmo contrato */}
+                              {propostasDoContrato(ct).length > 1 && (
+                                <span
+                                  className="ml-1 text-muted-foreground"
+                                  title={propostasDoContrato(ct)
+                                    .map((v) => proposals.find((p) => p.id === v.propostaId)?.numero)
+                                    .filter(Boolean)
+                                    .join(', ')}
+                                >
+                                  +{propostasDoContrato(ct).length - 1}
+                                </span>
+                              )}
                               {originOpp && (
                                 <div className="text-xs text-muted-foreground font-mono">
                                   {originOpp.codigo}

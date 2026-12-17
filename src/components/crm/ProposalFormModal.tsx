@@ -14,6 +14,7 @@ import {
   SignatarioIndicado,
 } from '../../types/estos';
 import { proximaVersao } from '../../utils/versoesDaProposta';
+import { CAMPOS_DE_PRAZO, limparPrazos } from '../../utils/prazosDoItem';
 import { formatarTotaisPorMoeda, formatCurrency, MOEDAS, moedaDoItem, REFERENCE_TODAY, simboloDaMoeda, totaisPorMoeda } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
@@ -80,6 +81,12 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
   const [prazosEntrega, setPrazosEntrega] = useState('45 dias corridos após assinatura');
   const [garantias, setGarantias] = useState('12 meses contra defeitos de fabricação');
   const [condicoesEspecificas, setCondicoesEspecificas] = useState('');
+  // Faturamento e vigência (D-88): opcionais, vazios quando não informados
+  const [dataPrimeiroFaturamento, setDataPrimeiroFaturamento] = useState('');
+  const [vencimentoPagamento, setVencimentoPagamento] = useState('');
+  const [periodicidadeFaturamento, setPeriodicidadeFaturamento] = useState('');
+  const [prazoVigenciaMeses, setPrazoVigenciaMeses] = useState<number | null>(null);
+  const [periodoMinimoVigenciaMeses, setPeriodoMinimoVigenciaMeses] = useState<number | null>(null);
 
   // Group E
   const [arquivos, setArquivos] = useState<AttachmentFile[]>([]);
@@ -120,6 +127,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setPrazosEntrega(base.prazosEntrega);
       setGarantias(base.garantias);
       setCondicoesEspecificas(base.condicoesEspecificas);
+      setDataPrimeiroFaturamento(base.dataPrimeiroFaturamento || '');
+      setVencimentoPagamento(base.vencimentoPagamento || '');
+      setPeriodicidadeFaturamento(base.periodicidadeFaturamento || '');
+      setPrazoVigenciaMeses(base.prazoVigenciaMeses ?? null);
+      setPeriodoMinimoVigenciaMeses(base.periodoMinimoVigenciaMeses ?? null);
       setArquivos(base.arquivos);
       setSignatarios(base.signatarios || []);
       if (novaVersao) {
@@ -160,6 +172,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       setPrazosEntrega('45 dias corridos após assinatura');
       setGarantias('12 meses de garantia integral');
       setCondicoesEspecificas('');
+      setDataPrimeiroFaturamento('');
+      setVencimentoPagamento('');
+      setPeriodicidadeFaturamento('');
+      setPrazoVigenciaMeses(null);
+      setPeriodoMinimoVigenciaMeses(null);
       setArquivos([]);
       setSignatarios([]);
     }
@@ -253,6 +270,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
         custos: (i.custos || []).filter(
           (c) => c.categoria.trim() !== '' || c.descricao.trim() !== '' || c.valorUnitario > 0
         ),
+        prazos: limparPrazos(i.prazos),
       }));
     if (validItens.length === 0) {
       setError('Cadastre ao menos um item (produto, equipamento ou serviço) na proposta.');
@@ -285,6 +303,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
         prazosEntrega,
         garantias,
         condicoesEspecificas,
+        dataPrimeiroFaturamento: dataPrimeiroFaturamento || undefined,
+        vencimentoPagamento: vencimentoPagamento.trim() || undefined,
+        periodicidadeFaturamento: periodicidadeFaturamento.trim() || undefined,
+        prazoVigenciaMeses: prazoVigenciaMeses ?? undefined,
+        periodoMinimoVigenciaMeses: periodoMinimoVigenciaMeses ?? undefined,
         arquivos,
         signatarios,
       });
@@ -312,6 +335,11 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       prazosEntrega,
       garantias,
       condicoesEspecificas,
+      dataPrimeiroFaturamento: dataPrimeiroFaturamento || undefined,
+      vencimentoPagamento: vencimentoPagamento.trim() || undefined,
+      periodicidadeFaturamento: periodicidadeFaturamento.trim() || undefined,
+      prazoVigenciaMeses: prazoVigenciaMeses ?? undefined,
+      periodoMinimoVigenciaMeses: periodoMinimoVigenciaMeses ?? undefined,
       arquivos,
       signatarios,
     });
@@ -407,7 +435,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                 <option value="Em elaboração">Em elaboração</option>
                 <option value="Enviada">Enviada</option>
                 <option value="Em negociação">Em negociação</option>
-                {(situacao === 'Necessário reavaliação' || situacao === 'Cancelada') && (
+                {(situacao === 'Necessário reavaliação' || situacao === 'Cancelada' || situacao === 'Expirada') && (
                   <option value={situacao}>{situacao}</option>
                 )}
                 <option value="Aprovada">Aprovada</option>
@@ -732,6 +760,36 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                     </select>
                   </label>
 
+                  {/* Prazos do item (D-88): opcionais, em texto */}
+                  <details className="group md:col-span-12 bg-card border border-dashed border-border rounded-lg">
+                    <summary className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                      <ChevronDown className="w-3.5 h-3.5 text-muted-foreground transition-transform -rotate-90 group-open:rotate-0" />
+                      <span className="font-medium text-foreground">Prazos do item</span>
+                      <span className="text-muted-foreground">
+                        {(() => {
+                          const n = CAMPOS_DE_PRAZO.filter(({ campo }) => (item.prazos?.[campo] || '').trim() !== '').length;
+                          return n === 0 ? 'Nenhum prazo informado' : `${n} ${n === 1 ? 'prazo informado' : 'prazos informados'}`;
+                        })()}
+                      </span>
+                    </summary>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2 px-3 pb-3">
+                      {CAMPOS_DE_PRAZO.map(({ campo, rotulo }) => (
+                        <label key={campo} className="block">
+                          <span className="text-xs font-medium text-muted-foreground">{rotulo}</span>
+                          <input
+                            type="text"
+                            value={item.prazos?.[campo] || ''}
+                            onChange={(e) =>
+                              handleUpdateItem(idx, { prazos: { ...(item.prazos || {}), [campo]: e.target.value } })
+                            }
+                            placeholder="Ex.: 60 dias após a assinatura"
+                            className="mt-1 w-full px-2.5 py-1.5 text-xs bg-card border border-input rounded-lg"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+
                   {/* Composição de custos: informação interna, não vai ao documento do cliente */}
                   <details className="group md:col-span-12 bg-card border border-dashed border-border rounded-lg">
                     <summary className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
@@ -968,6 +1026,53 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                 onChange={(e) => setCondicoesEspecificas(e.target.value)}
                 placeholder="Ex.: Seguro garantia / ART..."
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Data do primeiro faturamento</span>
+              <input
+                type="date"
+                value={dataPrimeiroFaturamento}
+                onChange={(e) => setDataPrimeiroFaturamento(e.target.value)}
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Vencimento do pagamento</span>
+              <input
+                type="text"
+                value={vencimentoPagamento}
+                onChange={(e) => setVencimentoPagamento(e.target.value)}
+                placeholder="Ex.: 30 dias após o faturamento"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Periodicidade de faturamento</span>
+              <input
+                type="text"
+                value={periodicidadeFaturamento}
+                onChange={(e) => setPeriodicidadeFaturamento(e.target.value)}
+                placeholder="Ex.: Mensal"
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Prazo de vigência (meses)</span>
+              <CampoNumerico
+                min={0}
+                value={prazoVigenciaMeses}
+                onValueChange={setPrazoVigenciaMeses}
+                className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Período mínimo de vigência (meses)</span>
+              <CampoNumerico
+                min={0}
+                value={periodoMinimoVigenciaMeses}
+                onValueChange={setPeriodoMinimoVigenciaMeses}
+                className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
               />
             </label>
           </div>

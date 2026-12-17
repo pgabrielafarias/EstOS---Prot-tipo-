@@ -60,8 +60,18 @@ import {
   operacoesComerciaisBloqueadas,
   proximaVersao,
 } from '../utils/versoesDaProposta';
+import { aplicarValidadeDasPropostas } from '../utils/validadeDaProposta';
 import { situacaoDoDocumento } from '../utils/prazosDeControle';
 import { copiarItens } from '../utils/custosDaProposta';
+import {
+  camposDeOrigem,
+  contratoTemProposta,
+  itensParaOContrato,
+  propostaEmRenegociacao,
+  propostaNaVersao,
+  propostasDoContrato,
+  totaisDasPropostas,
+} from '../utils/propostasVinculadas';
 import {
   assinaturaBloqueadaPorSignatarios,
   contatoDuplicado,
@@ -182,7 +192,7 @@ interface EstOSContextValue extends EstOSState {
   toggleContractComplementaryPending: (contractId: string, pendingId: string) => void;
   addContractTratativa: (contractId: string, descricao: string) => void;
   concludeCommercialActivity: (atividadeId: string, resposta: string) => void;
-  sendContractToRenegotiation: (contractId: string, motivo: string, justificativa: string) => void;
+  sendContractToRenegotiation: (contractId: string, motivo: string, justificativa: string, propostaId?: string) => void;
 
   // Contract CRUD & Lifecycle
   saveContract: (
@@ -437,6 +447,19 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore storage quota errors
     }
   }, [state]);
+
+  // D-90: validade das propostas verificada automaticamente, ao abrir o EstOS, a cada mudança nas propostas e
+  // a cada minuto (virada do dia), sem depender de alguém abrir a proposta.
+  useEffect(() => {
+    const verificar = () =>
+      setState((prev) => {
+        const proposals = aplicarValidadeDasPropostas(prev.proposals);
+        return proposals === prev.proposals ? prev : { ...prev, proposals };
+      });
+    verificar();
+    const intervalo = setInterval(verificar, 60_000);
+    return () => clearInterval(intervalo);
+  }, [state.proposals]);
 
   const notify = (msg: Omit<ToastMessage, 'id'>) => {
     const id = uid('toast');
@@ -795,6 +818,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             // Preserve immutable identifiers on edit
             numero: p.numero,
             versao: p.versao,
+            // D-90: os dados da expiração só valem enquanto a proposta continua Expirada
+            expiracao: payload.situacao === 'Expirada' ? p.expiracao : undefined,
             // O bloco Versionamento acompanha o valor e a situação da versão ativa
             versoes: p.versoes.map((v) =>
               v.versao === p.versao ? { ...v, valorTotal: total, totaisPorMoeda: totais, situacao: payload.situacao } : v
@@ -914,6 +939,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ...p,
           situacao,
+          expiracao: situacao === 'Expirada' ? p.expiracao : undefined,
           versoes: p.versoes.map((v) => (v.versao === p.versao ? { ...v, situacao } : v)),
           historico: [
             {
@@ -981,6 +1007,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...novosDados,
       versao: nextVersao,
       situacao: 'Em elaboração',
+      expiracao: undefined, // a nova versão tem validade e envio próprios; a expirada fica nas versões
       versoes: [
         {
           versao: nextVersao,
@@ -1026,7 +1053,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const p = state.proposals.find((x) => x.id === proposalId);
     if (!clean || !p || p.situacao === 'Cancelada') return;
     const timestamp = nowTimestamp();
-    const congelado = state.contracts.find((c) => c.propostaOrigemId === p.id && c.situacao === 'Congelado');
+    const congelado = state.contracts.find(
+      (c) => c.situacao === 'Congelado' && propostaEmRenegociacao(c) === p.id
+    );
     const codigo = congelado ? getContractDisplayCode(congelado) : '';
     setState((prev) => ({
       ...prev,
@@ -1152,6 +1181,23 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const recebidas =
         atual.versoesPropostaRecebidas && atual.versoesPropostaRecebidas.length > 0
           ? atual.versoesPropostaRecebidas
+          : propostasDoContrato(atual).length > 1
+          ? (() => {
+              // Várias propostas: a versão anterior é a da própria proposta renegociada
+              const v = propostasDoContrato(atual).find((x) => x.propostaId === prop.id);
+              const anterior = propostaNaVersao(prop, v?.versao);
+              const totaisAnteriores = totaisPorMoeda(anterior.itens, anterior.descontoGeralPercentual);
+              return [
+                {
+                  versao: v?.versao || '—',
+                  propostaId: prop.id,
+                  data: v?.vinculadaEm || atual.dataEncaminhamento || '',
+                  usuario: v?.vinculadaPor || atual.responsavelEncaminhamento || '',
+                  valorTotal: totaisAnteriores.find((t) => t.moeda === 'BRL')?.total ?? 0,
+                  totaisPorMoeda: totaisAnteriores,
+                },
+              ];
+            })()
           : [
               {
                 versao: atual.propostaVersaoAprovada || '—',
@@ -1160,6 +1206,51 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 valorTotal: atual.valorTotal,
               },
             ];
+      // D-88: com várias propostas vinculadas, só o vínculo, os itens e os valores da proposta renegociada
+      // mudam; os campos únicos do cadastro seguem com o Jurídico.
+      const vinculosAtuais = propostasDoContrato(atual);
+      const variasPropostas = vinculosAtuais.length > 1;
+      const vinculoAnterior = vinculosAtuais.find((v) => v.propostaId === prop.id);
+      const vinculosNovos = vinculosAtuais.map((v) => (v.propostaId === prop.id ? { ...v, versao: prop.versao } : v));
+      const empresaAnterior = variasPropostas && vinculoAnterior
+        ? propostaNaVersao(prop, vinculoAnterior.versao).empresaFornecedora
+        : atual.empresaGrupo;
+      const propostasNovas = vinculosNovos
+        .map((v) => {
+          if (v.propostaId === prop.id) return prop;
+          const p = prev.proposals.find((x) => x.id === v.propostaId);
+          return p ? propostaNaVersao(p, v.versao) : undefined;
+        })
+        .filter((p): p is Proposal => Boolean(p));
+      const totaisContrato = variasPropostas ? totaisDasPropostas(propostasNovas) : totais;
+      const totalContrato = variasPropostas ? totaisContrato.find((t) => t.moeda === 'BRL')?.total ?? 0 : total;
+      const itensContrato = variasPropostas
+        ? vinculosNovos.flatMap((v) =>
+            v.propostaId === prop.id ? itensParaOContrato(prop) : atual.itens.filter((it) => it.propostaOrigemId === v.propostaId)
+          )
+        : itensParaOContrato(prop);
+      const camposUnicos = variasPropostas
+        ? {}
+        : {
+            responsavelComercialOrigem: prop.responsavelComercial,
+            titulo: prop.titulo,
+            principaisCondicoesPagamento: commercialConditions,
+            informacoesComerciaisResumo: commercialSummaryParts.join(' · '),
+            prazosEntregaComercial: prop.prazosEntrega || undefined,
+            garantiasComercial: prop.garantias || undefined,
+            // Signatários da versão renegociada substituem os anteriores (mesma associação, histórico preservado)
+            conferenciaSignatarios:
+              prop.signatarios && prop.signatarios.length > 0
+                ? receberSignatarios(
+                    prop.signatarios,
+                    `${prop.numero} ${prop.versao}`,
+                    currentUser.nome,
+                    timestamp,
+                    'Signatários recebidos da proposta renegociada',
+                    atual.conferenciaSignatarios
+                  )
+                : atual.conferenciaSignatarios,
+          };
       const nomesExistentes = new Set(atual.arquivos.map((a) => a.nome));
       const novosAnexos = prop.arquivos
         .filter((a) => !nomesExistentes.has(a.nome))
@@ -1176,34 +1267,27 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         responsavelJuridico: '',
         dataAssuncao: undefined,
         cadastroConcluido: false,
-        propostaVersaoAprovada: prop.versao,
+        ...(atual.propostasVinculadas ? camposDeOrigem(vinculosNovos) : { propostaVersaoAprovada: prop.versao }),
+        // Empresa representante (cabeçalho da página do contrato) acompanha a versão renegociada.
+        // As partes do contrato (contratada) seguem com o Jurídico e não mudam aqui.
+        empresaGrupo: propostasNovas[0]?.empresaFornecedora ?? prop.empresaFornecedora,
         dataAprovacaoProposta: approvalHistory ? approvalHistory.data.slice(0, 10) : prop.dataEmissao,
         dataEncaminhamento: timestamp,
         responsavelEncaminhamento: currentUser.nome,
-        responsavelComercialOrigem: prop.responsavelComercial,
-        titulo: prop.titulo,
-        valorTotal: total,
-        totaisPorMoeda: totais,
-        principaisCondicoesPagamento: commercialConditions,
-        informacoesComerciaisResumo: commercialSummaryParts.join(' · '),
-        prazosEntregaComercial: prop.prazosEntrega || undefined,
-        garantiasComercial: prop.garantias || undefined,
-        itens: copiarItens(prop.itens, prop.empresaFornecedora),
+        ...camposUnicos,
+        valorTotal: totalContrato,
+        totaisPorMoeda: totaisContrato,
+        itens: itensContrato,
         arquivos: [...novosAnexos, ...atual.arquivos],
-        // Signatários da versão renegociada substituem os anteriores (mesma associação, histórico preservado)
-        conferenciaSignatarios:
-          prop.signatarios && prop.signatarios.length > 0
-            ? receberSignatarios(
-                prop.signatarios,
-                `${prop.numero} ${prop.versao}`,
-                currentUser.nome,
-                timestamp,
-                'Signatários recebidos da proposta renegociada',
-                atual.conferenciaSignatarios
-              )
-            : atual.conferenciaSignatarios,
         versoesPropostaRecebidas: [
-          { versao: prop.versao, data: timestamp, usuario: currentUser.nome, valorTotal: total, totaisPorMoeda: totais },
+          {
+            versao: prop.versao,
+            ...(variasPropostas ? { propostaId: prop.id } : {}),
+            data: timestamp,
+            usuario: currentUser.nome,
+            valorTotal: total,
+            totaisPorMoeda: totais,
+          },
           ...recebidas,
         ],
         congelamentos: (atual.congelamentos || []).map((p) =>
@@ -1215,7 +1299,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             data: timestamp,
             usuario: currentUser.nome,
             acao: `Proposta renegociada recebida (${prop.numero} ${prop.versao}) · contrato descongelado`,
-            detalhe: `Mesmo registro e mesma solicitação (${atual.numeroSolicitacao || codigo}). Versão anterior ${versaoAnterior} preservada no histórico. Situação retomada: Solicitação pendente; o Jurídico assume e conclui o cadastro de novo.`,
+            detalhe: `Mesmo registro e mesma solicitação (${atual.numeroSolicitacao || codigo}). Versão anterior ${vinculoAnterior?.versao || versaoAnterior} preservada no histórico.${
+              prop.empresaFornecedora !== empresaAnterior
+                ? ` Empresa representante alterada de ${empresaAnterior} para ${prop.empresaFornecedora}.`
+                : ''
+            } Situação retomada: Solicitação pendente; o Jurídico assume e conclui o cadastro de novo.`,
           },
           ...atual.historico,
         ],
@@ -1266,9 +1354,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { ok: false, reason: 'Proposta não aprovada.' };
     }
 
-    const existing = state.contracts.find((c) => c.propostaOrigemId === prop.id);
-    // Retorno de proposta renegociada: reutiliza o mesmo registro contratual congelado
-    if (existing && existing.situacao === 'Congelado') {
+    const existing = state.contracts.find((c) => contratoTemProposta(c, prop.id));
+    // Retorno de proposta renegociada: reutiliza o mesmo registro contratual congelado (só a proposta em renegociação)
+    if (existing && existing.situacao === 'Congelado' && propostaEmRenegociacao(existing) === prop.id) {
       return receiveRenegotiatedProposal(prop, existing);
     }
     if (existing) {
@@ -1399,7 +1487,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setState((prev) => {
-      if (prev.contracts.some((c) => c.propostaOrigemId === prop.id)) {
+      if (prev.contracts.some((c) => contratoTemProposta(c, prop.id))) {
         return prev;
       }
       const uniqueReqCode = generateUniqueSequenceCode(
@@ -1714,14 +1802,17 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Renegociação: congela o contrato e devolve a proposta ao CRM como "Necessário reavaliação"
-  const sendContractToRenegotiation = (contractId: string, motivo: string, justificativa: string) => {
+  const sendContractToRenegotiation = (contractId: string, motivo: string, justificativa: string, propostaId?: string) => {
     const clean = justificativa.trim();
     if (!clean || !motivo.trim()) return;
     const contrato = state.contracts.find((c) => c.id === contractId);
     if (!contrato || contrato.situacao === 'Congelado') return;
     const timestamp = nowTimestamp();
     const codigo = getContractDisplayCode(contrato);
-    const proposta = state.proposals.find((p) => p.id === contrato.propostaOrigemId);
+    // D-88: com várias propostas vinculadas, o Jurídico escolhe a que vai para renegociação
+    const vinculo = propostasDoContrato(contrato).find((v) => v.propostaId === (propostaId ?? contrato.propostaOrigemId));
+    const propostaRenegociadaId = vinculo?.propostaId ?? contrato.propostaOrigemId;
+    const proposta = state.proposals.find((p) => p.id === propostaRenegociadaId);
     setState((prev) => ({
       ...prev,
       contracts: prev.contracts.map((c) =>
@@ -1738,7 +1829,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   motivo,
                   justificativa: clean,
                   situacaoAnterior: c.situacao,
-                  versaoProposta: c.propostaVersaoAprovada,
+                  versaoProposta: vinculo?.versao ?? c.propostaVersaoAprovada,
+                  propostaId: propostaRenegociadaId,
                 },
                 ...(c.congelamentos || []),
               ],
@@ -1755,7 +1847,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
       ),
       proposals: prev.proposals.map((p) =>
-        p.id !== contrato.propostaOrigemId
+        !propostaRenegociadaId || p.id !== propostaRenegociadaId
           ? p
           : {
               ...p,
@@ -1826,20 +1918,63 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             );
             resolvedNumero = generatedNumeroOnFormalize;
           }
+          // Propostas vinculadas (D-88): o Jurídico acrescenta ou remove vínculos no cadastro, exceto com o
+          // contrato congelado em renegociação. Propostas já em outro contrato não são aceitas (RN07).
+          const vinculosAntes = propostasDoContrato(c);
+          const vinculosPedidos =
+            c.tipoParte === 'Cliente' && payload.propostasVinculadas && c.situacao !== 'Congelado'
+              ? payload.propostasVinculadas.filter(
+                  (v) =>
+                    vinculosAntes.some((a) => a.propostaId === v.propostaId) ||
+                    !prev.contracts.some((o) => o.id !== c.id && contratoTemProposta(o, v.propostaId))
+                )
+              : vinculosAntes;
+          const mudouVinculo =
+            vinculosPedidos.length !== vinculosAntes.length ||
+            vinculosPedidos.some((v, i) => v.propostaId !== vinculosAntes[i]?.propostaId);
+          const vinculos = mudouVinculo ? vinculosPedidos : vinculosAntes;
+          const numeroDaProposta = (id: string) => prev.proposals.find((p) => p.id === id)?.numero || id;
+          const incluidas = vinculos.filter((v) => !vinculosAntes.some((a) => a.propostaId === v.propostaId));
+          const removidas = vinculosAntes.filter((a) => !vinculos.some((v) => v.propostaId === a.propostaId));
+          const registrosDeVinculo = [
+            ...removidas.map((v) => ({
+              id: uid('hc'),
+              data: nowTimestamp(),
+              usuario: currentUser.nome,
+              acao: `Vínculo com a proposta ${numeroDaProposta(v.propostaId)} removido`,
+              detalhe: `Só o vínculo foi desfeito; a proposta ${numeroDaProposta(v.propostaId)} (${v.versao}) continua no CRM.`,
+            })),
+            ...incluidas.map((v) => ({
+              id: uid('hc'),
+              data: nowTimestamp(),
+              usuario: currentUser.nome,
+              acao: `Proposta ${numeroDaProposta(v.propostaId)} vinculada ao contrato`,
+              detalhe: `Versão ${v.versao}. Dados comerciais lidos da proposta, sem cópia no Jurídico.`,
+            })),
+          ];
           updated = {
             ...c,
             ...payload,
             // Preserve immutable identifiers and origin links
             numero: resolvedNumero,
             numeroSolicitacao: c.numeroSolicitacao,
-            propostaOrigemId: c.propostaOrigemId,
-            propostaVersaoAprovada: c.propostaVersaoAprovada,
-            oportunidadeOrigemId: c.oportunidadeOrigemId,
+            ...(c.tipoParte === 'Cliente' && (c.propostasVinculadas || mudouVinculo)
+              ? camposDeOrigem(vinculos)
+              : {
+                  propostasVinculadas: c.propostasVinculadas,
+                  propostaOrigemId: c.propostaOrigemId,
+                  propostaVersaoAprovada: c.propostaVersaoAprovada,
+                }),
+            // Itens e totais acompanham as propostas só quando os vínculos mudam
+            itens: mudouVinculo ? payload.itens : c.tipoParte === 'Cliente' ? c.itens : payload.itens,
+            totaisPorMoeda: mudouVinculo ? payload.totaisPorMoeda : c.totaisPorMoeda,
+            oportunidadeOrigemId: mudouVinculo ? payload.oportunidadeOrigemId : c.oportunidadeOrigemId,
             dataEncaminhamento: c.dataEncaminhamento,
             responsavelEncaminhamento: c.responsavelEncaminhamento,
-            responsavelComercialOrigem: c.responsavelComercialOrigem,
+            responsavelComercialOrigem: mudouVinculo ? payload.responsavelComercialOrigem : c.responsavelComercialOrigem,
             dataAprovacaoProposta: c.dataAprovacaoProposta,
             historico: [
+              ...registrosDeVinculo,
               {
                 id: uid('hc'),
                 data: nowTimestamp(),
@@ -1900,15 +2035,19 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     // Prevent duplicate first-cycle contract per approved proposal (RN07)
-    if (payload.propostaOrigemId && !payload.contratoOrigemContinuacaoId) {
-      const existing = state.contracts.find((c) => c.propostaOrigemId === payload.propostaOrigemId);
-      if (existing) {
-        notify({
-          type: 'warning',
-          title: 'Proposta já possui vínculo contratual',
-          description: `Registro existente: ${existing.numero || existing.numeroSolicitacao}.`,
-        });
-        return existing;
+    // D-88: vale para cada proposta vinculada
+    if (!payload.contratoOrigemContinuacaoId) {
+      for (const v of propostasDoContrato(payload)) {
+        const existing = state.contracts.find((c) => contratoTemProposta(c, v.propostaId));
+        if (existing) {
+          const numero = state.proposals.find((p) => p.id === v.propostaId)?.numero;
+          notify({
+            type: 'warning',
+            title: 'Proposta já possui vínculo contratual',
+            description: `${numero ? `${numero} · ` : ''}Registro existente: ${existing.numero || existing.numeroSolicitacao}.`,
+          });
+          return existing;
+        }
       }
     }
 
@@ -1922,6 +2061,13 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             4
           );
 
+    // D-88: o histórico de criação lista as propostas vinculadas
+    const sufixoPropostas =
+      propostasDoContrato(payload).length > 0
+        ? `. Propostas vinculadas: ${propostasDoContrato(payload)
+            .map((v) => `${state.proposals.find((p) => p.id === v.propostaId)?.numero || v.propostaId} (${v.versao})`)
+            .join(', ')}.`
+        : '';
     const created: Contract = {
       ...payload,
       id: uid('ct'),
@@ -1933,11 +2079,13 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           data: nowTimestamp(),
           usuario: currentUser.nome,
           acao: payload.propostaOrigemId
-            ? 'Contrato originado de proposta comercial aprovada'
+            ? propostasDoContrato(payload).length > 1
+              ? `Contrato originado de ${propostasDoContrato(payload).length} propostas comerciais aprovadas`
+              : 'Contrato originado de proposta comercial aprovada'
             : payload.contratoOrigemContinuacaoId
             ? 'Novo contrato criado a partir de análise de Continuidade'
             : 'Contrato cadastrado diretamente no Jurídico',
-          detalhe: `${initialNumero || 'Sem numeração'} — ${payload.titulo}`,
+          detalhe: `${initialNumero || 'Sem numeração'} — ${payload.titulo}${sufixoPropostas}`,
         },
       ],
     };
@@ -1953,7 +2101,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           4
         );
         created.numero = uniqueNumero;
-        created.historico[0].detalhe = `${uniqueNumero} — ${payload.titulo}`;
+        created.historico[0].detalhe = `${uniqueNumero} — ${payload.titulo}${sufixoPropostas}`;
       } else if (payload.contratoOrigemContinuacaoId && !created.numeroSolicitacao) {
         // Novo contrato decorrente de negociação: tramitação própria a partir de "Solicitação pendente"
         const uniqueReqCode = generateUniqueSequenceCode(
@@ -1962,7 +2110,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           4
         );
         created.numeroSolicitacao = uniqueReqCode;
-        created.historico[0].detalhe = `${uniqueReqCode} — ${payload.titulo}`;
+        created.historico[0].detalhe = `${uniqueReqCode} — ${payload.titulo}${sufixoPropostas}`;
       }
 
       const nextContracts = [created, ...prev.contracts];

@@ -34,6 +34,11 @@ export const dadosDaVersao = (p: ProposalVersionData): ProposalVersionData => ({
   condicoesEspecificas: p.condicoesEspecificas,
   arquivos: p.arquivos.map((a) => ({ ...a })),
   signatarios: p.signatarios?.map((s) => ({ ...s })),
+  dataPrimeiroFaturamento: p.dataPrimeiroFaturamento,
+  vencimentoPagamento: p.vencimentoPagamento,
+  periodicidadeFaturamento: p.periodicidadeFaturamento,
+  prazoVigenciaMeses: p.prazoVigenciaMeses,
+  periodoMinimoVigenciaMeses: p.periodoMinimoVigenciaMeses,
 });
 
 const juntar = (partes: string[]): string =>
@@ -89,6 +94,8 @@ export const descreverAlteracoes = (
     alterados.push('coligada dos itens');
   if (pares.some(([a, b]) => JSON.stringify(a.custos || []) !== JSON.stringify(b.custos || [])))
     alterados.push('composição de custos');
+  if (pares.some(([a, b]) => JSON.stringify(a.prazos || {}) !== JSON.stringify(b.prazos || {})))
+    alterados.push('prazos dos itens');
 
   if (texto(anterior.prazosEntrega, nova.prazosEntrega)) alterados.push('prazo de entrega');
   if (texto(anterior.condicoesPagamento, nova.condicoesPagamento)) alterados.push('condições de pagamento');
@@ -96,6 +103,13 @@ export const descreverAlteracoes = (
   if (texto(anterior.garantias, nova.garantias)) alterados.push('garantias');
   if (texto(anterior.modeloPrecificacao, nova.modeloPrecificacao)) alterados.push('modelo de precificação');
   if (texto(anterior.condicoesEspecificas, nova.condicoesEspecificas)) alterados.push('condições específicas');
+  if (texto(anterior.dataPrimeiroFaturamento, nova.dataPrimeiroFaturamento)) alterados.push('data do primeiro faturamento');
+  if (texto(anterior.vencimentoPagamento, nova.vencimentoPagamento)) alterados.push('vencimento do pagamento');
+  if (texto(anterior.periodicidadeFaturamento, nova.periodicidadeFaturamento))
+    alterados.push('periodicidade de faturamento');
+  if ((anterior.prazoVigenciaMeses ?? null) !== (nova.prazoVigenciaMeses ?? null)) alterados.push('prazo de vigência');
+  if ((anterior.periodoMinimoVigenciaMeses ?? null) !== (nova.periodoMinimoVigenciaMeses ?? null))
+    alterados.push('período mínimo de vigência');
   if (texto(anterior.validade, nova.validade)) alterados.push('validade');
   if (texto(anterior.dataEmissao, nova.dataEmissao)) alterados.push('data de emissão');
   if (texto(anterior.titulo, nova.titulo)) alterados.push('título');

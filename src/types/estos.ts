@@ -96,7 +96,8 @@ export type ProposalStatus =
   | 'Necessário reavaliação' // devolvida pelo Jurídico para renegociação (contrato congelado)
   | 'Aprovada'
   | 'Recusada'
-  | 'Cancelada';
+  | 'Cancelada'
+  | 'Expirada'; // enviada ao cliente, sem aprovação até o fim da validade (automática, D-90)
 
 export type ItemCategory = 'Produto' | 'Equipamento' | 'Serviço';
 
@@ -121,8 +122,20 @@ export interface CommercialItem {
   equipamentoEstOSId?: string; // optional link to EstOS equipment
   coligada?: GroupCompany; // coligada responsável pelo fornecimento ou execução do item
   custos?: CostComponent[]; // composição de custos do item (informação interna, não vai ao cliente)
+  prazos?: PrazosDoItem; // prazos do item informados na proposta (opcionais)
+  propostaOrigemId?: string; // no contrato: proposta vinculada de onde o item veio
 }
 
+
+// Prazos de um item da proposta, em texto (ex.: "60 dias após a assinatura"). Todos opcionais.
+export interface PrazosDoItem {
+  execucao?: string;
+  entrega?: string;
+  mobilizacao?: string;
+  instalacao?: string;
+  treinamento?: string;
+  outros?: string;
+}
 // Componente de custo de um item da proposta. Herda a coligada do item.
 export interface CostComponent {
   id: string;
@@ -177,7 +190,20 @@ export type ProposalVersionData = Pick<
   | 'condicoesEspecificas'
   | 'arquivos'
   | 'signatarios'
+  | 'dataPrimeiroFaturamento'
+  | 'vencimentoPagamento'
+  | 'periodicidadeFaturamento'
+  | 'prazoVigenciaMeses'
+  | 'periodoMinimoVigenciaMeses'
 >;
+
+// Expiração automática da proposta (D-90): quando, qual validade encerrou e a situação anterior.
+export interface ExpiracaoDaProposta {
+  em: string; // YYYY-MM-DD HH:mm da verificação automática
+  validadeEncerrada: string; // YYYY-MM-DD
+  situacaoAnterior: ProposalStatus;
+  versao: string;
+}
 
 export interface Proposal {
   id: string;
@@ -203,12 +229,18 @@ export interface Proposal {
   prazosEntrega: string;
   garantias: string;
   condicoesEspecificas: string;
+  dataPrimeiroFaturamento?: string; // YYYY-MM-DD
+  vencimentoPagamento?: string; // ex.: "30 dias após o faturamento"
+  periodicidadeFaturamento?: string; // ex.: "Mensal"
+  prazoVigenciaMeses?: number;
+  periodoMinimoVigenciaMeses?: number;
   // E. Documentos
   arquivos: AttachmentFile[];
   // Signatários do cliente indicados pelo Comercial (contatos do próprio cliente da proposta)
   signatarios?: SignatarioIndicado[];
   versoes: ProposalVersionSnapshot[];
   motivoCancelamento?: string;
+  expiracao?: ExpiracaoDaProposta; // preenchida enquanto a proposta está Expirada
   historico: HistoryLog[];
 }
 
@@ -282,6 +314,7 @@ export interface ContractFreezePeriod {
   justificativa: string;
   situacaoAnterior?: ContractStatus; // etapa em que o contrato estava ao ser congelado
   versaoProposta?: string;
+  propostaId?: string; // proposta vinculada em renegociação (contratos com várias propostas)
   fim?: string;
   encerradoPor?: string;
   versaoRetorno?: string;
@@ -290,6 +323,7 @@ export interface ContractFreezePeriod {
 // Cada versão da proposta recebida pelo Jurídico para o mesmo registro contratual.
 export interface ReceivedProposalVersion {
   versao: string;
+  propostaId?: string; // contratos com várias propostas vinculadas (D-88)
   data: string;
   usuario: string;
   valorTotal: number;
@@ -463,6 +497,15 @@ export interface EstOSEquipment {
   unidade: string;
 }
 
+// Vínculo de um contrato de cliente com uma proposta comercial do CRM. Cada proposta fica em no
+// máximo um contrato (RN07); os dados são lidos da própria proposta, na versão vinculada.
+export interface PropostaVinculada {
+  propostaId: string;
+  versao: string; // versão vinculada; muda só quando uma renegociação dessa proposta volta ao Jurídico
+  vinculadaEm: string;
+  vinculadaPor: string;
+}
+
 export interface Contract {
   id: string;
   numero: string; // gerado automaticamente quando formalizado ('' enquanto solicitação antes de Em elaboração)
@@ -476,6 +519,9 @@ export interface Contract {
   // Origem & Partes
   propostaOrigemId?: string; // obrigatório na origem comercial de cliente
   propostaVersaoAprovada?: string;
+  // Propostas comerciais vinculadas (só a referência: número e versão; nada é copiado do CRM).
+  // propostaOrigemId e propostaVersaoAprovada acompanham a primeira da lista.
+  propostasVinculadas?: PropostaVinculada[];
   oportunidadeOrigemId?: string;
   clienteId?: string;
   fornecedorId?: string;
