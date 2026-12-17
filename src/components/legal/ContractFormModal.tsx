@@ -10,6 +10,8 @@ import {
   GroupCompany,
   ItemCategory,
   LegalRepresentative,
+  Proposal,
+  PropostaVinculada,
   TotalPorMoeda,
 } from '../../types/estos';
 import {
@@ -24,12 +26,20 @@ import {
   temMoedaEstrangeira,
   totaisDoContrato,
   totaisPorMoeda,
-  totalEmReais,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
 import { cadastroPendente } from '../../utils/situacoesDoContrato';
-import { copiarItens } from '../../utils/custosDaProposta';
+import {
+  camposDeOrigem,
+  contratoTemProposta,
+  empresasDasPropostas,
+  itensParaOContrato,
+  propostaNaVersao,
+  propostasDoContrato,
+  totaisDasPropostas,
+} from '../../utils/propostasVinculadas';
+import { PropostasVinculadas } from './PropostasVinculadas';
 import {
   assinaturaBloqueadaPorSignatarios,
   ETAPAS_QUE_RECEBEM_ATUALIZACAO,
@@ -71,7 +81,6 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const {
     clients,
     suppliers,
-    opportunities,
     proposals,
     contracts,
     equipments,
@@ -83,19 +92,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     openContract,
   } = useEstOS();
 
-  const linkedProposalIds = new Set(
-    contracts.map((c) => c.propostaOrigemId).filter((id): id is string => Boolean(id))
-  );
-  const approvedProposals = proposals.filter(
-    (p) =>
-      p.situacao === 'Aprovada' &&
-      (!linkedProposalIds.has(p.id) || p.id === editingContract?.propostaOrigemId)
-  );
-
   const [tipoParte, setTipoParte] = useState<ContractPartyType>(defaultPartyType);
   const [tipoContrato, setTipoContrato] = useState('Fornecimento de Equipamento e Serviços');
-  const [propostaOrigemId, setPropostaOrigemId] = useState('');
-  const [propostaVersaoAprovada, setPropostaVersaoAprovada] = useState('');
+  // Propostas comerciais vinculadas (D-88): nenhuma, uma ou várias; só a referência e a versão
+  const [vinculos, setVinculos] = useState<PropostaVinculada[]>([]);
+  const [buscaProposta, setBuscaProposta] = useState('');
   const [oportunidadeOrigemId, setOportunidadeOrigemId] = useState('');
   const [responsavelComercialOrigem, setResponsavelComercialOrigem] = useState('');
   const [prazosEntregaComercial, setPrazosEntregaComercial] = useState('');
@@ -162,25 +163,97 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     setPrazoMeses(mesesDeVigencia(inicio, termino));
   };
 
-  const applyApprovedProposal = (propId: string) => {
-    const prop = approvedProposals.find((p) => p.id === propId);
-    if (!prop) return;
-    const cli = clients.find((c) => c.id === prop.clienteId);
-    const opp = opportunities.find((o) => o.id === prop.oportunidadeId);
-    const group = GROUP_COMPANIES[prop.empresaFornecedora];
-    const total = totalEmReais(prop.itens, prop.descontoGeralPercentual);
-    const primaryContact = cli?.contatos.find((c) => c.principal) || cli?.contatos[0];
+  // Propostas vinculadas, já na versão do vínculo
+  const propostasSelecionadas = vinculos
+    .map((v) => {
+      const p = proposals.find((x) => x.id === v.propostaId);
+      return p ? propostaNaVersao(p, v.versao) : undefined;
+    })
+    .filter((p): p is Proposal => Boolean(p));
 
-    setPropostaOrigemId(prop.id);
-    setPropostaVersaoAprovada(prop.versao);
-    setOportunidadeOrigemId(opp?.id || prop.oportunidadeId);
-    setResponsavelComercialOrigem(prop.responsavelComercial);
-    setPrazosEntregaComercial(prop.prazosEntrega);
-    setGarantiasComercial(prop.garantias);
-    setClienteId(prop.clienteId);
-    setEmpresaGrupo(prop.empresaFornecedora);
+  // Disponíveis para vincular: aprovadas, sem contrato (RN07) e do mesmo cliente das já vinculadas
+  const clienteDaSelecao = propostasSelecionadas[0]?.clienteId || clienteId || undefined;
+  const termoBusca = buscaProposta.trim().toLowerCase();
+  const propostasDisponiveis = proposals.filter((p) => {
+    if (p.situacao !== 'Aprovada') return false;
+    if (vinculos.some((v) => v.propostaId === p.id)) return false;
+    if (contracts.some((c) => c.id !== editingContract?.id && contratoTemProposta(c, p.id))) return false;
+    if (clienteDaSelecao && p.clienteId !== clienteDaSelecao) return false;
+    if (!termoBusca) return true;
+    const cli = clients.find((c) => c.id === p.clienteId);
+    return [p.numero, p.titulo, cli?.nomeFantasia, cli?.razaoSocial].some((t) =>
+      (t || '').toLowerCase().includes(termoBusca)
+    );
+  });
+
+  // Recalcula o que vem das propostas: itens (cada um com sua proposta), totais por moeda e origem.
+  // Contrato novo: com uma proposta, o formulário é preenchido por ela, como antes; com duas ou mais,
+  // os campos únicos ficam em branco para o Jurídico. Na edição, os campos já preenchidos não mudam.
+  const aplicarVinculos = (novos: PropostaVinculada[]) => {
+    setVinculos(novos);
+    const props = novos
+      .map((v) => {
+        const p = proposals.find((x) => x.id === v.propostaId);
+        return p ? propostaNaVersao(p, v.versao) : undefined;
+      })
+      .filter((p): p is Proposal => Boolean(p));
+    const primeira = props[0];
+    setItens(props.flatMap(itensParaOContrato));
+    if (props.length > 0) {
+      const totais = totaisDasPropostas(props);
+      setValorTotal(totais.find((t) => t.moeda === 'BRL')?.total ?? 0);
+      setTotaisOrigem(totais);
+    } else {
+      setValorTotal(0);
+      setTotaisOrigem(undefined);
+    }
+    setOportunidadeOrigemId(primeira?.oportunidadeId || '');
+    setResponsavelComercialOrigem(primeira?.responsavelComercial || '');
+    setPrazosEntregaComercial(primeira?.prazosEntrega || '');
+    setGarantiasComercial(primeira?.garantias || '');
+    if (primeira) {
+      setClienteId(primeira.clienteId);
+      setEmpresaGrupo(primeira.empresaFornecedora);
+    }
+    if (editingContract) return;
+
+    const cli = primeira ? clients.find((c) => c.id === primeira.clienteId) : undefined;
     setContratanteNome(cli?.razaoSocial || '');
     setContratanteCnpj(cli?.cnpj || '');
+    if (!primeira) setClienteId('');
+    if (props.length === 1) {
+      preencherComAProposta(primeira);
+      return;
+    }
+    // Nenhuma ou várias propostas: campos únicos para o Jurídico preencher
+    const empresas = empresasDasPropostas(props);
+    const contratada = empresas.length === 1 ? GROUP_COMPANIES[empresas[0]] : undefined;
+    setContratadaNome(contratada?.razaoSocial || '');
+    setContratadaCnpj(contratada?.cnpj || '');
+    setRepContratanteNome('');
+    setRepContratanteCargo('');
+    setTitulo('');
+    setDescricaoFormal('');
+    setEscopoContratado('');
+    setPrincipaisCondicoesPagamento('');
+    setInformacoesComerciaisResumo('');
+    setConferencia(undefined);
+  };
+
+  const vincularProposta = (prop: Proposal) =>
+    aplicarVinculos([
+      ...vinculos,
+      { propostaId: prop.id, versao: prop.versao, vinculadaEm: nowTimestamp(), vinculadaPor: currentUser.nome },
+    ]);
+
+  const removerVinculo = (propostaId: string) => aplicarVinculos(vinculos.filter((v) => v.propostaId !== propostaId));
+
+  // Campos únicos do formulário preenchidos por uma proposta (contrato com uma proposta só)
+  const preencherComAProposta = (prop: Proposal) => {
+    const cli = clients.find((c) => c.id === prop.clienteId);
+    const group = GROUP_COMPANIES[prop.empresaFornecedora];
+    const primaryContact = cli?.contatos.find((c) => c.principal) || cli?.contatos[0];
+
     setContratadaNome(group.razaoSocial);
     setContratadaCnpj(group.cnpj);
     setRepContratanteNome(primaryContact?.nome || '');
@@ -190,8 +263,6 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     setEscopoContratado(
       `${prop.itens.length} item(ns) conforme proposta aprovada ${prop.numero} (${prop.versao}).`
     );
-    setValorTotal(total);
-    setTotaisOrigem(totaisPorMoeda(prop.itens, prop.descontoGeralPercentual));
     setConferencia(
       prop.signatarios && prop.signatarios.length > 0
         ? receberSignatarios(
@@ -209,18 +280,17 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         prop.condicoesEspecificas ? ` · ${prop.condicoesEspecificas}` : ''
       }`
     );
-    setItens(copiarItens(prop.itens, prop.empresaFornecedora));
   };
 
   useEffect(() => {
     if (!open) return;
     setError('');
     setConferencia(undefined);
+    setBuscaProposta('');
     if (editingContract) {
       setTipoParte(editingContract.tipoParte);
       setTipoContrato(editingContract.tipoContrato);
-      setPropostaOrigemId(editingContract.propostaOrigemId || '');
-      setPropostaVersaoAprovada(editingContract.propostaVersaoAprovada || '');
+      setVinculos(propostasDoContrato(editingContract));
       setOportunidadeOrigemId(editingContract.oportunidadeOrigemId || '');
       setResponsavelComercialOrigem(editingContract.responsavelComercialOrigem || '');
       setPrazosEntregaComercial(editingContract.prazosEntregaComercial || '');
@@ -292,14 +362,21 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     setPeriodicidadeReajuste('Anual');
     setPrazoAntecedenciaDias(60);
 
-    if (presetProposalId) {
+    const presetProposal = presetProposalId ? proposals.find((p) => p.id === presetProposalId) : undefined;
+    if (presetProposal) {
       setTipoParte('Cliente');
       setTipoContrato('Fornecimento de Equipamento e Serviços');
-      applyApprovedProposal(presetProposalId);
+      aplicarVinculos([
+        {
+          propostaId: presetProposal.id,
+          versao: presetProposal.versao,
+          vinculadaEm: nowTimestamp(),
+          vinculadaPor: currentUser.nome,
+        },
+      ]);
     } else if (originContract) {
       setTipoContrato(originContract.tipoContrato);
-      setPropostaOrigemId(originContract.propostaOrigemId || '');
-      setPropostaVersaoAprovada(originContract.propostaVersaoAprovada || '');
+      setVinculos(propostasDoContrato(originContract));
       setOportunidadeOrigemId(originContract.oportunidadeOrigemId || '');
       setResponsavelComercialOrigem(originContract.responsavelComercialOrigem || '');
       setPrazosEntregaComercial(originContract.prazosEntregaComercial || '');
@@ -324,32 +401,13 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setInformacoesComerciaisResumo(`Novo contrato originado do contrato anterior ${originContract.numero}.`);
       setItens(originContract.itens);
     } else if (pType === 'Cliente') {
-      const firstApproved = approvedProposals[0];
+      // Cadastro manual de cliente: a vinculação de propostas é opcional e começa vazia (D-88)
       setTipoContrato('Fornecimento de Equipamento e Serviços');
-      setPropostaOrigemId('');
-      setPropostaVersaoAprovada('');
-      setOportunidadeOrigemId('');
-      setResponsavelComercialOrigem('');
-      setPrazosEntregaComercial('');
-      setGarantiasComercial('');
-      if (firstApproved) {
-        applyApprovedProposal(firstApproved.id);
-      } else {
-        setClienteId('');
-        setContratanteNome('');
-        setContratanteCnpj('');
-        setTitulo('');
-        setDescricaoFormal('');
-        setEscopoContratado('');
-        setValorTotal(0);
-        setTotaisOrigem(undefined);
-        setConferencia(undefined);
-        setItens([]);
-      }
+      aplicarVinculos([]);
     } else {
       // Manual supplier contract
       setTipoContrato('Prestação de Serviços Contínuos');
-      setPropostaOrigemId('');
+      setVinculos([]);
       const sup = suppliers[0];
       const group = GROUP_COMPANIES['EBCO'];
       setFornecedorId(sup?.id || '');
@@ -422,10 +480,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (tipoParte === 'Cliente' && !propostaOrigemId && !editingContract && !presetContinuityOriginId) {
-      setError('Contratos de clientes devem ser originados de uma proposta comercial aprovada.');
-      return;
-    }
+    // D-88: a vinculação de propostas é opcional no contrato de cliente
     if (tipoParte === 'Fornecedor' && !fornecedorId) {
       setError('Selecione o fornecedor para este contrato.');
       return;
@@ -472,9 +527,9 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       numeroSolicitacao: editingContract?.numeroSolicitacao,
       tipoParte,
       tipoContrato: tipoContrato.trim(),
-      propostaOrigemId: tipoParte === 'Cliente' ? propostaOrigemId || undefined : undefined,
-      propostaVersaoAprovada:
-        tipoParte === 'Cliente' ? propostaVersaoAprovada || undefined : undefined,
+      ...(tipoParte === 'Cliente'
+        ? camposDeOrigem(vinculos)
+        : { propostasVinculadas: undefined, propostaOrigemId: undefined, propostaVersaoAprovada: undefined }),
       oportunidadeOrigemId:
         tipoParte === 'Cliente' ? oportunidadeOrigemId || undefined : undefined,
       responsavelComercialOrigem:
@@ -600,32 +655,79 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           </div>
         )}
 
-        {/* Proposal selection for Client Contracts */}
-        {tipoParte === 'Cliente' && !editingContract && (
+        {/* Propostas comerciais vinculadas (D-88): opcional, uma ou várias, sem copiar a proposta */}
+        {tipoParte === 'Cliente' && (
           <section className="p-4 bg-primary/5 border border-primary/20 rounded-lg space-y-2.5">
-            <div className="text-xs font-semibold text-primary">
-              1. Seleção de Proposta Comercial Aprovada (Herdará dados comerciais relevantes)
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Propostas comerciais vinculadas
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Opcional. Aparecem as propostas aprovadas, ainda sem contrato
+                {clienteDaSelecao ? ', do mesmo cliente das já vinculadas' : ''}. Remover tira só o vínculo; a
+                proposta continua no CRM.
+              </p>
             </div>
-            {approvedProposals.length === 0 ? (
+            <input
+              type="search"
+              value={buscaProposta}
+              onChange={(e) => setBuscaProposta(e.target.value)}
+              placeholder="Pesquisar por número, cliente ou título"
+              aria-label="Pesquisar propostas"
+              className="w-full px-3 h-10 py-2 text-sm bg-card border border-primary/30 rounded-xl"
+            />
+            {propostasDisponiveis.length === 0 ? (
               <p className="text-xs text-atencao-forte">
-                Não há propostas aprovadas pendentes de vínculo contratual no CRM no momento.
+                {termoBusca
+                  ? 'Nenhuma proposta disponível encontrada para esta pesquisa.'
+                  : 'Não há propostas aprovadas disponíveis para vincular no CRM no momento.'}
               </p>
             ) : (
-              <select
-                value={propostaOrigemId}
-                onChange={(e) => applyApprovedProposal(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-card border border-primary/30 rounded-xl"
-              >
-                <option value="">Selecione uma proposta aprovada...</option>
-                {approvedProposals.map((p) => {
+              <ul className="max-h-44 overflow-y-auto divide-y divide-border bg-card border border-border rounded-xl">
+                {propostasDisponiveis.map((p) => {
                   const cli = clients.find((c) => c.id === p.clienteId);
                   return (
-                    <option key={p.id} value={p.id}>
-                      {p.numero} ({p.versao}) — {cli?.nomeFantasia} — {p.titulo}
-                    </option>
+                    <li key={p.id} className="flex items-center gap-3 px-3 py-2 text-xs">
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="font-mono font-medium text-foreground">{p.numero}</span>{' '}
+                        <span className="text-muted-foreground">({p.versao})</span> — {cli?.nomeFantasia} — {p.titulo}
+                      </span>
+                      <span className="font-mono text-muted-foreground tabular-nums">
+                        {formatarTotaisPorMoeda(totaisPorMoeda(p.itens, p.descontoGeralPercentual))}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => vincularProposta(p)}
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Vincular</span>
+                      </button>
+                    </li>
                   );
                 })}
-              </select>
+              </ul>
+            )}
+            {propostasSelecionadas.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Nenhuma proposta vinculada.</p>
+            ) : (
+              <>
+                {!editingContract && propostasSelecionadas.length > 1 && (
+                  <p className="text-xs text-muted-foreground">
+                    Com mais de uma proposta, título, descrição, escopo, condições de pagamento, resumo comercial e
+                    signatários ficam para o Jurídico preencher. Os dados de cada proposta estão nos blocos abaixo.
+                  </p>
+                )}
+                <PropostasVinculadas
+                  propostas={propostasSelecionadas}
+                  onRemover={removerVinculo}
+                  remocaoBloqueada={
+                    editingContract?.situacao === 'Congelado'
+                      ? 'Contrato congelado em renegociação: o vínculo não pode ser removido agora.'
+                      : undefined
+                  }
+                />
+              </>
             )}
           </section>
         )}

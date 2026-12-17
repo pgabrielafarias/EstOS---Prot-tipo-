@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, Eye, FileSpreadsheet, Plus, Search } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, Eye, FileSpreadsheet, Plus, Search } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { GroupCompany, ProposalStatus } from '../../types/estos';
 import {
@@ -16,6 +16,7 @@ import { Cabecalho } from '../layout/Cabecalho';
 import { ProposalFormModal } from './ProposalFormModal';
 import { LinkDoContrato } from '../legal/LinkDoContrato';
 import { situacaoDoContratoNoCrm } from '../../utils/situacoesDoContrato';
+import { contratoTemProposta, propostasDoContrato } from '../../utils/propostasVinculadas';
 
 type ProposalFilterType = 'Todas' | 'AprovadaSemContrato' | ProposalStatus;
 
@@ -35,7 +36,7 @@ export const ProposalsListView: React.FC = () => {
   }, [nav.proposalFilterPreset, nav.proposalCompanyFilter]);
 
   const linkedProposalIds = useMemo(
-    () => new Set(contracts.map((c) => c.propostaOrigemId).filter(Boolean) as string[]),
+    () => new Set(contracts.flatMap((c) => propostasDoContrato(c).map((v) => v.propostaId))),
     [contracts]
   );
 
@@ -137,6 +138,7 @@ export const ProposalsListView: React.FC = () => {
           <option value="Aprovada">Aprovada</option>
           <option value="Recusada">Recusada</option>
           <option value="Cancelada">Cancelada</option>
+          <option value="Expirada">Expirada</option>
         </select>
         {companyFilter !== 'Todas' && (
           <button
@@ -192,7 +194,7 @@ export const ProposalsListView: React.FC = () => {
                 {filtered.map((prop) => {
                   const cli = clients.find((c) => c.id === prop.clienteId);
                   const opp = opportunities.find((o) => o.id === prop.oportunidadeId);
-                  const linkedContract = contracts.find((c) => c.propostaOrigemId === prop.id);
+                  const linkedContract = contracts.find((c) => contratoTemProposta(c, prop.id));
                   const totais = totaisPorMoeda(prop.itens, prop.descontoGeralPercentual);
                   return (
                     <tr key={prop.id} className="hover:bg-muted/40 transition-colors">
@@ -225,8 +227,18 @@ export const ProposalsListView: React.FC = () => {
                       <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                         {formatDateBR(prop.dataEmissao)}
                       </td>
-                      <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                      <td
+                        className={`py-3 px-4 text-xs tabular-nums whitespace-nowrap ${prop.situacao === 'Expirada' ? 'text-urgente-forte font-medium' : 'text-muted-foreground'}`}
+                        title={prop.situacao === 'Expirada' ? 'Prazo de validade encerrado sem aprovação do cliente' : undefined}
+                      >
                         {formatDateBR(prop.validade)}
+                        {/* D-90: alerta da proposta expirada na listagem */}
+                        {prop.situacao === 'Expirada' && (
+                          <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold">
+                            <AlertTriangle className="w-3 h-3" />
+                            Validade encerrada
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
                         <ValoresPorMoeda totais={totais} className="items-end" />

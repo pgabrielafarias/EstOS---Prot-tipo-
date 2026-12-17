@@ -68,6 +68,9 @@ import { ObligationCompleteModal } from './ObligationCompleteModal';
 import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 import { TratativasDoContrato } from './TratativasDoContrato';
+import { coligadasDosItens } from '../../utils/custosDaProposta';
+import { empresasDasPropostas, propostasDoContrato, propostasResolvidas } from '../../utils/propostasVinculadas';
+import { PropostasVinculadas } from './PropostasVinculadas';
 import {
   cadastroPendente,
   contratoFinalizado,
@@ -182,6 +185,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const [renegociacaoAberta, setRenegociacaoAberta] = useState(false);
   const [justificativaRenegociacao, setJustificativaRenegociacao] = useState('');
   const [motivoRenegociacao, setMotivoRenegociacao] = useState('');
+  // Contrato com várias propostas: a que vai para renegociação (D-88)
+  const [propostaRenegociacao, setPropostaRenegociacao] = useState('');
   const [retornoAberto, setRetornoAberto] = useState(false);
   const [motivoRetorno, setMotivoRetorno] = useState('');
   const [tentouRetornar, setTentouRetornar] = useState(false);
@@ -268,6 +273,35 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const originProposal = contract.propostaOrigemId
     ? proposals.find((p) => p.id === contract.propostaOrigemId)
     : null;
+  // Propostas comerciais vinculadas (D-88), na versão do vínculo; a de origem é a primeira da lista
+  const vinculosDoContrato = propostasDoContrato(contract);
+  const propostasDoVinculo = propostasResolvidas(contract, proposals);
+  const temPropostas = propostasDoVinculo.length > 0;
+  // Empresas representantes das propostas, sem repetir (D-87/D-88)
+  const empresasRepresentantes = temPropostas ? empresasDasPropostas(propostasDoVinculo) : [contract.empresaGrupo];
+  // Coligadas dos itens herdados das propostas, sem repetir nomes e sem as empresas representantes.
+  // Itens antigos sem coligada contam como da empresa representante.
+  const coligadasEnvolvidas = coligadasDosItens(contract.itens, contract.empresaGrupo)
+    .map((g) => g.coligada)
+    .filter((coligada) => !empresasRepresentantes.includes(coligada));
+  // Links para cada proposta vinculada: "Proposta PROP-X (v1.0), PROP-Y (v2.0)"
+  const linksDasPropostas = (classe: string) =>
+    vinculosDoContrato.map((v, i) => {
+      const p = proposals.find((x) => x.id === v.propostaId);
+      if (!p) return null;
+      return (
+        <React.Fragment key={v.propostaId}>
+          {i > 0 && <span className="text-muted-foreground">, </span>}
+          <button type="button" onClick={() => openProposal(p.id)} className={classe}>
+            <span>
+              {i === 0 ? (vinculosDoContrato.length > 1 ? 'Propostas ' : 'Proposta ') : ''}
+              {p.numero} ({v.versao || p.versao})
+            </span>
+            <ExternalLink className="size-3" />
+          </button>
+        </React.Fragment>
+      );
+    });
   const originOpportunity = contract.oportunidadeOrigemId
     ? opportunities.find((o) => o.id === contract.oportunidadeOrigemId)
     : null;
@@ -334,7 +368,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       ? activeSteps[posicaoNoFluxo - 1]
       : undefined;
   const podeRenegociar =
-    Boolean(originProposal) &&
+    temPropostas &&
     emPendentes &&
     contract.situacao !== 'Solicitação pendente' &&
     contract.situacao !== 'Congelado';
@@ -448,20 +482,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <span>
               {contract.tipoParte === 'Cliente' ? contract.contratanteNome : contract.contratadaNome}
             </span>
-            {originProposal && (
+            {temPropostas && (
               <>
                 <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => openProposal(originProposal.id)}
-                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                >
-                  <span>
-                    Proposta {originProposal.numero} (
-                    {contract.propostaVersaoAprovada || originProposal.versao})
-                  </span>
-                  <ExternalLink className="size-3" />
-                </button>
+                <span>{linksDasPropostas('inline-flex items-center gap-1 font-medium text-primary hover:underline')}</span>
               </>
             )}
             {originOpportunity && (
@@ -502,6 +526,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 variante="contorno"
                 onClick={() => {
                   setMotivoRenegociacao('');
+                  setPropostaRenegociacao(vinculosDoContrato.length > 1 ? '' : vinculosDoContrato[0]?.propostaId || '');
                   setJustificativaRenegociacao('');
                   setRenegociacaoAberta(true);
                 }}
@@ -629,19 +654,34 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
           </div>
         </div>
 
-        <div>
-          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Empresa / Origem
+        {temPropostas ? (
+          // Empresas representantes das propostas e, abaixo, as demais coligadas dos itens do escopo.
+          // Informativo: não define as partes do contrato, que seguem com o Jurídico nos dados contratuais.
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Empresa representante
+            </div>
+            <div className="text-sm font-medium text-foreground mt-0.5">{empresasRepresentantes.join(', ')}</div>
+            {coligadasEnvolvidas.length > 0 && (
+              <div
+                className="text-xs text-muted-foreground truncate"
+                title={`Coligadas envolvidas: ${coligadasEnvolvidas.join(', ')}`}
+              >
+                Coligadas envolvidas: {coligadasEnvolvidas.join(', ')}
+              </div>
+            )}
           </div>
-          <div className="text-sm font-medium text-foreground mt-0.5">{contract.empresaGrupo}</div>
-          <div className="text-xs text-muted-foreground truncate">
-            {originProposal
-              ? `Proposta ${originProposal.numero}`
-              : contract.tipoParte === 'Fornecedor'
-              ? 'Cadastro direto Jurídico'
-              : 'Contrato direto'}
+        ) : (
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Empresa / Origem
+            </div>
+            <div className="text-sm font-medium text-foreground mt-0.5">{contract.empresaGrupo}</div>
+            <div className="text-xs text-muted-foreground truncate">
+              {contract.tipoParte === 'Fornecedor' ? 'Cadastro direto Jurídico' : 'Contrato direto'}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* TAB 1: RESUMO (Reference 1 layout) */}
@@ -760,18 +800,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <div>
                   <div className="text-muted-foreground">Origem</div>
                   <div className="font-medium text-foreground mt-0.5">
-                    {originProposal ? (
-                      <button
-                        type="button"
-                        onClick={() => openProposal(originProposal.id)}
-                        className="text-primary hover:underline inline-flex items-center gap-1"
-                      >
-                        <span>
-                          Proposta {originProposal.numero} (
-                          {contract.propostaVersaoAprovada || originProposal.versao})
-                        </span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
+                    {temPropostas ? (
+                      linksDasPropostas('text-primary hover:underline inline-flex items-center gap-1')
                     ) : (
                       'Cadastro manual Jurídico'
                     )}
@@ -1021,78 +1051,49 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       {/* TAB 2: DADOS CONTRATUAIS */}
       {activeTab === 'dados' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Referência comercial recebida do CRM (só leitura), separada do cadastro feito pelo Jurídico */}
-          {originProposal && (
+          {/* Propostas comerciais vinculadas (D-88): referência do CRM, só leitura, um bloco por proposta,
+              separada do cadastro feito pelo Jurídico */}
+          {temPropostas && (
             <div className="lg:col-span-2 rounded-3xl border border-primary/20 bg-primary/5 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-foreground">Informações comerciais recebidas do CRM</h2>
+                  <h2 className="text-sm font-semibold text-foreground">Propostas comerciais vinculadas</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Referência da proposta aprovada. Não substitui os dados do cadastro contratual abaixo.
+                    Referência {propostasDoVinculo.length > 1 ? 'das propostas aprovadas' : 'da proposta aprovada'}, lida
+                    do CRM na versão vinculada. Não substitui os dados do cadastro contratual abaixo.
                   </p>
                 </div>
                 <Selo tom="marca">Origem: CRM · somente leitura</Selo>
               </div>
-              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                <div>
-                  <dt className="text-muted-foreground">Proposta / Versão</dt>
-                  <dd className="mt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => openProposal(originProposal.id)}
-                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                    >
-                      <span className="font-mono">
-                        {originProposal.numero} ({contract.propostaVersaoAprovada || originProposal.versao})
-                      </span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Oportunidade</dt>
-                  <dd className="font-mono font-medium text-foreground mt-0.5">
-                    {originOpportunity ? originOpportunity.codigo : '—'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Solicitação</dt>
-                  <dd className="font-medium text-foreground mt-0.5">
-                    <span className="font-mono">{contract.numeroSolicitacao || '—'}</span>
-                    {contract.dataEncaminhamento && (
-                      <span className="block text-muted-foreground font-normal">
-                        Encaminhada em {formatDateTimeBR(contract.dataEncaminhamento)} por{' '}
-                        {contract.responsavelEncaminhamento || 'Comercial'}
-                      </span>
-                    )}
-                    {contract.dataAprovacaoProposta && (
-                      <span className="block text-muted-foreground font-normal">
-                        Proposta aprovada em {formatDateBR(contract.dataAprovacaoProposta)}
-                      </span>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Condições de pagamento</dt>
-                  <dd className="font-medium text-foreground mt-0.5">
-                    {contract.principaisCondicoesPagamento || 'Não informado na proposta'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Prazos de entrega</dt>
-                  <dd className="font-medium text-foreground mt-0.5">
-                    {contract.prazosEntregaComercial || 'Não informado na proposta'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Garantias comerciais</dt>
-                  <dd className="font-medium text-foreground mt-0.5">
-                    {contract.garantiasComercial || 'Não informado na proposta'}
-                  </dd>
-                </div>
-              </dl>
+              {(contract.numeroSolicitacao || contract.dataEncaminhamento) && (
+                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <dt className="text-muted-foreground">Solicitação</dt>
+                    <dd className="font-medium text-foreground mt-0.5">
+                      <span className="font-mono">{contract.numeroSolicitacao || '—'}</span>
+                      {contract.dataEncaminhamento && (
+                        <span className="block text-muted-foreground font-normal">
+                          Encaminhada em {formatDateTimeBR(contract.dataEncaminhamento)} por{' '}
+                          {contract.responsavelEncaminhamento || 'Comercial'}
+                        </span>
+                      )}
+                      {contract.dataAprovacaoProposta && (
+                        <span className="block text-muted-foreground font-normal">
+                          Proposta aprovada em {formatDateBR(contract.dataAprovacaoProposta)}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+              <PropostasVinculadas
+                propostas={propostasDoVinculo}
+                onAbrir={openProposal}
+                abertas={propostasDoVinculo.length === 1}
+              />
             </div>
           )}
+
           {originProposal && (
             <div className="lg:col-span-2 -mb-2">
               <h2 className="text-sm font-semibold text-foreground">Cadastro contratual</h2>
@@ -1235,20 +1236,28 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 Escopo Contratado — Produtos, Serviços e Equipamentos
               </h2>
               <p className="text-xs text-muted-foreground">
-                {originProposal
+                {propostasDoVinculo.length > 1
+                  ? `Escopo herdado das propostas ${propostasDoVinculo.map((p) => p.numero).join(', ')}, cada item com a sua proposta (sem duplicação integral das propostas).`
+                  : originProposal
                   ? `Escopo resumido herdado da proposta ${originProposal.numero} (sem duplicação integral da proposta).`
                   : 'Itens contratados diretamente pelo Jurídico com associação opcional a equipamentos do EstOS.'}
               </p>
             </div>
-            {originProposal && (
-              <button
-                type="button"
-                onClick={() => openProposal(originProposal.id)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                <span>Abrir proposta comercial {originProposal.numero}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
+            {propostasDoVinculo.length > 1 ? (
+              <span className="text-xs">
+                {linksDasPropostas('inline-flex items-center gap-1 font-medium text-primary hover:underline')}
+              </span>
+            ) : (
+              originProposal && (
+                <button
+                  type="button"
+                  onClick={() => openProposal(originProposal.id)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <span>Abrir proposta comercial {originProposal.numero}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              )
             )}
           </div>
           {contract.itens.length === 0 ? (
@@ -1261,6 +1270,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-2.5 px-4">Categoria</th>
                   <th className="py-2.5 px-4">Descrição / Equipamento EstOS</th>
+                  {/* Proposta de origem de cada item, quando o contrato tem mais de uma (D-88) */}
+                  {propostasDoVinculo.length > 1 && <th className="py-2.5 px-4">Proposta</th>}
                   {/* Coligada por item, herdada da proposta (só quando os itens a trazem) */}
                   {contract.itens.some((it) => it.coligada) && <th className="py-2.5 px-4">Coligada</th>}
                   <th className="py-2.5 px-4 text-right">Qtd</th>
@@ -1277,7 +1288,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   const total =
                     it.quantidade * it.valorUnitario * (1 - (it.descontoPercentual || 0) / 100);
                   return (
-                    <tr key={it.id}>
+                    <tr key={`${it.propostaOrigemId || ''}-${it.id}`}>
                       <td className="py-2.5 px-4 text-xs font-medium text-foreground">{it.categoria}</td>
                       <td className="py-2.5 px-4">
                         <div className="font-medium text-foreground">{it.descricao}</div>
@@ -1287,6 +1298,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           </div>
                         )}
                       </td>
+                      {propostasDoVinculo.length > 1 && (
+                        <td className="py-2.5 px-4 text-xs font-mono text-foreground">
+                          {proposals.find((p) => p.id === it.propostaOrigemId)?.numero || '—'}
+                        </td>
+                      )}
                       {contract.itens.some((i) => i.coligada) && (
                         <td className="py-2.5 px-4 text-xs text-foreground">{it.coligada || '—'}</td>
                       )}
@@ -1836,7 +1852,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   <div key={`${v.versao}-${v.data}`} className="py-2 flex flex-wrap items-baseline justify-between gap-2">
                     <div>
                       <span className="font-mono font-medium text-foreground">
-                        {originProposal ? `${originProposal.numero} ` : ''}
+                        {(() => {
+                          const p = v.propostaId ? proposals.find((x) => x.id === v.propostaId) : originProposal;
+                          return p ? `${p.numero} ` : '';
+                        })()}
                         {v.versao}
                       </span>
                       <span className="text-muted-foreground"> — {formatarTotaisPorMoeda(totaisDaVersao(v))}</span>
@@ -1915,9 +1934,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             </button>
             <button
               type="button"
-              disabled={!motivoRenegociacao || !justificativaRenegociacao.trim()}
+              disabled={!motivoRenegociacao || !justificativaRenegociacao.trim() || !propostaRenegociacao}
               onClick={() => {
-                sendContractToRenegotiation(contract.id, motivoRenegociacao, justificativaRenegociacao);
+                sendContractToRenegotiation(contract.id, motivoRenegociacao, justificativaRenegociacao, propostaRenegociacao);
                 setRenegociacaoAberta(false);
               }}
               className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90 disabled:opacity-50"
@@ -1934,14 +1953,42 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               <dd className="font-mono font-medium text-foreground">{contract.numeroSolicitacao || '—'}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Proposta vinculada</dt>
+              <dt className="text-xs text-muted-foreground">
+                {vinculosDoContrato.length > 1 ? 'Propostas vinculadas' : 'Proposta vinculada'}
+              </dt>
               <dd className="font-mono font-medium text-foreground">
-                {originProposal
-                  ? `${originProposal.numero} · ${contract.propostaVersaoAprovada || originProposal.versao}`
+                {vinculosDoContrato.length > 0
+                  ? vinculosDoContrato
+                      .map((v) => `${proposals.find((p) => p.id === v.propostaId)?.numero || '—'} · ${v.versao}`)
+                      .join(', ')
                   : '—'}
               </dd>
             </div>
           </dl>
+          {vinculosDoContrato.length > 1 && (
+            <label className="block">
+              <span className="text-xs font-medium text-foreground">Proposta a renegociar *</span>
+              <select
+                value={propostaRenegociacao}
+                onChange={(e) => setPropostaRenegociacao(e.target.value)}
+                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
+              >
+                <option value="">Selecione a proposta</option>
+                {vinculosDoContrato.map((v) => {
+                  const p = proposals.find((x) => x.id === v.propostaId);
+                  return (
+                    <option key={v.propostaId} value={v.propostaId}>
+                      {p?.numero || v.propostaId} ({v.versao}) — {p?.titulo}
+                    </option>
+                  );
+                })}
+              </select>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Só essa proposta volta ao CRM como &quot;Necessário reavaliação&quot;; na volta, só o bloco e os itens dela
+                são atualizados.
+              </span>
+            </label>
+          )}
           <label className="block">
             <span className="text-xs font-medium text-foreground">Motivo da renegociação *</span>
             <select
