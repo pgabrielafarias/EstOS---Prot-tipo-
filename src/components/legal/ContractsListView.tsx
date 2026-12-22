@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, FileSignature, Plus, Search, Truck, UserCheck, Users, X } from 'lucide-react';
+import { ArrowRight, Eye, FileSignature, Plus, Search, Truck, UserCheck, Users, X } from 'lucide-react';
 import { ContractExpiryFilter, useEstOS } from '../../context/EstOSContext';
 import {
   Contract,
@@ -7,12 +7,15 @@ import {
   ContractPartyType,
   ContractStatus,
   GroupCompany,
+  Proposal,
 } from '../../types/estos';
 import {
   daysUntil,
+  empresasParaFiltro,
   formatDateBR,
   getContractDisplayCode,
   hasValidDate,
+  rotuloDaEmpresa,
   totaisDoContrato,
 } from '../../utils/formatters';
 import { StatusBadge } from '../ui/StatusBadge';
@@ -20,8 +23,15 @@ import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { Selo } from '../ui/Selo';
 import { EstadoVazio } from '../ui/EstadoVazio';
 import { ContractFormModal } from './ContractFormModal';
-import { propostasDoContrato } from '../../utils/propostasVinculadas';
-import { cadastroPendente, SITUACOES_GESTAO, SITUACOES_PENDENTES } from '../../utils/situacoesDoContrato';
+import { empresasVinculadasDoContrato, propostasDoContrato } from '../../utils/propostasVinculadas';
+import {
+  aditivoEmPendentes,
+  cadastroPendente,
+  proximaEtapaDoAditivo,
+  SITUACOES_GESTAO,
+  SITUACOES_PENDENTES,
+} from '../../utils/situacoesDoContrato';
+import { dataPrevistaDoReajuste, reajusteEmAndamento, reajusteSemProcesso } from '../../utils/reajustes';
 import {
   alertasDeControle,
   temPrazoDefinido,
@@ -68,10 +78,19 @@ const EXPIRY_LABELS: Record<ContractExpiryFilter, string> = {
 // Coluna "Alertas de controle" da Gestão de Contratos: um selo por prazo vencido (vermelho) ou
 // próximo (laranja); "Nenhum alerta" em verde quando os prazos definidos estão em dia e cinza quando
 // nenhum prazo está definido ou o contrato está encerrado. Não substitui a coluna Situação.
+// Reajuste (pedido de 18/12/2026): o alerta de reajuste mostra a data prevista. D-101: o processo não começa
+// pela lista (só no registro do contrato); com processo em andamento, "Acompanhar" abre a aba Reajustes.
 const AlertasDeControleDaLinha: React.FC<{
   contrato: Contract;
   adjustments: ContractAdjustment[];
-}> = ({ contrato, adjustments }) => {
+  onAbrirReajustes: () => void;
+}> = ({ contrato, adjustments, onAbrirReajustes }) => {
+  const doContrato = adjustments.filter((a) => a.contratoId === contrato.id);
+  const previsto = doContrato
+    .filter(reajusteSemProcesso)
+    .sort((a, b) => dataPrevistaDoReajuste(a).localeCompare(dataPrevistaDoReajuste(b)))[0];
+  const emAndamento = doContrato.find(reajusteEmAndamento);
+  const dataDoReajuste = emAndamento?.dataPrevistaAplicacao || (previsto ? dataPrevistaDoReajuste(previsto) : undefined);
   const alertas = alertasDeControle(contrato, adjustments);
   if (alertas.length === 0) {
     return temPrazoDefinido(contrato, adjustments) ? (
@@ -82,12 +101,59 @@ const AlertasDeControleDaLinha: React.FC<{
   }
   return (
     <div className="flex flex-col items-start gap-1">
-      {alertas.map((a) => (
-        <Selo key={a.tipo} tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>
-          {a.rotulo}
-        </Selo>
-      ))}
+      {alertas.map((a) =>
+        a.tipo === 'reajuste' && dataDoReajuste && emAndamento ? (
+          <button
+            key={a.tipo}
+            type="button"
+            onClick={onAbrirReajustes}
+            title="Abrir a aba Reajustes do contrato"
+            className="flex flex-col items-start gap-0.5 text-left rounded-lg hover:opacity-80"
+          >
+            <Selo tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>{a.rotulo}</Selo>
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              {formatDateBR(dataDoReajuste)} ·{' '}
+              <span className="text-primary font-medium underline">Acompanhar</span>
+            </span>
+          </button>
+        ) : a.tipo === 'reajuste' && dataDoReajuste ? (
+          <div key={a.tipo} className="flex flex-col items-start gap-0.5">
+            <Selo tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>{a.rotulo}</Selo>
+            <span className="text-[11px] text-muted-foreground tabular-nums">{formatDateBR(dataDoReajuste)}</span>
+          </div>
+        ) : (
+          <Selo key={a.tipo} tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>
+            {a.rotulo}
+          </Selo>
+        )
+      )}
     </div>
+  );
+};
+
+// D-97: coluna "Empresas vinculadas" da Gestão de Contratos: a empresa representante e, abaixo, as
+// coligadas do contrato (mesma regra do registro do contrato); "Nenhuma" quando não há coligadas.
+const EmpresasVinculadasDaLinha: React.FC<{ contrato: Contract; proposals: Proposal[] }> = ({
+  contrato,
+  proposals,
+}) => {
+  const { representantes, coligadas } = empresasVinculadasDoContrato(contrato, proposals);
+  const nomes = (lista: GroupCompany[]) => lista.filter(Boolean).join(', ');
+  return (
+    <dl className="space-y-1.5">
+      <div>
+        <dt className="text-[11px] font-medium text-muted-foreground">Representante</dt>
+        <dd className="font-medium text-foreground">{nomes(representantes) || '—'}</dd>
+      </div>
+      <div>
+        <dt className="text-[11px] font-medium text-muted-foreground">Coligadas</dt>
+        {coligadas.length > 0 ? (
+          <dd className="text-foreground">{nomes(coligadas)}</dd>
+        ) : (
+          <dd className="text-muted-foreground/70 italic">Nenhuma</dd>
+        )}
+      </div>
+    </dl>
   );
 };
 
@@ -113,14 +179,14 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
     clearPendingProposalForContract,
     limparCadastroDaSolicitacao,
     podeOperarContratos,
+    advanceAddendum,
   } = useEstOS();
 
   const pendentes = modo === 'pendentes';
-  // Os status de aditivo dependem da parte: cliente usa "Negociação do aditivo"; fornecedor, aditivo ou ofício
+  // Os status de aditivo dependem da parte: cliente usa "Negociação do aditivo"; fornecedor, aditivo ou ofício.
+  // D-101: "Aditivo em negociação" também vale para cliente com termo aditivo de reajuste.
   const situacoesDaTela = (pendentes ? SITUACOES_PENDENTES : SITUACOES_GESTAO).filter((s) =>
-    nav.contractsTab === 'Cliente'
-      ? s !== 'Aditivo em negociação' && s !== 'Ofício em negociação'
-      : s !== 'Negociação do aditivo'
+    nav.contractsTab === 'Cliente' ? s !== 'Ofício em negociação' : s !== 'Negociação do aditivo'
   );
   const doRecorte = (c: (typeof contracts)[number]) => situacoesDaTela.includes(c.situacao);
   const activeTab: ContractPartyType = nav.contractsTab;
@@ -224,6 +290,13 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
     [contracts, modo, activeTab, search, statusFilter, companyFilter, typeFilter, expiryFilter]
   );
 
+  // Demandas de termo aditivo da aba atual (contratos da Gestão com aditivo nas três primeiras etapas)
+  const demandasDeAditivo = pendentes
+    ? contracts
+        .filter((c) => c.tipoParte === activeTab)
+        .flatMap((c) => c.aditivos.filter(aditivoEmPendentes).map((aditivo) => ({ contrato: c, aditivo })))
+    : [];
+
   const switchPartyTab = (tab: ContractPartyType) => {
     navigateTo(pendentes ? 'juridico-pendentes' : 'juridico-contratos', {
       contractsTab: tab,
@@ -310,9 +383,11 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
             className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
           >
             <option value="Todas">Todas as empresas</option>
-            <option value="EBCO">EBCO</option>
-            <option value="Techscan">Techscan</option>
-            <option value="Seabox">Seabox</option>
+            {empresasParaFiltro(contracts.map((c) => c.empresaGrupo)).map((c) => (
+              <option key={c} value={c}>
+                {rotuloDaEmpresa(c)}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -399,7 +474,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="tabela w-full text-left border-collapse">
+            <table className={`tabela w-full text-left border-collapse ${pendentes ? '' : 'tabela-compacta'}`}>
               <thead>
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-3 px-4">Número</th>
@@ -410,6 +485,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                   <th className="py-3 px-4">
                     {activeTab === 'Cliente' ? 'Proposta de origem' : 'Contratante (EstOS)'}
                   </th>
+                  {!pendentes && <th className="py-3 px-4">Empresas vinculadas</th>}
                   <th className="py-3 px-4 text-right">Valor</th>
                   <th className="py-3 px-4">Vigência</th>
                   <th className="py-3 px-4">Responsável</th>
@@ -544,17 +620,30 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                           <span className="text-foreground">{ct.empresaGrupo}</span>
                         )}
                       </td>
+                      {!pendentes && (
+                        <td className="py-3 px-4 text-xs">
+                          <EmpresasVinculadasDaLinha contrato={ct} proposals={proposals} />
+                        </td>
+                      )}
                       <td className="py-3 px-4 text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
                         <ValoresPorMoeda totais={totaisDoContrato(ct)} className="items-end" />
                       </td>
-                      <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                      <td className={`py-3 px-4 text-xs text-muted-foreground tabular-nums ${pendentes ? 'whitespace-nowrap' : ''}`}>
+                        {/* D-97: na Gestão, início e término em duas linhas, para a tabela caber sem rolagem lateral */}
                         {hasValidityDates ? (
-                          `${formatDateBR(ct.dataInicio)} a ${formatDateBR(ct.dataTermino)}`
+                          pendentes ? (
+                            `${formatDateBR(ct.dataInicio)} a ${formatDateBR(ct.dataTermino)}`
+                          ) : (
+                            <div className="whitespace-nowrap">
+                              <div>{formatDateBR(ct.dataInicio)}</div>
+                              <div>a {formatDateBR(ct.dataTermino)}</div>
+                            </div>
+                          )
                         ) : (
                           <span className="text-muted-foreground/70 italic">Vigência a definir</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-foreground whitespace-nowrap">
+                      <td className={`py-3 px-4 text-xs text-foreground ${pendentes ? 'whitespace-nowrap' : ''}`}>
                         {ct.responsavelJuridico || (
                           <span className="text-muted-foreground/70 italic">Aguardando assunção</span>
                         )}
@@ -564,7 +653,11 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                       </td>
                       {!pendentes && (
                         <td className="py-3 px-4">
-                          <AlertasDeControleDaLinha contrato={ct} adjustments={adjustments} />
+                          <AlertasDeControleDaLinha
+                            contrato={ct}
+                            adjustments={adjustments}
+                            onAbrirReajustes={() => openContract(ct.id, 'reajustes')}
+                          />
                         </td>
                       )}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -600,6 +693,86 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           </div>
         )}
       </div>
+
+      {/* Pedido de 18/12/2026: termos aditivos em Em análise, Em elaboração ou Em análise do cliente aparecem
+          em Pendentes como demanda do contrato original (sem criar outro contrato). */}
+      {pendentes && demandasDeAditivo.length > 0 && (
+        <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border">
+            <h2 className="text-sm font-semibold text-foreground">Termos aditivos em tramitação</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Demandas vinculadas ao contrato original, até a análise do cliente. Em Pendente de assinatura, o
+              acompanhamento volta à Gestão de Contratos, no registro do contrato. Os termos aditivos de reajuste
+              encaminhados avançam por aqui.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="tabela w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
+                  <th className="py-3 px-4">Contrato de origem</th>
+                  <th className="py-3 px-4">{activeTab === 'Cliente' ? 'Cliente' : 'Fornecedor'}</th>
+                  <th className="py-3 px-4">Termo aditivo</th>
+                  <th className="py-3 px-4">Documento</th>
+                  <th className="py-3 px-4">Etapa</th>
+                  <th className="py-3 px-4">Início</th>
+                  <th className="py-3 px-4 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {demandasDeAditivo.map(({ contrato: ct, aditivo: ad }) => {
+                  // D-101: o termo aditivo de reajuste encaminhado só avança nesta tela
+                  const proxima = ad.reajusteId ? proximaEtapaDoAditivo(ad) : undefined;
+                  return (
+                  <tr key={ad.id}>
+                    <td className="py-3 px-4 text-xs">
+                      <div className="font-mono font-medium text-foreground">{getContractDisplayCode(ct)}</div>
+                      <div className="text-muted-foreground">
+                        <StatusBadge status={ct.situacao} />
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-foreground">
+                      {ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome}
+                    </td>
+                    <td className="py-3 px-4 text-xs">
+                      <div className="font-medium text-foreground">{ad.identificacao}</div>
+                      <div className="text-muted-foreground">{ad.finalidade}</div>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-foreground">{ad.tipoDocumento || '—'}</td>
+                    <td className="py-3 px-4">
+                      <StatusBadge status={ad.situacaoFormalizacao} />
+                    </td>
+                    <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">{formatDateBR(ad.dataRegistro)}</td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-2">
+                        <Botao
+                          variante="contorno"
+                          tamanho="pequeno"
+                          onClick={() => openContract(ct.id, ad.reajusteId ? 'reajustes' : 'continuidade')}
+                        >
+                          <Eye />
+                          Abrir
+                        </Botao>
+                        {proxima && (
+                          <Botao
+                            variante="principal"
+                            tamanho="pequeno"
+                            onClick={() => advanceAddendum(ct.id, ad.id, proxima)}
+                          >
+                            Avançar para {proxima}
+                            <ArrowRight />
+                          </Botao>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <ContractFormModal
         open={modalOpen}

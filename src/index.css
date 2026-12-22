@@ -555,6 +555,20 @@
   & td:last-child {
     padding-right: 16px;
   }
+  /* Tabela com muitas colunas (Gestão de Contratos, D-97): 6px de cada lado da coluna e 12px nas pontas */
+  &.tabela-compacta th,
+  &.tabela-compacta td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  &.tabela-compacta th:first-child,
+  &.tabela-compacta td:first-child {
+    padding-left: 12px;
+  }
+  &.tabela-compacta th:last-child,
+  &.tabela-compacta td:last-child {
+    padding-right: 12px;
+  }
   /* Na tabela larga que rola de lado, a última coluna (a ação) continua à vista */
   & > tbody > tr > td:last-child {
     position: sticky;

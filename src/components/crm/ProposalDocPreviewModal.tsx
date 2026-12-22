@@ -10,6 +10,20 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
+import { frasesDoItem } from '../../utils/condicoesDeExecucao';
+import {
+  descreverInicioDaRecorrencia,
+  descreverParcela,
+  descreverPrimeiroFaturamentoRecorrente,
+  descreverTermino,
+  descreverVencimento,
+  nomeDaPeriodicidade,
+  prazoProprioDoRecorrente,
+  textosAnteriores,
+  usaParcelas,
+  usaRecorrente,
+  valorDaCobranca,
+} from '../../utils/parcelasDePagamento';
 
 interface ProposalDocPreviewModalProps {
   open: boolean;
@@ -126,7 +140,15 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
                 return (
                   <tr key={it.id}>
                     <td className="p-2">{it.categoria}</td>
-                    <td className="p-2">{it.descricao}</td>
+                    <td className="p-2">
+                      <div>{it.descricao}</div>
+                      {/* D-91: prazos e garantia do item, montados a partir dos campos estruturados */}
+                      {frasesDoItem(it).map((frase) => (
+                        <div key={frase} className="text-muted-foreground">
+                          {frase}
+                        </div>
+                      ))}
+                    </td>
                     <td className="p-2 text-right tabular-nums">{it.quantidade}</td>
                     <td className="p-2">{it.unidade}</td>
                     <td className="p-2 text-right font-mono tabular-nums">{formatCurrency(it.valorUnitario, moedaDoItem(it))}</td>
@@ -152,11 +174,84 @@ export const ProposalDocPreviewModal: React.FC<ProposalDocPreviewModalProps> = (
         <div className="space-y-1.5 text-xs">
           <h4 className="text-sm font-semibold text-foreground mb-1">3. Condições Comerciais</h4>
           <p><span className="font-semibold">Precificação:</span> {proposal.modeloPrecificacao}</p>
-          <p><span className="font-semibold">Pagamento:</span> {proposal.condicoesPagamento} ({proposal.parcelas})</p>
-          <p><span className="font-semibold">Prazos de entrega:</span> {proposal.prazosEntrega}</p>
-          <p><span className="font-semibold">Garantias:</span> {proposal.garantias}</p>
+          {/* D-93: modalidade de faturamento */}
+          {proposal.modalidadeFaturamento && (
+            <p><span className="font-semibold">Modalidade de faturamento:</span> {proposal.modalidadeFaturamento}</p>
+          )}
+          {/* D-91: condições estruturadas; sem estrutura, o texto anterior da proposta */}
+          {(usaParcelas(proposal.modalidadeFaturamento) || !proposal.modalidadeFaturamento) &&
+          (proposal.parcelasPagamento || []).length > 0 ? (
+            <div>
+              <span className="font-semibold">Pagamento:</span>
+              <ul className="ml-4 list-disc">
+                {proposal.parcelasPagamento!.map((p, i) => (
+                  <li key={p.id}>{descreverParcela(p, i, totais.length === 1 ? totais[0].moeda : 'BRL')}</li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            !usaRecorrente(proposal.modalidadeFaturamento) &&
+            (proposal.condicoesPagamento || proposal.parcelas) && (
+              <p>
+                <span className="font-semibold">Pagamento:</span> {proposal.condicoesPagamento}
+                {proposal.parcelas ? ` (${proposal.parcelas})` : ''}
+              </p>
+            )
+          )}
+          {/* D-93: cobrança recorrente, separada das parcelas */}
+          {usaRecorrente(proposal.modalidadeFaturamento) && proposal.faturamentoRecorrente && (
+            <div>
+              <span className="font-semibold">Faturamento recorrente:</span>
+              <ul className="ml-4 list-disc">
+                <li>
+                  {valorDaCobranca(proposal.faturamentoRecorrente) || 'Valor não informado'}
+                  {nomeDaPeriodicidade(proposal.faturamentoRecorrente)
+                    ? `, ${nomeDaPeriodicidade(proposal.faturamentoRecorrente).toLowerCase()}`
+                    : ''}
+                </li>
+                {descreverInicioDaRecorrencia(proposal.faturamentoRecorrente) && (
+                  <li>Início da recorrência: {descreverInicioDaRecorrencia(proposal.faturamentoRecorrente)}</li>
+                )}
+                {descreverPrimeiroFaturamentoRecorrente(proposal.faturamentoRecorrente) && (
+                  <li>Primeiro faturamento: {descreverPrimeiroFaturamentoRecorrente(proposal.faturamentoRecorrente)}</li>
+                )}
+                {descreverTermino(proposal.faturamentoRecorrente) && (
+                  <li>Término: {descreverTermino(proposal.faturamentoRecorrente)}</li>
+                )}
+                {prazoProprioDoRecorrente(proposal.faturamentoRecorrente) && (
+                  <li>Prazo de pagamento: {prazoProprioDoRecorrente(proposal.faturamentoRecorrente)}</li>
+                )}
+              </ul>
+            </div>
+          )}
+          {/* Primeiro faturamento e periodicidade gerais anteriores à D-93, quando não passaram ao bloco recorrente */}
+          {textosAnteriores(proposal)
+            .filter((t) => t.rotulo === 'Primeiro faturamento' || t.rotulo === 'Periodicidade de faturamento')
+            .map((t) => (
+              <p key={t.rotulo}>
+                <span className="font-semibold">{t.rotulo}:</span> {t.valor}
+              </p>
+            ))}
+          {(descreverVencimento(proposal.vencimento) || proposal.vencimentoPagamento) && (
+            <p>
+              <span className="font-semibold">Prazo de pagamento:</span>{' '}
+              {descreverVencimento(proposal.vencimento) || proposal.vencimentoPagamento}
+            </p>
+          )}
+          {(proposal.vencimento?.condicaoEspecifica || '').trim() && (
+            <p>
+              <span className="font-semibold">Condição específica do pagamento:</span>{' '}
+              {proposal.vencimento!.condicaoEspecifica!.trim()}
+            </p>
+          )}
+          {proposal.prazosEntrega && !proposal.itens.some((it) => (it.etapas || []).length > 0) && (
+            <p><span className="font-semibold">Prazos de entrega:</span> {proposal.prazosEntrega}</p>
+          )}
+          {proposal.garantias && !proposal.itens.some((it) => it.garantia) && (
+            <p><span className="font-semibold">Garantias:</span> {proposal.garantias}</p>
+          )}
           {proposal.condicoesEspecificas && (
-            <p><span className="font-semibold">Condições específicas:</span> {proposal.condicoesEspecificas}</p>
+            <p><span className="font-semibold">Condições específicas comerciais:</span> {proposal.condicoesEspecificas}</p>
           )}
         </div>
       </div>

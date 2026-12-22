@@ -27,23 +27,25 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   Congelado: 'neutro',
   'Em análise do cliente': 'marca',
   'Pendente de assinatura': 'atencao',
-  Assinado: 'bom',
+  Assinado: 'bom', // D-98: só no termo aditivo (o contrato não tem mais essa situação)
   Vigente: 'bom',
   'Análise de continuidade': 'marca',
   'Negociação do aditivo': 'atencao',
   'Aditivo em negociação': 'atencao',
   'Ofício em negociação': 'atencao',
+  'Termo aditivo pendente': 'atencao', // D-101: etapa inicial do termo aditivo do reajuste
   'Solicitar encerramento': 'atencao',
   'Em encerramento': 'atencao',
   Encerrado: 'neutro',
 
-  // Situação do contrato vista no CRM, ao lado da situação comercial da proposta
-  'Contrato Pendente': 'atencao',
+  // Situação da proposta encaminhada, conforme o contrato (D-96)
+  'Pendente de contrato': 'atencao',
   'Contrato Vigente': 'bom',
   'Contrato Encerrado': 'neutro',
   'Contrato Cancelado': 'neutro',
 
-  // Tramitação do termo aditivo (Pendente, Pendente de assinatura e Assinado já estão acima/abaixo)
+  // Tramitação do termo aditivo: usa as etapas do contrato (Em análise, Em elaboração, Em análise do
+  // cliente, Pendente de assinatura) e Assinado. Elaboração e Análise ficam para registros antigos.
   Elaboração: 'marca',
   Análise: 'marca',
 
@@ -53,6 +55,8 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   // Reajustes, obrigações e documentos controlados
   Programado: 'neutro',
   'Pendente de análise': 'atencao',
+  'Aguardando aprovação do cliente': 'atencao',
+  'Recusado pelo cliente': 'urgente',
   'Em análise': 'marca',
   'Em formalização': 'marca',
   Concluído: 'bom',

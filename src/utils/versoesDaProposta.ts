@@ -39,6 +39,18 @@ export const dadosDaVersao = (p: ProposalVersionData): ProposalVersionData => ({
   periodicidadeFaturamento: p.periodicidadeFaturamento,
   prazoVigenciaMeses: p.prazoVigenciaMeses,
   periodoMinimoVigenciaMeses: p.periodoMinimoVigenciaMeses,
+  // D-91: condições comerciais estruturadas
+  parcelasPagamento: p.parcelasPagamento?.map((x) => ({ ...x })),
+  formaPrimeiroFaturamento: p.formaPrimeiroFaturamento,
+  eventoPrimeiroFaturamento: p.eventoPrimeiroFaturamento,
+  eventoPrimeiroFaturamentoOutro: p.eventoPrimeiroFaturamentoOutro,
+  vencimento: p.vencimento ? { ...p.vencimento } : undefined,
+  periodicidadeOutra: p.periodicidadeOutra,
+  eventoInicioFaturamento: p.eventoInicioFaturamento,
+  eventoInicioFaturamentoOutro: p.eventoInicioFaturamentoOutro,
+  // D-93: modalidade de faturamento e cobrança recorrente
+  modalidadeFaturamento: p.modalidadeFaturamento,
+  faturamentoRecorrente: p.faturamentoRecorrente ? { ...p.faturamentoRecorrente } : undefined,
 });
 
 const juntar = (partes: string[]): string =>
@@ -96,6 +108,29 @@ export const descreverAlteracoes = (
     alterados.push('composição de custos');
   if (pares.some(([a, b]) => JSON.stringify(a.prazos || {}) !== JSON.stringify(b.prazos || {})))
     alterados.push('prazos dos itens');
+  if (pares.some(([a, b]) => JSON.stringify(a.etapas || []) !== JSON.stringify(b.etapas || [])))
+    alterados.push('prazos e condições de execução dos itens');
+  if (pares.some(([a, b]) => JSON.stringify(a.garantia || null) !== JSON.stringify(b.garantia || null)))
+    alterados.push('garantia dos itens');
+  if (JSON.stringify(anterior.parcelasPagamento || []) !== JSON.stringify(nova.parcelasPagamento || []))
+    alterados.push('parcelas de pagamento');
+  if (
+    texto(anterior.formaPrimeiroFaturamento, nova.formaPrimeiroFaturamento) ||
+    texto(anterior.eventoPrimeiroFaturamento, nova.eventoPrimeiroFaturamento) ||
+    texto(anterior.eventoPrimeiroFaturamentoOutro, nova.eventoPrimeiroFaturamentoOutro)
+  )
+    alterados.push('primeiro faturamento');
+  if (JSON.stringify(anterior.vencimento || null) !== JSON.stringify(nova.vencimento || null))
+    alterados.push('vencimento do pagamento');
+  if (
+    texto(anterior.periodicidadeOutra, nova.periodicidadeOutra) ||
+    texto(anterior.eventoInicioFaturamento, nova.eventoInicioFaturamento) ||
+    texto(anterior.eventoInicioFaturamentoOutro, nova.eventoInicioFaturamentoOutro)
+  )
+    alterados.push('início do faturamento recorrente');
+  if (texto(anterior.modalidadeFaturamento, nova.modalidadeFaturamento)) alterados.push('modalidade de faturamento');
+  if (JSON.stringify(anterior.faturamentoRecorrente || null) !== JSON.stringify(nova.faturamentoRecorrente || null))
+    alterados.push('faturamento recorrente');
 
   if (texto(anterior.prazosEntrega, nova.prazosEntrega)) alterados.push('prazo de entrega');
   if (texto(anterior.condicoesPagamento, nova.condicoesPagamento)) alterados.push('condições de pagamento');

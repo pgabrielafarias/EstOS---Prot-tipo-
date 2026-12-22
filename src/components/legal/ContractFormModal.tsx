@@ -7,22 +7,29 @@ import {
   Contract,
   ContractPartyType,
   ContractStatus,
+  EtapaDoCronograma,
   GroupCompany,
   ItemCategory,
   LegalRepresentative,
+  Moeda,
+  ParcelaDoContrato,
   Proposal,
   PropostaVinculada,
   TotalPorMoeda,
 } from '../../types/estos';
 import {
   calculateProposalItemsTotal,
+  EMPRESAS_DO_GRUPO,
   formatarTotaisPorMoeda,
+  formatDateTimeBR,
   formatCurrency,
   getContractDisplayCode,
   GROUP_COMPANIES,
   mesesDeVigencia,
   nowTimestamp,
+  opcoesDeEmpresa,
   REFERENCE_TODAY,
+  rotuloDaEmpresa,
   temMoedaEstrangeira,
   totaisDoContrato,
   totaisPorMoeda,
@@ -37,8 +44,19 @@ import {
   itensParaOContrato,
   propostaNaVersao,
   propostasDoContrato,
+  propostasResolvidas,
   totaisDasPropostas,
 } from '../../utils/propostasVinculadas';
+import { parcelaAjustada, sincronizarComPropostas } from '../../utils/cronogramaDoContrato';
+import {
+  condicoesPrincipaisDaProposta,
+  descreverParcela,
+  errosDasParcelas,
+  limparParcela,
+  novaParcela,
+  resumoComercialDaProposta,
+} from '../../utils/parcelasDePagamento';
+import { TabelaDeParcelas } from '../ui/TabelaDeParcelas';
 import { PropostasVinculadas } from './PropostasVinculadas';
 import {
   assinaturaBloqueadaPorSignatarios,
@@ -55,7 +73,6 @@ const SITUACOES_DO_FORMULARIO: ContractStatus[] = [
   'Em elaboração',
   'Em análise do cliente',
   'Pendente de assinatura',
-  'Assinado',
   'Vigente',
   'Em encerramento',
   'Encerrado',
@@ -103,7 +120,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const [garantiasComercial, setGarantiasComercial] = useState('');
   const [clienteId, setClienteId] = useState('');
   const [fornecedorId, setFornecedorId] = useState('');
-  const [empresaGrupo, setEmpresaGrupo] = useState<GroupCompany>('Techscan');
+  const [empresaGrupo, setEmpresaGrupo] = useState<GroupCompany>(EMPRESAS_DO_GRUPO[0]);
   const [responsavelJuridico, setResponsavelJuridico] = useState('Renata Moura');
   const [gestorOperacional, setGestorOperacional] = useState('Eng. Marcos Vieira');
   const [situacao, setSituacao] = useState<ContractStatus>('Em elaboração');
@@ -130,6 +147,9 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const [totaisOrigem, setTotaisOrigem] = useState<TotalPorMoeda[] | undefined>(undefined);
   // Signatários do cliente recebidos do CRM, em conferência pelo Jurídico (gravada ao salvar)
   const [conferencia, setConferencia] = useState<ConferenciaSignatarios | undefined>(undefined);
+  // D-91: parcelas formalizadas e cronograma de execução (os que vêm da proposta guardam o negociado)
+  const [parcelasPagamento, setParcelasPagamento] = useState<ParcelaDoContrato[]>([]);
+  const [cronograma, setCronograma] = useState<EtapaDoCronograma[]>([]);
 
   // Vigência & Renovação & Reajuste
   const [dataInicio, setDataInicio] = useState(REFERENCE_TODAY);
@@ -189,7 +209,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   // Recalcula o que vem das propostas: itens (cada um com sua proposta), totais por moeda e origem.
   // Contrato novo: com uma proposta, o formulário é preenchido por ela, como antes; com duas ou mais,
   // os campos únicos ficam em branco para o Jurídico. Na edição, os campos já preenchidos não mudam.
-  const aplicarVinculos = (novos: PropostaVinculada[]) => {
+  // base: cronograma e parcelas de partida (padrão: os do formulário; contrato novo: vazio)
+  const aplicarVinculos = (
+    novos: PropostaVinculada[],
+    base: Pick<Contract, 'cronograma' | 'parcelasPagamento'> = { cronograma, parcelasPagamento }
+  ) => {
     setVinculos(novos);
     const props = novos
       .map((v) => {
@@ -199,6 +223,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       .filter((p): p is Proposal => Boolean(p));
     const primeira = props[0];
     setItens(props.flatMap(itensParaOContrato));
+    // D-91: etapas e parcelas das propostas vinculadas (as incluídas pelo Jurídico ficam)
+    const sinc = sincronizarComPropostas(base, props, currentUser.nome, nowTimestamp());
+    setCronograma(sinc.cronograma);
+    setParcelasPagamento(sinc.parcelasPagamento);
     if (props.length > 0) {
       const totais = totaisDasPropostas(props);
       setValorTotal(totais.find((t) => t.moeda === 'BRL')?.total ?? 0);
@@ -274,11 +302,22 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           )
         : undefined
     );
-    setPrincipaisCondicoesPagamento(`${prop.condicoesPagamento} (${prop.parcelas})`);
+    // D-91: com condições estruturadas, o resumo vem delas; sem estrutura, os textos anteriores (como antes).
+    // D-93: a modalidade de faturamento também conta como estrutura (parcelas e/ou cobrança recorrente).
+    const pagamentoEstruturado = (prop.parcelasPagamento || []).length > 0 || Boolean(prop.modalidadeFaturamento);
+    const estruturada =
+      pagamentoEstruturado || prop.itens.some((it) => (it.etapas || []).length > 0 || it.garantia);
+    setPrincipaisCondicoesPagamento(
+      pagamentoEstruturado
+        ? condicoesPrincipaisDaProposta(prop)
+        : `${prop.condicoesPagamento} (${prop.parcelas})`
+    );
     setInformacoesComerciaisResumo(
-      `Entrega: ${prop.prazosEntrega} · Garantias: ${prop.garantias}${
-        prop.condicoesEspecificas ? ` · ${prop.condicoesEspecificas}` : ''
-      }`
+      estruturada
+        ? resumoComercialDaProposta(prop)
+        : `Entrega: ${prop.prazosEntrega} · Garantias: ${prop.garantias}${
+            prop.condicoesEspecificas ? ` · ${prop.condicoesEspecificas}` : ''
+          }`
     );
   };
 
@@ -287,7 +326,17 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     setError('');
     setConferencia(undefined);
     setBuscaProposta('');
+    setCronograma([]);
+    setParcelasPagamento([]);
     if (editingContract) {
+      // D-91: cronograma e parcelas gravados, completados com o que vier das propostas vinculadas
+      const propsDoContrato = editingContract.tipoParte === 'Cliente' ? propostasResolvidas(editingContract, proposals) : [];
+      const sinc =
+        propsDoContrato.length > 0
+          ? sincronizarComPropostas(editingContract, propsDoContrato, currentUser.nome, nowTimestamp())
+          : { cronograma: editingContract.cronograma || [], parcelasPagamento: editingContract.parcelasPagamento || [] };
+      setCronograma(sinc.cronograma);
+      setParcelasPagamento(sinc.parcelasPagamento);
       setTipoParte(editingContract.tipoParte);
       setTipoContrato(editingContract.tipoContrato);
       setVinculos(propostasDoContrato(editingContract));
@@ -366,14 +415,17 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     if (presetProposal) {
       setTipoParte('Cliente');
       setTipoContrato('Fornecimento de Equipamento e Serviços');
-      aplicarVinculos([
-        {
-          propostaId: presetProposal.id,
-          versao: presetProposal.versao,
-          vinculadaEm: nowTimestamp(),
-          vinculadaPor: currentUser.nome,
-        },
-      ]);
+      aplicarVinculos(
+        [
+          {
+            propostaId: presetProposal.id,
+            versao: presetProposal.versao,
+            vinculadaEm: nowTimestamp(),
+            vinculadaPor: currentUser.nome,
+          },
+        ],
+        {}
+      );
     } else if (originContract) {
       setTipoContrato(originContract.tipoContrato);
       setVinculos(propostasDoContrato(originContract));
@@ -400,10 +452,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setPrincipaisCondicoesPagamento(originContract.principaisCondicoesPagamento);
       setInformacoesComerciaisResumo(`Novo contrato originado do contrato anterior ${originContract.numero}.`);
       setItens(originContract.itens);
+      // D-91: novo ciclo começa com o cronograma e as parcelas negociados nas propostas, sem a execução anterior
+      const sincOrigem = sincronizarComPropostas({}, propostasResolvidas(originContract, proposals), currentUser.nome, nowTimestamp());
+      setCronograma(sincOrigem.cronograma);
+      setParcelasPagamento(sincOrigem.parcelasPagamento);
     } else if (pType === 'Cliente') {
       // Cadastro manual de cliente: a vinculação de propostas é opcional e começa vazia (D-88)
       setTipoContrato('Fornecimento de Equipamento e Serviços');
-      aplicarVinculos([]);
+      aplicarVinculos([], {});
     } else {
       // Manual supplier contract
       setTipoContrato('Prestação de Serviços Contínuos');
@@ -478,6 +534,47 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     });
   };
 
+  // D-91: parcelas por origem — uma tabela por proposta vinculada; sem proposta (ou no contrato de
+  // fornecedor), uma do contrato. Parcelas incluídas pelo Jurídico num contrato com propostas ficam à parte.
+  const itensValidosDoFormulario = itens.filter((i) => i.descricao.trim() !== '');
+  const totaisDoCadastro: TotalPorMoeda[] =
+    tipoParte === 'Fornecedor'
+      ? [{ moeda: 'BRL', total: calculateProposalItemsTotal(itensValidosDoFormulario, 0) }]
+      : totaisDoContrato({ valorTotal, totaisPorMoeda: totaisOrigem });
+  const propostasDasParcelas = tipoParte === 'Cliente' ? propostasSelecionadas : [];
+  const gruposDeParcelas: Array<{
+    chave: string;
+    titulo: string;
+    propostaId?: string;
+    totais: TotalPorMoeda[];
+    validaSoma: boolean;
+  }> = [
+    ...propostasDasParcelas.map((p) => ({
+      chave: p.id,
+      titulo: `Proposta ${p.numero} (${p.versao})`,
+      propostaId: p.id,
+      totais: totaisPorMoeda(p.itens, p.descontoGeralPercentual),
+      validaSoma: true,
+    })),
+    ...(propostasDasParcelas.length === 0 || parcelasPagamento.some((x) => !x.propostaId)
+      ? [
+          {
+            chave: 'contrato',
+            titulo: propostasDasParcelas.length > 0 ? 'Incluídas pelo Jurídico' : 'Parcelas do contrato',
+            totais: totaisDoCadastro,
+            validaSoma: propostasDasParcelas.length === 0,
+          },
+        ]
+      : []),
+  ];
+  const parcelasDoGrupo = (propostaId?: string) => parcelasPagamento.filter((p) => p.propostaId === propostaId);
+  const moedaDoGrupo = (propostaId?: string): Moeda | undefined => {
+    const g = gruposDeParcelas.find((x) => x.propostaId === propostaId);
+    return g && g.totais.length <= 1 ? g.totais[0]?.moeda ?? 'BRL' : undefined;
+  };
+  const alterarParcelasDoGrupo = (propostaId: string | undefined, novas: ParcelaDoContrato[]) =>
+    setParcelasPagamento((prev) => [...prev.filter((p) => p.propostaId !== propostaId), ...novas]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     // D-88: a vinculação de propostas é opcional no contrato de cliente
@@ -516,6 +613,20 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setError('Informe a quantidade (mínimo 1) de todos os itens do contrato.');
       return;
     }
+    // D-91: vigência e parcelas (D-99: o cronograma de execução saiu do formulário e não é mais validado aqui)
+    const erros: string[] = [];
+    if (dataInicio && dataTermino && dataTermino < dataInicio)
+      erros.push('A data de término da vigência não pode ser anterior à data de início.');
+    gruposDeParcelas.forEach((g) => {
+      errosDasParcelas(parcelasDoGrupo(g.propostaId), g.totais)
+        .filter((m) => g.validaSoma || !/^(Os percentuais|As parcelas somam|Com itens)/.test(m))
+        .forEach((m) => erros.push(gruposDeParcelas.length > 1 ? `${g.titulo}: ${m}` : m));
+    });
+    if (erros.length > 0) {
+      setError(Array.from(new Set(erros)).join('\n'));
+      return;
+    }
+
     const computedValue =
       tipoParte === 'Fornecedor' && validItens.length > 0
         ? calculateProposalItemsTotal(validItens, 0)
@@ -562,6 +673,15 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       principaisCondicoesPagamento,
       informacoesComerciaisResumo,
       itens: validItens,
+      // D-91: só os campos da forma escolhida; parcelas da proposta mantêm a negociada em "original"
+      parcelasPagamento: parcelasPagamento.map((p) => ({
+        ...limparParcela(p, moedaDoGrupo(p.propostaId)),
+        ...(p.propostaId ? { propostaId: p.propostaId } : {}),
+        ...(p.parcelaOrigemId ? { parcelaOrigemId: p.parcelaOrigemId } : {}),
+        ...(p.original ? { original: p.original } : {}),
+        ...(p.alteradaPor ? { alteradaPor: p.alteradaPor, alteradaEm: p.alteradaEm } : {}),
+      })),
+      cronograma: cronograma.map((c) => ({ ...c, etapa: c.etapa.trim(), itemDescricao: c.itemDescricao.trim() })),
       dataInicio,
       dataTermino,
       prazoMeses: Number(prazoMeses) || 0,
@@ -650,7 +770,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     >
       <form id="contract-form" onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">
+          <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg whitespace-pre-line">
             {error}
           </div>
         )}
@@ -794,7 +914,6 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 <option value="Em elaboração">Em elaboração</option>
                 <option value="Em análise do cliente">Em análise do cliente</option>
                 <option value="Pendente de assinatura">Pendente de assinatura</option>
-                <option value="Assinado">Assinado</option>
                 <option value="Vigente">Vigente</option>
                 <option value="Em encerramento">Em encerramento</option>
                 <option value="Encerrado">Encerrado</option>
@@ -826,9 +945,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     onChange={(e) => handleGroupCompanyChangeForSupplier(e.target.value as GroupCompany)}
                     className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
                   >
-                    <option value="EBCO">EBCO</option>
-                    <option value="Techscan">Techscan</option>
-                    <option value="Seabox">Seabox</option>
+{opcoesDeEmpresa(empresaGrupo).map((c) => (
+                      <option key={c} value={c}>
+                        {rotuloDaEmpresa(c)}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </>
@@ -1135,6 +1256,40 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           </section>
         )}
 
+        {/* D-91: condições de pagamento formalizadas. Da proposta: a parcela negociada fica registrada e cada
+            ajuste guarda autor e data. Contrato de fornecedor ou sem proposta: preenchidas pelo Jurídico. */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
+            Condições de pagamento
+          </h3>
+          {gruposDeParcelas.map((g) => (
+            <div key={g.chave} className="space-y-1.5">
+              {gruposDeParcelas.length > 1 || g.propostaId ? (
+                <div className="text-xs font-semibold text-foreground">{g.titulo}</div>
+              ) : null}
+              <TabelaDeParcelas<ParcelaDoContrato>
+                parcelas={parcelasDoGrupo(g.propostaId)}
+                onChange={(novas) => alterarParcelasDoGrupo(g.propostaId, novas)}
+                totais={g.totais}
+                criar={() => ({ ...novaParcela(), ...(g.propostaId ? { propostaId: g.propostaId } : {}) })}
+                textoVazio={
+                  g.propostaId ? 'A proposta não tem parcelas estruturadas.' : 'Nenhuma parcela informada.'
+                }
+                nota={(p) =>
+                  p.original && parcelaAjustada(p) ? (
+                    <p className="text-[11px] text-atencao-forte">
+                      Negociada na proposta: {descreverParcela(p.original, parcelasDoGrupo(g.propostaId).indexOf(p))}
+                      {p.alteradaPor ? ` · Ajustada por ${p.alteradaPor} em ${formatDateTimeBR(p.alteradaEm)}` : ' · Ajuste a registrar ao salvar'}
+                    </p>
+                  ) : g.propostaId && !p.original ? (
+                    <p className="text-[11px] text-muted-foreground">Incluída pelo Jurídico (não consta da proposta).</p>
+                  ) : null
+                }
+              />
+            </div>
+          ))}
+        </section>
+
         {/* Vigência, Renovação e Reajuste */}
         <section className="space-y-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
@@ -1169,7 +1324,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-foreground">Data de eficácia</span>
+              <span className="text-xs font-medium text-foreground">Data máxima de execução</span>
               <input
                 type="date"
                 value={dataEficacia}
@@ -1253,6 +1408,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             </label>
           </div>
         </section>
+
+        {/* D-99: o bloco "Cronograma de execução" foi retirado do cadastro a pedido; o cronograma vindo das propostas continua salvo */}
       </form>
     </Modal>
   );

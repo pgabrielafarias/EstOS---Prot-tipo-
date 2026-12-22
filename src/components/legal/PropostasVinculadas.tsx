@@ -5,13 +5,14 @@ import { Proposal } from '../../types/estos';
 import {
   formatarTotaisPorMoeda,
   formatCurrency,
-  formatDateBR,
   moedaDoItem,
   temMoedaEstrangeira,
   totaisPorMoeda,
 } from '../../utils/formatters';
 import { coligadasDosItens, vendaDoItem } from '../../utils/custosDaProposta';
 import { prazosInformados } from '../../utils/prazosDoItem';
+import { frasesDoItem, SEM_CONDICOES } from '../../utils/condicoesDeExecucao';
+import { CondicoesDaProposta } from '../crm/CondicoesDaProposta';
 import { totaisDasPropostas } from '../../utils/propostasVinculadas';
 
 const NAO_INFORMADO = 'Não informado';
@@ -24,7 +25,6 @@ const Campo: React.FC<{ rotulo: string; children: React.ReactNode; largo?: boole
 );
 
 const texto = (valor?: string) => (valor && valor.trim() ? valor : NAO_INFORMADO);
-const meses = (valor?: number) => (valor != null ? `${valor} ${valor === 1 ? 'mês' : 'meses'}` : NAO_INFORMADO);
 
 interface PropostasVinculadasProps {
   // Propostas já na versão vinculada ao contrato, na ordem do vínculo
@@ -138,9 +138,20 @@ export const PropostasVinculadas: React.FC<PropostasVinculadasProps> = ({
                           <td className="py-2 px-3 text-foreground">{it.categoria}</td>
                           <td className="py-2 px-3">
                             <div className="font-medium text-foreground">{it.descricao}</div>
-                            <div className="text-muted-foreground">
-                              Prazos: {prazos.length > 0 ? prazos.map((pz) => `${pz.rotulo} ${pz.valor}`).join(' · ') : NAO_INFORMADO}
-                            </div>
+                            {/* D-91: etapas e garantia do item, separadas por item e coligada */}
+                            {frasesDoItem(it).map((frase) => (
+                              <div key={frase} className="text-muted-foreground">
+                                {frase}
+                              </div>
+                            ))}
+                            {(it.etapas || []).length === 0 && !it.garantia && (
+                              <div className="text-muted-foreground">
+                                {/* D-94: item sem etapas não é pendência (a garantia não é obrigatória) */}
+                                {prazos.length > 0
+                                  ? `Prazos (texto anterior): ${prazos.map((pz) => `${pz.rotulo} ${pz.valor}`).join(' · ')}`
+                                  : SEM_CONDICOES}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2 px-3 text-foreground">{it.coligada ?? p.empresaFornecedora}</td>
                           <td className="py-2 px-3 text-right tabular-nums">{it.quantidade}</td>
@@ -161,24 +172,14 @@ export const PropostasVinculadas: React.FC<PropostasVinculadasProps> = ({
               <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                 <Campo rotulo="Modelo de precificação">{texto(p.modeloPrecificacao)}</Campo>
                 <Campo rotulo="Desconto geral">{`${p.descontoGeralPercentual || 0}%`}</Campo>
-                <Campo rotulo="Condições de pagamento">{texto(p.condicoesPagamento)}</Campo>
-                <Campo rotulo="Parcelas">{texto(p.parcelas)}</Campo>
-                <Campo rotulo="Vencimento do pagamento">{texto(p.vencimentoPagamento)}</Campo>
-                <Campo rotulo="Data do primeiro faturamento">
-                  {p.dataPrimeiroFaturamento ? formatDateBR(p.dataPrimeiroFaturamento) : NAO_INFORMADO}
-                </Campo>
-                <Campo rotulo="Periodicidade de faturamento">{texto(p.periodicidadeFaturamento)}</Campo>
-                <Campo rotulo="Prazo de vigência">{meses(p.prazoVigenciaMeses)}</Campo>
-                <Campo rotulo="Período mínimo de vigência">{meses(p.periodoMinimoVigenciaMeses)}</Campo>
-                <Campo rotulo="Prazos de entrega">{texto(p.prazosEntrega)}</Campo>
-                <Campo rotulo="Garantias">{texto(p.garantias)}</Campo>
-                <Campo rotulo="Condições específicas">{texto(p.condicoesEspecificas)}</Campo>
                 <Campo rotulo="Signatários indicados" largo>
                   {p.signatarios && p.signatarios.length > 0
                     ? p.signatarios.map((s) => `${s.nome} (${s.cargo || 'cargo não informado'})`).join(' · ')
                     : NAO_INFORMADO}
                 </Campo>
               </dl>
+              {/* D-91: parcelas, faturamento, vencimento e periodicidade, como cadastrados no CRM */}
+              <CondicoesDaProposta proposta={p} />
             </div>
           </details>
         );

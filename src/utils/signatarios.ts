@@ -224,7 +224,7 @@ export const representantesDaConferencia = (conf: ConferenciaSignatarios): Legal
   }));
 
 // A confirmação é exigida antes da etapa de assinatura, só nos contratos que receberam signatários do CRM
-export const ETAPAS_DE_ASSINATURA: ContractStatus[] = ['Pendente de assinatura', 'Assinado', 'Vigente'];
+export const ETAPAS_DE_ASSINATURA: ContractStatus[] = ['Pendente de assinatura', 'Vigente'];
 
 export const assinaturaBloqueadaPorSignatarios = (
   contrato: Pick<Contract, 'situacao' | 'conferenciaSignatarios'>,

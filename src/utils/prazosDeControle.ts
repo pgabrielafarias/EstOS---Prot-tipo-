@@ -159,8 +159,9 @@ export function prazosDeControle(contract: Contract, adjustments: ContractAdjust
   const prazos: PrazoDeControle[] = [];
 
   // Reajuste: cada reajuste do Controle em aberto; continua vencido até ser concluído
+  // O processo recusado pelo cliente também está encerrado (pedido de 18/12/2026)
   const reajustesEmAberto = adjustments.filter(
-    (a) => a.contratoId === contract.id && a.situacao !== 'Concluído'
+    (a) => a.contratoId === contract.id && a.situacao !== 'Concluído' && a.situacao !== 'Recusado pelo cliente'
   );
   if (reajustesEmAberto.length > 0) {
     reajustesEmAberto.forEach((a) => {
