@@ -16,15 +16,18 @@ import {
 import { useEstOS } from '../../context/EstOSContext';
 import { GroupCompany, Opportunity } from '../../types/estos';
 import {
+  EMPRESAS_DO_GRUPO,
   formatarTotaisPorMoeda,
   formatCurrency,
   formatDateBR,
   formatDateTimeBR,
   getContractDisplayCode,
+  opcoesDeEmpresa,
   REFERENCE_TODAY,
+  rotuloDaEmpresa,
   totaisPorMoeda,
 } from '../../utils/formatters';
-import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
+import { naturezaDoCliente, situacaoExibidaDaProposta } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
@@ -151,7 +154,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
 
   // Opportunity form state
   const [oppTitle, setOppTitle] = useState('');
-  const [oppCompany, setOppCompany] = useState<GroupCompany>('Techscan');
+  const [oppCompany, setOppCompany] = useState<GroupCompany>(EMPRESAS_DO_GRUPO[0]);
   const [oppOwner, setOppOwner] = useState('Carlos Eduardo');
   const [oppValue, setOppValue] = useState<number | null>(250000);
   const [oppStage, setOppStage] = useState<Opportunity['estagio']>('Qualificação');
@@ -590,7 +593,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                     >
                       {p.numero} ({p.versao})
                     </button>
-                    <StatusBadge status={p.situacao} />
+                    <StatusBadge status={situacaoExibidaDaProposta(p, contracts)} />
                   </div>
 
                   <button
@@ -933,7 +936,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                     {formatDateBR(p.dataEmissao)}
                   </td>
                   <td className="py-2.5 px-3">
-                    <StatusBadge status={p.situacao} />
+                    <StatusBadge status={situacaoExibidaDaProposta(p, contracts)} />
                   </td>
                   <td className="py-2.5 px-3 text-right">
                     <button
@@ -1098,9 +1101,11 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                 onChange={(e) => setOppCompany(e.target.value as GroupCompany)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
-                <option value="EBCO">EBCO</option>
-                <option value="Techscan">Techscan</option>
-                <option value="Seabox">Seabox</option>
+                {opcoesDeEmpresa(oppCompany).map((c) => (
+                  <option key={c} value={c}>
+                    {rotuloDaEmpresa(c)}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="block">

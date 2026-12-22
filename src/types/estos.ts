@@ -1,4 +1,12 @@
-export type GroupCompany = 'EBCO' | 'Techscan' | 'Seabox';
+// D-92: empresas e coligadas do grupo. "Techscan" fica só nos registros anteriores (não é oferecida em cadastros novos).
+export type GroupCompany =
+  | 'Techscan Distribuidora'
+  | 'Techscan Importadora'
+  | 'Techscan Comércio'
+  | 'Seabox'
+  | 'EBCO'
+  | 'LEDI'
+  | 'Techscan';
 
 export type NavSection =
   | 'crm-clientes'
@@ -120,10 +128,139 @@ export interface CommercialItem {
   descontoPercentual: number;
   moeda?: Moeda; // moeda do item; itens antigos sem moeda estão em BRL
   equipamentoEstOSId?: string; // optional link to EstOS equipment
-  coligada?: GroupCompany; // coligada responsável pelo fornecimento ou execução do item
+  coligada?: GroupCompany; // coligada responsável pelo faturamento do item
   custos?: CostComponent[]; // composição de custos do item (informação interna, não vai ao cliente)
-  prazos?: PrazosDoItem; // prazos do item informados na proposta (opcionais)
+  prazos?: PrazosDoItem; // D-88: prazos em texto; mantidos como "texto anterior" à estrutura da D-91
+  etapas?: EtapaDeExecucao[]; // D-91: prazos e condições de execução estruturados (opcionais)
+  garantia?: GarantiaDoItem; // D-91: garantia estruturada do item (ausente = não informada)
   propostaOrigemId?: string; // no contrato: proposta vinculada de onde o item veio
+}
+
+// D-91: situação de cada condição de execução. Só "Definida" tem prazos; as outras não geram pendências.
+export type DefinicaoDaCondicao = 'Definida' | 'A definir contratualmente' | 'Não aplicável';
+
+export type TipoDeEtapa =
+  | 'Entrega'
+  | 'Instalação'
+  | 'Treinamento'
+  | 'Mobilização'
+  | 'Operação'
+  | 'Locação'
+  | 'Outra etapa';
+
+export type UnidadeDePrazo = 'dias úteis' | 'dias corridos' | 'dias' | 'meses' | 'anos';
+
+// Etapa de execução de um item da proposta (D-91). Os campos usados dependem do tipo da etapa.
+export interface EtapaDeExecucao {
+  id: string;
+  tipo: TipoDeEtapa;
+  nomeOutra?: string; // nome da etapa quando o tipo é "Outra etapa"
+  definicao: DefinicaoDaCondicao;
+  duracao?: number;
+  unidade?: UnidadeDePrazo;
+  marco?: string; // marco inicial da contagem (MARCOS_INICIAIS)
+  marcoOutro?: string; // quando o marco é "Outro evento"
+  dataPrevistaInicio?: string; // YYYY-MM-DD
+  dataPrevistaConclusao?: string; // YYYY-MM-DD
+  periodoMinimo?: number; // locação: período mínimo de permanência
+  unidadePeriodoMinimo?: UnidadeDePrazo;
+  condicaoComplementar?: string; // D-94: condições adicionais, de execução ou de realização (opcional)
+}
+
+// Garantia do item (D-91): duração, unidade e marco, ou indicada como a definir / não aplicável.
+export interface GarantiaDoItem {
+  definicao: DefinicaoDaCondicao;
+  duracao?: number;
+  unidade?: UnidadeDePrazo; // dias, meses ou anos
+  marco?: string; // MARCOS_DA_GARANTIA
+  marcoOutro?: string; // quando o marco é "Outra condição"
+  condicaoComplementar?: string;
+}
+
+// Parcela de pagamento (D-91): percentual ou valor fixo, evento que gera o faturamento e vencimento próprio.
+export interface ParcelaDePagamento {
+  id: string;
+  tipoValor: 'Percentual' | 'Valor fixo';
+  percentual?: number;
+  valor?: number; // valor fixo, na moeda única da proposta (ou em reais no contrato de fornecedor)
+  moeda?: Moeda;
+  evento?: string; // EVENTOS_DE_FATURAMENTO
+  eventoOutro?: string;
+  vencimentoDias?: number; // vencimento específico da parcela (opcional)
+  vencimentoUnidade?: 'dias úteis' | 'dias corridos';
+  vencimentoReferencia?: string; // REFERENCIAS_DE_VENCIMENTO
+  vencimentoReferenciaOutra?: string;
+}
+
+// Vencimento do pagamento da proposta (D-91), estruturado.
+export interface VencimentoDoPagamento {
+  dias?: number;
+  unidade?: 'dias úteis' | 'dias corridos';
+  referencia?: string; // REFERENCIAS_DE_VENCIMENTO
+  referenciaOutra?: string;
+  condicaoEspecifica?: string;
+}
+
+// D-93: modalidade de faturamento e pagamento da proposta.
+export type ModalidadeDeFaturamento = 'Parcelado' | 'Recorrente' | 'Ambos';
+
+export type TerminoDaRecorrencia = 'Data de término' | 'Duração' | 'Prazo indeterminado';
+
+// D-93: condições de faturamento recorrente (uma cobrança por proposta). Valor e moeda próprios, que não se
+// somam às parcelas. Início da recorrência (início da prestação), primeiro faturamento e vencimento são
+// informações distintas. O prazo de pagamento é opcional: vazio, vale o prazo padrão da proposta.
+export interface FaturamentoRecorrente {
+  valor?: number; // valor de cada cobrança
+  moeda?: Moeda;
+  periodicidade?: string; // PERIODICIDADES_RECORRENTES
+  periodicidadeOutra?: string;
+  formaPrimeiroFaturamento?: 'Data prevista' | 'Evento';
+  dataPrimeiroFaturamento?: string; // YYYY-MM-DD
+  eventoPrimeiroFaturamento?: string; // EVENTOS_DE_FATURAMENTO
+  eventoPrimeiroFaturamentoOutro?: string;
+  formaInicio?: 'Data prevista' | 'Evento';
+  dataInicio?: string; // YYYY-MM-DD
+  eventoInicio?: string; // EVENTOS_DE_FATURAMENTO
+  eventoInicioOutro?: string;
+  termino?: TerminoDaRecorrencia;
+  dataTermino?: string; // YYYY-MM-DD
+  duracaoMeses?: number;
+  vencimentoDias?: number; // prazo próprio (exceção ao prazo padrão)
+  vencimentoUnidade?: 'dias úteis' | 'dias corridos';
+  vencimentoReferencia?: string; // REFERENCIAS_DE_VENCIMENTO
+  vencimentoReferenciaOutra?: string;
+}
+
+// Parcela formalizada no contrato (D-91). As que vieram da proposta guardam a parcela como foi negociada.
+export interface ParcelaDoContrato extends ParcelaDePagamento {
+  propostaId?: string; // proposta de origem (ausente = incluída pelo Jurídico)
+  parcelaOrigemId?: string;
+  original?: ParcelaDePagamento; // como negociada na proposta, na versão vinculada
+  alteradaPor?: string;
+  alteradaEm?: string; // YYYY-MM-DD HH:mm
+}
+
+export type SituacaoDaExecucao = 'Não iniciada' | 'Em andamento' | 'Concluída';
+
+// Etapa do cronograma de execução do contrato (D-91), independente da vigência jurídica.
+export interface EtapaDoCronograma {
+  id: string;
+  itemId?: string;
+  itemDescricao: string;
+  coligada?: GroupCompany;
+  propostaId?: string; // proposta de origem (ausente = incluída pelo Jurídico)
+  etapaOrigemId?: string;
+  etapa: string; // nome da etapa
+  prazoNegociado: string; // descrição do prazo como negociado na proposta (versão vinculada)
+  marco?: string;
+  negociadoInicio?: string; // datas previstas como negociadas
+  negociadoConclusao?: string;
+  dataPrevistaInicio?: string; // datas formalizadas pelo Jurídico
+  dataPrevistaConclusao?: string;
+  dataEfetivaInicio?: string;
+  dataEfetivaConclusao?: string;
+  situacao: SituacaoDaExecucao;
+  historico: HistoryLog[]; // ajustes do Jurídico e atualizações vindas da proposta (mais recente primeiro)
 }
 
 
@@ -195,6 +332,16 @@ export type ProposalVersionData = Pick<
   | 'periodicidadeFaturamento'
   | 'prazoVigenciaMeses'
   | 'periodoMinimoVigenciaMeses'
+  | 'parcelasPagamento'
+  | 'formaPrimeiroFaturamento'
+  | 'eventoPrimeiroFaturamento'
+  | 'eventoPrimeiroFaturamentoOutro'
+  | 'vencimento'
+  | 'periodicidadeOutra'
+  | 'eventoInicioFaturamento'
+  | 'eventoInicioFaturamentoOutro'
+  | 'modalidadeFaturamento'
+  | 'faturamentoRecorrente'
 >;
 
 // Expiração automática da proposta (D-90): quando, qual validade encerrou e a situação anterior.
@@ -224,16 +371,30 @@ export interface Proposal {
   // D. Condições comerciais
   modeloPrecificacao: string;
   descontoGeralPercentual: number;
+  // Textos livres anteriores à D-91: guardados e exibidos só para leitura ("texto anterior")
   condicoesPagamento: string;
   parcelas: string;
   prazosEntrega: string;
   garantias: string;
   condicoesEspecificas: string;
   dataPrimeiroFaturamento?: string; // YYYY-MM-DD
-  vencimentoPagamento?: string; // ex.: "30 dias após o faturamento"
-  periodicidadeFaturamento?: string; // ex.: "Mensal"
-  prazoVigenciaMeses?: number;
-  periodoMinimoVigenciaMeses?: number;
+  vencimentoPagamento?: string; // D-88, texto anterior (ex.: "30 dias após o faturamento")
+  periodicidadeFaturamento?: string; // D-91: Único, Mensal, Trimestral, Semestral, Anual ou Outra periodicidade
+  prazoVigenciaMeses?: number; // D-88, texto anterior: a vigência passou ao cadastro do contrato
+  periodoMinimoVigenciaMeses?: number; // D-88, texto anterior: o período mínimo passou à etapa de locação
+  // D-91: condições comerciais estruturadas
+  parcelasPagamento?: ParcelaDePagamento[];
+  formaPrimeiroFaturamento?: 'Data prevista' | 'Evento';
+  eventoPrimeiroFaturamento?: string;
+  eventoPrimeiroFaturamentoOutro?: string;
+  vencimento?: VencimentoDoPagamento;
+  periodicidadeOutra?: string;
+  eventoInicioFaturamento?: string; // periodicidade recorrente: evento de início do faturamento
+  eventoInicioFaturamentoOutro?: string;
+  // D-93: modalidade de faturamento. Primeiro faturamento, periodicidade e início gerais (acima) ficam como
+  // texto anterior; nas propostas convertidas, passaram ao bloco recorrente. vencimento = prazo padrão.
+  modalidadeFaturamento?: ModalidadeDeFaturamento;
+  faturamentoRecorrente?: FaturamentoRecorrente;
   // E. Documentos
   arquivos: AttachmentFile[];
   // Signatários do cliente indicados pelo Comercial (contatos do próprio cliente da proposta)
@@ -255,12 +416,13 @@ export type ContractStatus =
   | 'Em elaboração'
   | 'Em análise do cliente'
   // Tela Gestão de Contratos
-  | 'Pendente de assinatura'
-  | 'Assinado'
+  | 'Pendente de assinatura' // D-98: sem "Assinado"; da assinatura o contrato vai direto a "Vigente"
   | 'Vigente'
   | 'Análise de continuidade'
   | 'Negociação do aditivo' // contrato de cliente com aditivo em tramitação
-  | 'Aditivo em negociação' // contrato de fornecedor com aditivo em tramitação
+  // Fornecedor com aditivo da continuidade em tramitação; D-101: também cliente ou fornecedor com termo
+  // aditivo de reajuste, encaminhado ou não para Pendentes
+  | 'Aditivo em negociação'
   | 'Ofício em negociação' // contrato de fornecedor com ofício em tramitação
   | 'Solicitar encerramento' // negociação resultou em novo contrato
   | 'Em encerramento'
@@ -337,7 +499,39 @@ export type ContinuityDecisionType =
   | 'Termo aditivo'
   | 'Encerramento';
 
-export type AdjustmentStatus = 'Programado' | 'Pendente de análise' | 'Em formalização' | 'Concluído';
+// Programado e Pendente de análise: reajuste previsto, ainda sem processo. Com o documento gerado, aguarda o
+// cliente; aprovado, segue em formalização (termo aditivo) até a assinatura, quando é concluído.
+export type AdjustmentStatus =
+  | 'Programado'
+  | 'Pendente de análise'
+  | 'Aguardando aprovação do cliente'
+  | 'Em formalização'
+  | 'Concluído'
+  | 'Recusado pelo cliente';
+
+// Modelo documental do reajuste: muda só a apresentação do documento, não o fluxo.
+export type ModeloDoReajuste = 'Proposta' | 'Ofício';
+
+export type DecisaoDoCliente = 'Aguardando' | 'Aprovado' | 'Recusado';
+
+// Linha do reajuste: um item do contrato ou, no contrato sem itens, o valor total de uma moeda.
+export interface LinhaDoReajuste {
+  itemId?: string;
+  descricao: string;
+  moeda: Moeda;
+  quantidade?: number;
+  valorUnitarioAtual?: number;
+  valorUnitarioProposto?: number;
+  valorAtual: number;
+  valorProposto: number;
+}
+
+// Valores do contrato antes da aplicação do reajuste (guardados na assinatura do termo aditivo).
+export interface ValoresAnterioresDoReajuste {
+  valorTotal: number;
+  totaisPorMoeda?: TotalPorMoeda[];
+  itens: Array<{ id: string; descricao: string; moeda: Moeda; valorUnitario: number }>;
+}
 
 export interface ContractAdjustment {
   id: string;
@@ -352,6 +546,22 @@ export interface ContractAdjustment {
   situacao: AdjustmentStatus;
   responsavel: string;
   observacao?: string;
+  // Processo de reajuste (a partir da geração do documento)
+  identificacao?: string; // ex.: "Reajuste 01"
+  modelo?: ModeloDoReajuste;
+  documentoGerado?: string; // nome do arquivo simulado
+  dataElaboracao?: string;
+  linhas?: LinhaDoReajuste[];
+  dataPrevistaAplicacao?: string;
+  condicoesComerciais?: string;
+  justificativa?: string;
+  aprovacaoCliente?: DecisaoDoCliente;
+  dataDecisaoCliente?: string;
+  aditivoId?: string; // termo aditivo gerado pela aprovação
+  dataAssinatura?: string;
+  dataAplicacao?: string; // data efetiva de aplicação dos novos valores (formalizada no aditivo)
+  valoresAnteriores?: ValoresAnterioresDoReajuste;
+  historico?: HistoryLog[];
 }
 
 export type ControlledDocStatus =
@@ -405,11 +615,24 @@ export interface ContractObligation {
   observacao?: string;
 }
 
-export type AddendumStatus = 'Pendente' | 'Elaboração' | 'Análise' | 'Pendente de assinatura' | 'Assinado';
+// Pedido de 18/12/2026 (reajuste): todo termo aditivo usa as etapas do ciclo jurídico. As três primeiras
+// aparecem em Pendentes; a partir de Pendente de assinatura, o acompanhamento é na Gestão de Contratos.
+// D-101: o termo aditivo do reajuste começa em "Termo aditivo pendente", aguardando a decisão de encaminhamento.
+export type AddendumStatus =
+  | 'Termo aditivo pendente'
+  | 'Em análise'
+  | 'Em elaboração'
+  | 'Em análise do cliente'
+  | 'Pendente de assinatura'
+  | 'Assinado';
 
 // Documento da negociação: cliente privado → Proposta; cliente público → Ofício;
 // fornecedor → escolhido entre Aditivo e Ofício.
 export type AddendumDocumentType = 'Proposta' | 'Ofício' | 'Aditivo';
+
+// D-101: decisão da Gestão de Contratos sobre o termo aditivo do reajuste (definitiva). Encaminhado: tramita em
+// Contratos Pendentes até a análise do cliente. Não encaminhado: tramita no registro do contrato, na Gestão.
+export type EncaminhamentoDoAditivo = 'Aguardando decisão' | 'Encaminhado' | 'Não encaminhado';
 
 export interface ContractAddendum {
   id: string;
@@ -428,6 +651,9 @@ export interface ContractAddendum {
   dataAssinatura?: string;
   alteracoesAplicadas?: string;
   historico?: HistoryLog[];
+  reajusteId?: string; // aditivo gerado por um processo de reajuste
+  encaminhamento?: EncaminhamentoDoAditivo; // só no aditivo do reajuste; sem valor = encaminhado (dados da D-100)
+  dataEncaminhamento?: string;
 }
 
 export interface ClosureChecklistTemplateItem {
@@ -560,6 +786,9 @@ export interface Contract {
   garantiasComercial?: string;
   // Itens (usado diretamente em Fornecedor; em Cliente referencia proposta ou resumo)
   itens: CommercialItem[];
+  // D-91: condições de pagamento formalizadas e cronograma de execução (independente da vigência)
+  parcelasPagamento?: ParcelaDoContrato[];
+  cronograma?: EtapaDoCronograma[];
   // Vigência
   dataInicio: string;
   dataTermino: string;

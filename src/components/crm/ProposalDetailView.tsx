@@ -24,6 +24,7 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
+import { situacaoExibidaDaProposta } from '../../utils/situacoesDoContrato';
 import { Botao } from '../ui/Botao';
 import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { ResumoFinanceiroQuadros } from './ResumoFinanceiroQuadros';
@@ -35,6 +36,9 @@ import { ProposalVersionSnapshot } from '../../types/estos';
 import { custoDoItem, resumoFinanceiro, totalDoComponente, vendaDoItem } from '../../utils/custosDaProposta';
 import { operacoesComerciaisBloqueadas } from '../../utils/versoesDaProposta';
 import { prazosInformados } from '../../utils/prazosDoItem';
+import { frasesDoItem, SEM_CONDICOES } from '../../utils/condicoesDeExecucao';
+import { condicoesPrincipaisDaProposta, textosAnteriores } from '../../utils/parcelasDePagamento';
+import { CondicoesDaProposta } from './CondicoesDaProposta';
 import { registroDeEnvio } from '../../utils/validadeDaProposta';
 import { contratoTemProposta } from '../../utils/propostasVinculadas';
 import { SeloDosSignatarios, TabelaDeSignatarios } from '../ui/TabelaDeSignatarios';
@@ -107,6 +111,8 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
   const cancelada = proposal.situacao === 'Cancelada';
   const bloqueada = operacoesComerciaisBloqueadas(proposal);
   const envio = registroDeEnvio(proposal);
+  // D-91: quantos itens têm prazos ou garantia estruturados
+  const itensComCondicoes = proposal.itens.filter((it) => (it.etapas || []).length > 0 || it.garantia).length;
 
   const tabs: Array<{ id: ProposalTab; label: string; count?: number }> = [
     { id: 'resumo', label: 'Resumo' },
@@ -125,7 +131,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
           aoVoltar: () => navigateTo('crm-propostas'),
         }}
         titulo={proposal.titulo}
-        aoLadoDoTitulo={<StatusBadge status={proposal.situacao} />}
+        aoLadoDoTitulo={<StatusBadge status={situacaoExibidaDaProposta(proposal, contracts)} />}
         descricao={
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-mono font-medium text-foreground">
@@ -414,14 +420,30 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
             <h2 className="text-sm font-semibold text-foreground">Objeto e Solução Ofertada</h2>
             <p className="text-sm text-foreground leading-relaxed">{proposal.descricaoSolucao}</p>
             <div className="pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              {/* D-91: resumo das condições estruturadas; sem estrutura, o texto anterior */}
               <div>
                 <div className="text-xs text-muted-foreground">Condições de pagamento</div>
-                <div className="font-medium text-foreground mt-0.5">{proposal.condicoesPagamento}</div>
+                <div className="font-medium text-foreground mt-0.5">
+                  {/* D-93: parcelas e cobrança recorrente, separadas; sem estrutura, o texto anterior */}
+                  {condicoesPrincipaisDaProposta(proposal) || 'Não informado'}
+                </div>
               </div>
               <div>
-                <div className="text-xs text-muted-foreground">Prazo de entrega e garantia</div>
+                <div className="text-xs text-muted-foreground">Prazos de execução e garantias</div>
                 <div className="font-medium text-foreground mt-0.5">
-                  {proposal.prazosEntrega} · {proposal.garantias}
+                  {[
+                    itensComCondicoes > 0
+                      ? `Definidos por item: ${itensComCondicoes} de ${proposal.itens.length} ${
+                          proposal.itens.length === 1 ? 'item' : 'itens'
+                        } com etapas ou condições (aba de itens)`
+                      : '',
+                    // Textos anteriores à D-91 ainda sem estrutura correspondente
+                    ...textosAnteriores(proposal)
+                      .filter((t) => t.rotulo === 'Prazos de entrega' || t.rotulo === 'Garantias')
+                      .map((t) => t.valor),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || SEM_CONDICOES}
                 </div>
               </div>
             </div>
@@ -584,9 +606,15 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                             Patrimônio EstOS: {eq.patrimonio} · {eq.modelo}
                           </div>
                         )}
-                        {prazosInformados(it.prazos).length > 0 && (
+                        {/* D-91: prazos, etapas e garantia do item, montados a partir dos campos */}
+                        {frasesDoItem(it).map((frase) => (
+                          <div key={frase} className="text-xs text-muted-foreground">
+                            {frase}
+                          </div>
+                        ))}
+                        {(it.etapas || []).length === 0 && prazosInformados(it.prazos).length > 0 && (
                           <div className="text-xs text-muted-foreground">
-                            Prazos: {prazosInformados(it.prazos).map((p) => `${p.rotulo} ${p.valor}`).join(' · ')}
+                            Prazos (texto anterior): {prazosInformados(it.prazos).map((p) => `${p.rotulo} ${p.valor}`).join(' · ')}
                           </div>
                         )}
                       </td>
@@ -703,55 +731,11 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
               <dt className="text-xs text-muted-foreground">Desconto geral aplicado</dt>
               <dd className="font-mono text-foreground mt-0.5">{proposal.descontoGeralPercentual}%</dd>
             </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Condições de pagamento</dt>
-              <dd className="text-foreground mt-0.5">{proposal.condicoesPagamento}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Parcelas</dt>
-              <dd className="text-foreground mt-0.5">{proposal.parcelas}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Prazos de entrega</dt>
-              <dd className="text-foreground mt-0.5">{proposal.prazosEntrega}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Garantias</dt>
-              <dd className="text-foreground mt-0.5">{proposal.garantias}</dd>
-            </div>
-            <div className="md:col-span-2">
-              <dt className="text-xs text-muted-foreground">Condições específicas</dt>
-              <dd className="text-foreground mt-0.5">{proposal.condicoesEspecificas || 'Nenhuma condição específica registrada.'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Data do primeiro faturamento</dt>
-              <dd className="text-foreground mt-0.5">
-                {proposal.dataPrimeiroFaturamento ? formatDateBR(proposal.dataPrimeiroFaturamento) : 'Não informado'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Vencimento do pagamento</dt>
-              <dd className="text-foreground mt-0.5">{proposal.vencimentoPagamento || 'Não informado'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Periodicidade de faturamento</dt>
-              <dd className="text-foreground mt-0.5">{proposal.periodicidadeFaturamento || 'Não informado'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Prazo de vigência</dt>
-              <dd className="text-foreground mt-0.5">
-                {proposal.prazoVigenciaMeses != null ? `${proposal.prazoVigenciaMeses} meses` : 'Não informado'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Período mínimo de vigência</dt>
-              <dd className="text-foreground mt-0.5">
-                {proposal.periodoMinimoVigenciaMeses != null
-                  ? `${proposal.periodoMinimoVigenciaMeses} meses`
-                  : 'Não informado'}
-              </dd>
-            </div>
           </dl>
+          {/* D-91: parcelas, faturamento, vencimento e periodicidade estruturados; textos anteriores só leitura */}
+          <div className="mt-4 pt-4 border-t border-border/60">
+            <CondicoesDaProposta proposta={proposal} />
+          </div>
         </div>
       )}
 

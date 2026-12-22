@@ -1,5 +1,5 @@
 import { CommercialItem, CostComponent, GroupCompany, Moeda } from '../types/estos';
-import { moedaDoItem, totaisPorMoeda } from './formatters';
+import { EMPRESAS_DO_GRUPO, moedaDoItem, totaisPorMoeda } from './formatters';
 
 // Categorias sugeridas para os componentes de custo; o campo aceita qualquer outra.
 export const CATEGORIAS_DE_CUSTO = [
@@ -11,7 +11,8 @@ export const CATEGORIAS_DE_CUSTO = [
   'Outros custos',
 ];
 
-export const COLIGADAS: GroupCompany[] = ['EBCO', 'Techscan', 'Seabox'];
+// D-92: mesma lista das empresas do grupo
+export const COLIGADAS: GroupCompany[] = EMPRESAS_DO_GRUPO;
 
 export const totalDoComponente = (c: Pick<CostComponent, 'quantidade' | 'valorUnitario'>): number =>
   (c.quantidade || 0) * (c.valorUnitario || 0);
@@ -64,6 +65,9 @@ export const copiarItens = (itens: CommercialItem[], coligadaPadrao?: GroupCompa
     moeda: moedaDoItem(it),
     ...(it.coligada || coligadaPadrao ? { coligada: it.coligada ?? coligadaPadrao } : {}),
     ...(it.custos ? { custos: it.custos.map((c) => ({ ...c })) } : {}),
+    // D-91: etapas e garantia copiadas, para que uma versão não altere a outra
+    ...(it.etapas ? { etapas: it.etapas.map((e) => ({ ...e })) } : {}),
+    ...(it.garantia ? { garantia: { ...it.garantia } } : {}),
   }));
 
 export const formatarMargem = (margem: number | null): string =>

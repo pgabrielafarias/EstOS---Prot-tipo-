@@ -34,7 +34,7 @@ import { Aba, Cabecalho, SubAba } from '../layout/Cabecalho';
 import { ChecklistConfigModal } from './ChecklistConfigModal';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
 import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
-import { antesDaFormalizacao, estaEmPendentes } from '../../utils/situacoesDoContrato';
+import { antesDaFormalizacao, encaminhamentoDoAditivo, estaEmPendentes } from '../../utils/situacoesDoContrato';
 import {
   getDocIndicatorCategory,
   grupoDaObrigacao,
@@ -79,9 +79,7 @@ function getContinuityProcessStage(c: Contract, allContracts: Contract[]): Conti
     const successor = allContracts.find((x) => x.contratoOrigemContinuacaoId === c.id);
     if (
       successor &&
-      (estaEmPendentes(successor) ||
-        successor.situacao === 'Pendente de assinatura' ||
-        successor.situacao === 'Assinado')
+      (estaEmPendentes(successor) || successor.situacao === 'Pendente de assinatura')
     ) {
       return 'andamento';
     }
@@ -133,7 +131,6 @@ export const ControlView: React.FC = () => {
     nav,
     navigateTo,
     openContract,
-    updateAdjustment,
   } = useEstOS();
 
   const partyTab = nav.controlPartyTab;
@@ -171,9 +168,6 @@ export const ControlView: React.FC = () => {
   const [checklistConfigOpen, setChecklistConfigOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<ControlledDocument | null>(null);
   const [selectedObligation, setSelectedObligation] = useState<ContractObligation | null>(null);
-  const [editingAdj, setEditingAdj] = useState<ContractAdjustment | null>(null);
-  const [adjPerc, setAdjPerc] = useState<number | null>(4.85);
-  const [adjStatus, setAdjStatus] = useState<AdjustmentStatus>('Concluído');
 
   const partyContracts = useMemo(
     () => contracts.filter((c) => c.tipoParte === partyTab),
@@ -327,7 +321,9 @@ export const ControlView: React.FC = () => {
         adjStatusFilter === 'Todas'
           ? true
           : adjStatusFilter === 'EmAndamento'
-          ? a.situacao === 'Programado' || a.situacao === 'Em formalização'
+          ? a.situacao === 'Programado' ||
+            a.situacao === 'Aguardando aprovação do cliente' ||
+            a.situacao === 'Em formalização'
           : a.situacao === adjStatusFilter;
       const matchesIndex = adjIndexFilter === 'Todos' || a.indice === adjIndexFilter;
       const matchesSearch =
@@ -776,10 +772,12 @@ export const ControlView: React.FC = () => {
             >
               <option value="Todas">Todas as situações</option>
               <option value="Pendente de análise">Pendente de análise</option>
-              <option value="EmAndamento">Em andamento (Programado / Em formalização)</option>
+              <option value="EmAndamento">Em andamento (Programado / Aguardando cliente / Em formalização)</option>
               <option value="Programado">Programado</option>
+              <option value="Aguardando aprovação do cliente">Aguardando aprovação do cliente</option>
               <option value="Em formalização">Em formalização</option>
               <option value="Concluído">Concluído</option>
+              <option value="Recusado pelo cliente">Recusado pelo cliente</option>
             </select>
             <select
               value={adjIndexFilter}
@@ -825,6 +823,8 @@ export const ControlView: React.FC = () => {
                       if (!ct) return null;
                       const partyName =
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
+                      // D-101: etapa e encaminhamento do termo aditivo do reajuste (o avanço é no registro ou em Pendentes)
+                      const aditivo = adj.aditivoId ? ct.aditivos.find((a) => a.id === adj.aditivoId) : undefined;
                       return (
                         <tr key={adj.id} className="hover:bg-muted/40">
                           <td className="py-3 px-4 font-mono text-xs font-semibold text-primary whitespace-nowrap">
@@ -857,18 +857,20 @@ export const ControlView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4">
                             <StatusBadge status={adj.situacao} />
+                            {aditivo && aditivo.situacaoFormalizacao !== 'Assinado' && (
+                              <div className="mt-1 text-[11px] text-muted-foreground">
+                                {aditivo.identificacao}: {aditivo.situacaoFormalizacao} · {encaminhamentoDoAditivo(aditivo)}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-xs text-foreground">{adj.responsavel}</td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
-                              {adj.situacao !== 'Concluído' && (
+                              {/* Pedido de 18/12/2026: o reajuste é tratado no processo da aba Reajustes do contrato */}
+                              {adj.situacao !== 'Concluído' && adj.situacao !== 'Recusado pelo cliente' && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setEditingAdj(adj);
-                                    setAdjPerc(4.85);
-                                    setAdjStatus('Concluído');
-                                  }}
+                                  onClick={() => openContract(ct.id, 'reajustes')}
                                   className="px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12"
                                 >
                                   Analisar
@@ -1591,81 +1593,6 @@ export const ControlView: React.FC = () => {
         obligation={selectedObligation}
       />
 
-      {/* Adjustment Modal */}
-      <Modal
-        open={Boolean(editingAdj)}
-        onClose={() => setEditingAdj(null)}
-        title="Analisar Reajuste Contratual"
-        subtitle={
-          editingAdj
-            ? `Índice ${editingAdj.indice} · Data-base ${formatDateBR(editingAdj.dataBase)}`
-            : ''
-        }
-        size="md"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setEditingAdj(null)}
-              className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-input rounded-xl"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!editingAdj) return;
-                const perc = adjPerc ?? 0;
-                updateAdjustment(editingAdj.id, {
-                  situacao: adjStatus,
-                  percentualAplicado: perc,
-                  valorNovo:
-                    adjStatus === 'Concluído'
-                      ? editingAdj.valorAnterior * (1 + perc / 100)
-                      : undefined,
-                });
-                setEditingAdj(null);
-              }}
-              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl"
-            >
-              Salvar situação
-            </button>
-          </>
-        }
-      >
-        {editingAdj && (
-          <div className="space-y-3.5">
-            <div className="p-3 bg-muted/50 border border-border rounded-md text-xs">
-              Valor base:{' '}
-              <strong className="font-mono">{formatCurrency(editingAdj.valorAnterior)}</strong>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="text-xs font-medium text-foreground">Percentual (%)</span>
-                <CampoNumerico
-                  formato="decimal"
-                  passo={0.01}
-                  value={adjPerc}
-                  onValueChange={setAdjPerc}
-                  className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-medium text-foreground">Situação</span>
-                <select
-                  value={adjStatus}
-                  onChange={(e) => setAdjStatus(e.target.value as AdjustmentStatus)}
-                  className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
-                >
-                  <option value="Pendente de análise">Pendente de análise</option>
-                  <option value="Em formalização">Em formalização</option>
-                  <option value="Concluído">Concluído (atualizar valor)</option>
-                </select>
-              </label>
-            </div>
-          </div>
-        )}
-      </Modal>
     </div>
   );
 };

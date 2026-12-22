@@ -126,7 +126,35 @@ export function calculateProposalItemsTotal(
   return subtotal * (1 - (descontoGeralPercentual || 0) / 100);
 }
 
+// D-92: empresas e coligadas oferecidas nos cadastros, na ordem definida pelo pedido.
+export const EMPRESAS_DO_GRUPO: GroupCompany[] = [
+  'Techscan Distribuidora',
+  'Techscan Importadora',
+  'Techscan Comércio',
+  'Seabox',
+  'EBCO',
+  'LEDI',
+];
+
+// Nome exibido nas listas de escolha: a antiga "Techscan" aparece como anterior.
+export const rotuloDaEmpresa = (e: GroupCompany): string => (e === 'Techscan' ? 'Techscan (anterior)' : e);
+
+// Opções de um campo de empresa: a lista do grupo e, num registro antigo, o valor que ele já tem.
+export const opcoesDeEmpresa = (atual?: GroupCompany | ''): GroupCompany[] =>
+  atual && !EMPRESAS_DO_GRUPO.includes(atual) ? [...EMPRESAS_DO_GRUPO, atual] : EMPRESAS_DO_GRUPO;
+
+// Opções dos filtros: a lista do grupo e as empresas antigas ainda presentes nos registros.
+export const empresasParaFiltro = (usadas: GroupCompany[]): GroupCompany[] => [
+  ...EMPRESAS_DO_GRUPO,
+  ...Array.from(new Set(usadas)).filter((e) => !EMPRESAS_DO_GRUPO.includes(e)),
+];
+
 export const GROUP_COMPANIES: Record<GroupCompany, { razaoSocial: string; cnpj: string }> = {
+  // D-92: razão social e CNPJ a informar
+  'Techscan Distribuidora': { razaoSocial: 'Techscan Distribuidora', cnpj: 'A informar' },
+  'Techscan Importadora': { razaoSocial: 'Techscan Importadora', cnpj: 'A informar' },
+  'Techscan Comércio': { razaoSocial: 'Techscan Comércio', cnpj: 'A informar' },
+  LEDI: { razaoSocial: 'LEDI', cnpj: 'A informar' },
   EBCO: {
     razaoSocial: 'EBCO Engenharia e Sistemas Corporativos Ltda.',
     cnpj: '12.480.320/0001-45',

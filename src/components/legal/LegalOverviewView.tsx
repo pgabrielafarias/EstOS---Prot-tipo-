@@ -19,12 +19,13 @@ import {
 } from 'lucide-react';
 import { ContractExpiryFilter, useEstOS } from '../../context/EstOSContext';
 import {
+  AdjustmentStatus,
   Contract,
   ContractPartyType,
   ContractStatus,
   GroupCompany,
 } from '../../types/estos';
-import { daysUntil, formatCurrency, hasValidDate } from '../../utils/formatters';
+import { daysUntil, empresasParaFiltro, formatCurrency, hasValidDate, rotuloDaEmpresa } from '../../utils/formatters';
 import { antesDaFormalizacao, contratoFinalizado, secaoDaSituacao } from '../../utils/situacoesDoContrato';
 import { grupoDaObrigacao, situacaoDoDocumento } from '../../utils/prazosDeControle';
 import {
@@ -60,7 +61,6 @@ const CONTRACT_STATUS_ORDER: ContractStatus[] = [
   'Congelado',
   'Em análise do cliente',
   'Pendente de assinatura',
-  'Assinado',
   'Em encerramento',
   'Encerrado',
   'Cancelado',
@@ -87,7 +87,6 @@ const CONTRACT_STATUS_COLORS: Record<ContractStatus, string> = {
   'Informações pendentes': 'var(--atencao-vivo)',
   Congelado: 'var(--neutro)',
   'Em análise do cliente': 'var(--chart-2)',
-  Assinado: 'var(--chart-5)',
   'Análise de continuidade': 'var(--chart-3)',
   'Negociação do aditivo': 'var(--chart-4)',
   'Aditivo em negociação': 'var(--chart-4)',
@@ -96,9 +95,13 @@ const CONTRACT_STATUS_COLORS: Record<ContractStatus, string> = {
 };
 
 const COMPANY_COLORS: Record<GroupCompany, string> = {
-  EBCO: 'var(--chart-1)',
-  Techscan: 'var(--chart-2)',
-  Seabox: 'var(--chart-3)',
+  'Techscan Distribuidora': 'var(--chart-1)',
+  'Techscan Importadora': 'var(--chart-2)',
+  'Techscan Comércio': 'var(--chart-3)',
+  Seabox: 'var(--chart-4)',
+  EBCO: 'var(--chart-5)',
+  LEDI: 'var(--neutro)',
+  Techscan: 'var(--neutro)',
 };
 
 const TYPE_PALETTE = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--neutro)'];
@@ -318,7 +321,7 @@ export const LegalOverviewView: React.FC = () => {
     contractIds: string[],
     subTab: 'reajustes' | 'continuidade' | 'documentos' | 'obrigacoes',
     extra?: {
-      adjStatus?: 'Todas' | 'EmAndamento' | 'Programado' | 'Pendente de análise' | 'Em formalização' | 'Concluído';
+      adjStatus?: 'Todas' | 'EmAndamento' | AdjustmentStatus;
       docStatus?: 'Todas' | 'Ativo' | 'Próximo do vencimento' | 'Vencido' | 'Pendente de atualização' | 'Baixado' | 'Cancelado';
       obrStatus?: 'Todas' | 'PendentesTodas' | 'Pendente' | 'Em andamento' | 'Atrasada' | 'Concluída';
       contOnlyDelayed?: boolean;
@@ -349,13 +352,14 @@ export const LegalOverviewView: React.FC = () => {
   }).filter((d) => d.value > 0 || SITUACOES_SEMPRE_NO_GRAFICO.includes(d.key as ContractStatus));
 
   // Chart 2: Contratos por empresa (Vertical Bar)
-  const companiesOrder: GroupCompany[] = ['EBCO', 'Techscan', 'Seabox'];
+  // D-92: empresas do grupo e as antigas ainda presentes nos contratos
+  const companiesOrder: GroupCompany[] = empresasParaFiltro(contracts.map((c) => c.empresaGrupo));
   const companyChartData: ChartDatum[] = companiesOrder.map((comp) => {
     const matching = filteredContracts.filter((c) => c.empresaGrupo === comp);
     const totalVal = matching.reduce((acc, c) => acc + c.valorTotal, 0);
     return {
       key: comp,
-      label: comp,
+      label: rotuloDaEmpresa(comp),
       value: matching.length,
       color: COMPANY_COLORS[comp],
       secondaryText: matching.length > 0 ? formatCompactBRL(totalVal) : 'R$ 0',
@@ -519,7 +523,10 @@ export const LegalOverviewView: React.FC = () => {
   // Chart 6: Reajustes contratuais
   const adjPending = filteredAdjustments.filter((a) => a.situacao === 'Pendente de análise');
   const adjInProgress = filteredAdjustments.filter(
-    (a) => a.situacao === 'Programado' || a.situacao === 'Em formalização'
+    (a) =>
+      a.situacao === 'Programado' ||
+      a.situacao === 'Aguardando aprovação do cliente' ||
+      a.situacao === 'Em formalização'
   );
   const adjDone = filteredAdjustments.filter((a) => a.situacao === 'Concluído');
 
@@ -953,10 +960,12 @@ export const LegalOverviewView: React.FC = () => {
               onChange={(e) => setCompanyFilter(e.target.value as 'Todas' | GroupCompany)}
               className="px-3 py-1.5 text-xs font-medium text-foreground border border-input rounded-xl bg-card focus:outline-none focus:ring-4 focus:ring-ring/15 focus:border-ring"
             >
-              <option value="Todas">Empresa: Todas (EBCO, Techscan, Seabox)</option>
-              <option value="EBCO">Empresa: EBCO</option>
-              <option value="Techscan">Empresa: Techscan</option>
-              <option value="Seabox">Empresa: Seabox</option>
+              <option value="Todas">Empresa: Todas</option>
+              {companiesOrder.map((c) => (
+                <option key={c} value={c}>
+                  Empresa: {rotuloDaEmpresa(c)}
+                </option>
+              ))}
             </select>
 
             <select

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowUpDown, Eye, FileSpreadsheet, Plus, Search } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { GroupCompany, ProposalStatus } from '../../types/estos';
+import { GroupCompany } from '../../types/estos';
 import {
   formatDateBR,
   getContractDisplayCode,
@@ -15,10 +15,15 @@ import { Botao } from '../ui/Botao';
 import { Cabecalho } from '../layout/Cabecalho';
 import { ProposalFormModal } from './ProposalFormModal';
 import { LinkDoContrato } from '../legal/LinkDoContrato';
-import { situacaoDoContratoNoCrm } from '../../utils/situacoesDoContrato';
-import { contratoTemProposta, propostasDoContrato } from '../../utils/propostasVinculadas';
+import {
+  contratoDaProposta,
+  SITUACOES_DO_CONTRATO_NA_PROPOSTA,
+  SituacaoExibidaDaProposta,
+  situacaoExibidaDaProposta,
+} from '../../utils/situacoesDoContrato';
+import { propostasDoContrato } from '../../utils/propostasVinculadas';
 
-type ProposalFilterType = 'Todas' | 'AprovadaSemContrato' | ProposalStatus;
+type ProposalFilterType = 'Todas' | 'AprovadaSemContrato' | SituacaoExibidaDaProposta;
 
 export const ProposalsListView: React.FC = () => {
   const { proposals, clients, opportunities, contracts, nav, openProposal, openClient } =
@@ -51,7 +56,7 @@ export const ProposalsListView: React.FC = () => {
             ? true
             : statusFilter === 'AprovadaSemContrato'
             ? p.situacao === 'Aprovada' && !linkedProposalIds.has(p.id)
-            : p.situacao === statusFilter;
+            : situacaoExibidaDaProposta(p, contracts) === statusFilter; // D-96
         const matchesCompany =
           companyFilter === 'Todas' || p.empresaFornecedora === companyFilter;
         const matchesSearch =
@@ -136,6 +141,11 @@ export const ProposalsListView: React.FC = () => {
           <option value="Em negociação">Em negociação</option>
           <option value="Necessário reavaliação">Necessário reavaliação</option>
           <option value="Aprovada">Aprovada</option>
+          {SITUACOES_DO_CONTRATO_NA_PROPOSTA.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
           <option value="Recusada">Recusada</option>
           <option value="Cancelada">Cancelada</option>
           <option value="Expirada">Expirada</option>
@@ -194,7 +204,7 @@ export const ProposalsListView: React.FC = () => {
                 {filtered.map((prop) => {
                   const cli = clients.find((c) => c.id === prop.clienteId);
                   const opp = opportunities.find((o) => o.id === prop.oportunidadeId);
-                  const linkedContract = contracts.find((c) => contratoTemProposta(c, prop.id));
+                  const linkedContract = contratoDaProposta(contracts, prop.id);
                   const totais = totaisPorMoeda(prop.itens, prop.descontoGeralPercentual);
                   return (
                     <tr key={prop.id} className="hover:bg-muted/40 transition-colors">
@@ -244,12 +254,11 @@ export const ProposalsListView: React.FC = () => {
                         <ValoresPorMoeda totais={totais} className="items-end" />
                       </td>
                       <td className="py-3 px-4">
-                        {/* Situação comercial da proposta; abaixo, separada, a situação do contrato vinculado
-                            (sincronizada com o registro do Jurídico, sem alterar a situação da proposta) */}
-                        <StatusBadge status={prop.situacao} />
+                        {/* D-96: uma situação só. Depois do encaminhamento, a situação vem do contrato
+                            ("Pendente de contrato", "Contrato Vigente" ou "Contrato Encerrado"); abaixo, o contrato */}
+                        <StatusBadge status={situacaoExibidaDaProposta(prop, contracts)} />
                         {linkedContract && (
-                          <div className="mt-1.5 pt-1.5 border-t border-border/60 flex flex-col items-start gap-1">
-                            <StatusBadge status={situacaoDoContratoNoCrm(linkedContract)} />
+                          <div className="mt-1.5 flex flex-col items-start gap-1">
                             <LinkDoContrato
                               contratoId={linkedContract.id}
                               className="text-xs font-mono text-primary hover:underline"
