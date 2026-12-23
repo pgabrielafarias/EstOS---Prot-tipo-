@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Eye,
+  Play,
+  Plus,
   RotateCcw,
   Search,
   Settings2,
@@ -43,12 +45,23 @@ import {
   situacaoDoDocumento,
 } from '../../utils/prazosDeControle';
 import { ContractFormModal } from './ContractFormModal';
+import { ReajusteModal } from './ReajusteModal';
+import {
+  motivoParaNaoIniciar,
+  nomeDaVersao,
+  podeGerarNovaVersao,
+  reajusteEncerrado,
+  reajusteNaoIniciado,
+  SITUACOES_DO_REAJUSTE,
+  situacaoDoReajuste,
+} from '../../utils/reajustes';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
 import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 
-type AdjFilterType = 'Todas' | 'EmAndamento' | AdjustmentStatus;
+// D-102: AIniciar = próximos do vencimento e vencidos (alertas de início de negociação)
+type AdjFilterType = 'Todas' | 'AIniciar' | AdjustmentStatus;
 type DocFilterType =
   | 'Todas'
   | 'CardVigentes'
@@ -163,6 +176,13 @@ export const ControlView: React.FC = () => {
 
   // Modals
   const [continuityContractId, setContinuityContractId] = useState<string | null>(null);
+  // D-102: "Iniciar reajuste" direto na listagem do Controle (mesmo registro, mesma regra da aba Reajustes)
+  // D-104: o mesmo modal inicia o reajuste ou gera a nova versão da proposta recusada
+  const [reajusteAIniciar, setReajusteAIniciar] = useState<{
+    reajuste: ContractAdjustment;
+    contrato: Contract;
+    modo?: 'iniciar' | 'nova-versao';
+  } | null>(null);
   const [closureContractId, setClosureContractId] = useState<string | null>(null);
   const [newContractOriginId, setNewContractOriginId] = useState<string | null>(null);
   const [checklistConfigOpen, setChecklistConfigOpen] = useState(false);
@@ -211,13 +231,18 @@ export const ControlView: React.FC = () => {
   );
 
   // Dynamic KPI metrics per area
+  // D-102: indicadores pelos registros individuais de reajuste, pela situação real de cada um
   const adjMetrics = useMemo(() => {
-    const total = partyAdjustments.length;
-    const pendentes = partyAdjustments.filter((a) => a.situacao === 'Pendente de análise').length;
-    const programados = partyAdjustments.filter((a) => a.situacao === 'Programado').length;
-    const concluidos = partyAdjustments.filter((a) => a.situacao === 'Concluído').length;
-    const emFormalizacao = partyAdjustments.filter((a) => a.situacao === 'Em formalização').length;
-    return { total, pendentes, programados, concluidos, emFormalizacao };
+    const contar = (s: AdjustmentStatus) => partyAdjustments.filter((a) => situacaoDoReajuste(a) === s).length;
+    return {
+      total: partyAdjustments.length,
+      programados: contar('Programado'),
+      proximos: contar('Próximo do vencimento'),
+      vencidos: contar('Vencido'),
+      emNegociacao: contar('Reajuste em negociação'),
+      aprovados: contar('Aprovado'),
+      recusados: contar('Recusado'),
+    };
   }, [partyAdjustments]);
 
   const contMetrics = useMemo(() => {
@@ -282,7 +307,7 @@ export const ControlView: React.FC = () => {
   }, [partyJuridicoObligations]);
 
   // Counters for sub-tabs
-  const adjCount = partyAdjustments.filter((a) => a.situacao !== 'Concluído').length;
+  const adjCount = partyAdjustments.filter((a) => !reajusteEncerrado(a)).length;
   const contCount = partyContracts.filter(
     (c) =>
       c.situacao !== 'Encerrado' &&
@@ -317,14 +342,13 @@ export const ControlView: React.FC = () => {
           ? ct.contratanteNome
           : ct.contratadaNome
         : '';
+      const situacao = situacaoDoReajuste(a);
       const matchesStatus =
         adjStatusFilter === 'Todas'
           ? true
-          : adjStatusFilter === 'EmAndamento'
-          ? a.situacao === 'Programado' ||
-            a.situacao === 'Aguardando aprovação do cliente' ||
-            a.situacao === 'Em formalização'
-          : a.situacao === adjStatusFilter;
+          : adjStatusFilter === 'AIniciar'
+          ? situacao === 'Próximo do vencimento' || situacao === 'Vencido'
+          : situacao === adjStatusFilter;
       const matchesIndex = adjIndexFilter === 'Todos' || a.indice === adjIndexFilter;
       const matchesSearch =
         !q ||
@@ -332,7 +356,7 @@ export const ControlView: React.FC = () => {
         (ct?.titulo.toLowerCase().includes(q) ?? false) ||
         partyName.toLowerCase().includes(q);
       return matchesStatus && matchesIndex && matchesSearch;
-    });
+    }).sort((a, b) => (a.proximoReajuste || '9999').localeCompare(b.proximoReajuste || '9999'));
   }, [partyAdjustments, contracts, search, adjStatusFilter, adjIndexFilter]);
 
   const filteredDocs = useMemo(() => {
@@ -714,42 +738,62 @@ export const ControlView: React.FC = () => {
           </div>
 
           {/* 2. Cards de indicadores quantitativos */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <ControlKpiCard
-              title="Total de reajustes"
+              title="Total de reajustes previstos"
               count={adjMetrics.total}
-              subtitle={
-                adjMetrics.emFormalizacao > 0
-                  ? `Inclui ${adjMetrics.emFormalizacao} em formalização`
-                  : 'Visualização geral da carteira'
-              }
+              subtitle="Registros individuais de reajuste"
               tone="neutral"
               active={adjStatusFilter === 'Todas'}
               onClick={() => setAdjStatusFilter('Todas')}
             />
             <ControlKpiCard
-              title="Pendentes de análise"
-              count={adjMetrics.pendentes}
-              subtitle="Aguardam apuração do Jurídico"
-              tone="amber"
-              active={adjStatusFilter === 'Pendente de análise'}
-              onClick={() => toggleAdjCard('Pendente de análise')}
-            />
-            <ControlKpiCard
               title="Programados"
               count={adjMetrics.programados}
-              subtitle="Aplicação futura programada"
+              subtitle="Fora da janela de 30 dias"
               tone="blue"
               active={adjStatusFilter === 'Programado'}
               onClick={() => toggleAdjCard('Programado')}
             />
             <ControlKpiCard
-              title="Concluídos"
-              count={adjMetrics.concluidos}
-              subtitle="Reajustes efetivamente formalizados"
+              title="Próximos do vencimento"
+              count={adjMetrics.proximos}
+              subtitle="Em até 30 dias, sem início"
+              tone="amber"
+              active={adjStatusFilter === 'Próximo do vencimento'}
+              onClick={() => toggleAdjCard('Próximo do vencimento')}
+            />
+            <ControlKpiCard
+              title="Vencidos"
+              count={adjMetrics.vencidos}
+              subtitle="Data ultrapassada, sem início"
+              tone="red"
+              active={adjStatusFilter === 'Vencido'}
+              onClick={() => toggleAdjCard('Vencido')}
+            />
+            <ControlKpiCard
+              title="Em negociação"
+              count={adjMetrics.emNegociacao}
+              subtitle="Reajuste iniciado, sem decisão"
+              tone="blue"
+              active={adjStatusFilter === 'Reajuste em negociação'}
+              onClick={() => toggleAdjCard('Reajuste em negociação')}
+            />
+            <ControlKpiCard
+              title="Aprovados"
+              count={adjMetrics.aprovados}
+              subtitle="Aceite formal do cliente"
               tone="green"
-              active={adjStatusFilter === 'Concluído'}
-              onClick={() => toggleAdjCard('Concluído')}
+              active={adjStatusFilter === 'Aprovado'}
+              onClick={() => toggleAdjCard('Aprovado')}
+            />
+            <ControlKpiCard
+              title="Recusados"
+              count={adjMetrics.recusados}
+              subtitle="Recusa formal do cliente"
+              tone="red"
+              active={adjStatusFilter === 'Recusado'}
+              onClick={() => toggleAdjCard('Recusado')}
             />
           </div>
 
@@ -771,13 +815,12 @@ export const ControlView: React.FC = () => {
               className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
             >
               <option value="Todas">Todas as situações</option>
-              <option value="Pendente de análise">Pendente de análise</option>
-              <option value="EmAndamento">Em andamento (Programado / Aguardando cliente / Em formalização)</option>
-              <option value="Programado">Programado</option>
-              <option value="Aguardando aprovação do cliente">Aguardando aprovação do cliente</option>
-              <option value="Em formalização">Em formalização</option>
-              <option value="Concluído">Concluído</option>
-              <option value="Recusado pelo cliente">Recusado pelo cliente</option>
+              <option value="AIniciar">A iniciar (próximos e vencidos)</option>
+              {SITUACOES_DO_REAJUSTE.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
             </select>
             <select
               value={adjIndexFilter}
@@ -804,7 +847,7 @@ export const ControlView: React.FC = () => {
                     <th className="py-3 px-4 text-right">Valor atual</th>
                     <th className="py-3 px-4">Índice</th>
                     <th className="py-3 px-4">Data-base</th>
-                    <th className="py-3 px-4">Próximo reajuste</th>
+                    <th className="py-3 px-4">Data prevista</th>
                     <th className="py-3 px-4">Situação</th>
                     <th className="py-3 px-4">Responsável</th>
                     <th className="py-3 px-4 text-right">Ações</th>
@@ -825,6 +868,8 @@ export const ControlView: React.FC = () => {
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
                       // D-101: etapa e encaminhamento do termo aditivo do reajuste (o avanço é no registro ou em Pendentes)
                       const aditivo = adj.aditivoId ? ct.aditivos.find((a) => a.id === adj.aditivoId) : undefined;
+                      const situacao = situacaoDoReajuste(adj);
+                      const motivo = motivoParaNaoIniciar(ct, adjustments);
                       return (
                         <tr key={adj.id} className="hover:bg-muted/40">
                           <td className="py-3 px-4 font-mono text-xs font-semibold text-primary whitespace-nowrap">
@@ -835,10 +880,14 @@ export const ControlView: React.FC = () => {
                             >
                               {getContractDisplayCode(ct)}
                             </button>
+                            {adj.identificacao && (
+                              <div className="font-sans font-normal text-[11px] text-muted-foreground">{nomeDaVersao(adj)}</div>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <div className="font-medium text-foreground">{partyName}</div>
-                            <div className="text-xs text-muted-foreground truncate max-w-[240px]">
+                            {/* Objeto contratual, abaixo da parte (como antes) */}
+                            <div className="text-xs text-muted-foreground truncate max-w-[190px]" title={ct.titulo}>
                               {ct.titulo}
                             </div>
                           </td>
@@ -856,7 +905,10 @@ export const ControlView: React.FC = () => {
                             {formatDateBR(adj.proximoReajuste)}
                           </td>
                           <td className="py-3 px-4">
-                            <StatusBadge status={adj.situacao} />
+                            <StatusBadge status={situacao} />
+                            {situacao === 'Reajuste em negociação' && adj.etapa && (
+                              <div className="mt-1 text-[11px] text-muted-foreground">Etapa: {adj.etapa}</div>
+                            )}
                             {aditivo && aditivo.situacaoFormalizacao !== 'Assinado' && (
                               <div className="mt-1 text-[11px] text-muted-foreground">
                                 {aditivo.identificacao}: {aditivo.situacaoFormalizacao} · {encaminhamentoDoAditivo(aditivo)}
@@ -865,16 +917,42 @@ export const ControlView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-xs text-foreground">{adj.responsavel}</td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              {/* Pedido de 18/12/2026: o reajuste é tratado no processo da aba Reajustes do contrato */}
-                              {adj.situacao !== 'Concluído' && adj.situacao !== 'Recusado pelo cliente' && (
+                            <div className="inline-flex flex-col items-end gap-1.5">
+                              {/* D-102: o reajuste começa aqui ou na aba Reajustes; o processo segue na aba Reajustes */}
+                              {reajusteNaoIniciado(adj) ? (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(motivo)}
+                                  title={motivo || undefined}
+                                  onClick={() => setReajusteAIniciar({ reajuste: adj, contrato: ct })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                  <Play className="w-3.5 h-3.5" />
+                                  <span>Iniciar reajuste</span>
+                                </button>
+                              ) : (
+                                <>
+                                {/* D-104: versão recusada → nova versão da proposta no mesmo reajuste (aqui ou na aba Reajustes) */}
+                                {podeGerarNovaVersao(adj) && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(motivo)}
+                                    title={motivo || undefined}
+                                    onClick={() => setReajusteAIniciar({ reajuste: adj, contrato: ct, modo: 'nova-versao' })}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Gerar nova versão</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => openContract(ct.id, 'reajustes')}
                                   className="px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12"
                                 >
-                                  Analisar
+                                  Abrir processo
                                 </button>
+                                </>
                               )}
                               <button
                                 type="button"
@@ -1592,6 +1670,16 @@ export const ControlView: React.FC = () => {
         onClose={() => setSelectedObligation(null)}
         obligation={selectedObligation}
       />
+
+      {reajusteAIniciar && (
+        <ReajusteModal
+          open
+          onClose={() => setReajusteAIniciar(null)}
+          contrato={reajusteAIniciar.contrato}
+          reajuste={reajusteAIniciar.reajuste}
+          modo={reajusteAIniciar.modo || 'iniciar'}
+        />
+      )}
 
     </div>
   );

@@ -1152,6 +1152,8 @@ export const SEED_CONTRACTS: Contract[] = [
   },
 ];
 
+// D-102: os reajustes previstos são recalculados ao abrir o EstOS pela vigência de cada contrato (data-base +
+// periodicidade, antes do término); os que caem no término ou depois saem. O aprovado fica como registro.
 export const SEED_ADJUSTMENTS: ContractAdjustment[] = [
   {
     id: 'adj-1',
@@ -1161,7 +1163,7 @@ export const SEED_ADJUSTMENTS: ContractAdjustment[] = [
     dataBase: '2026-10-01',
     proximoReajuste: '2026-10-01',
     valorAnterior: 1094400,
-    situacao: 'Pendente de análise',
+    situacao: 'Programado',
     responsavel: 'Beatriz Lima',
     observacao: 'Data-base atingida; aguardando formalização conjunta com aditivo.',
   },
@@ -1173,7 +1175,7 @@ export const SEED_ADJUSTMENTS: ContractAdjustment[] = [
     dataBase: '2027-01-06',
     proximoReajuste: '2027-01-06',
     valorAnterior: 283200,
-    situacao: 'Pendente de análise',
+    situacao: 'Programado',
     responsavel: 'Beatriz Lima',
     observacao: 'Em janela de 45 dias antes da data-base.',
   },
@@ -1183,11 +1185,11 @@ export const SEED_ADJUSTMENTS: ContractAdjustment[] = [
     indice: 'IPCA',
     modalidade: 'Reajuste por índice',
     dataBase: '2026-02-18',
-    proximoReajuste: '2027-02-18',
+    proximoReajuste: '2026-02-18', // D-102: a data prevista é a do próprio reajuste (antes, a do seguinte)
     valorAnterior: 480000,
     valorNovo: 504000,
     percentualAplicado: 5.0,
-    situacao: 'Concluído',
+    situacao: 'Aprovado',
     responsavel: 'Thiago Ramos',
     observacao: 'Reajuste 2026 formalizado por apostilamento.',
   },
@@ -1210,7 +1212,7 @@ export const SEED_ADJUSTMENTS: ContractAdjustment[] = [
     dataBase: '2027-01-03',
     proximoReajuste: '2027-01-03',
     valorAnterior: 168000,
-    situacao: 'Pendente de análise',
+    situacao: 'Programado',
     responsavel: 'Thiago Ramos',
     observacao: 'Fornecedor enviou solicitação de reajuste de 4,62%.',
   },

@@ -12,6 +12,7 @@ import {
   ItemCategory,
   LegalRepresentative,
   Moeda,
+  ObligationDepartment,
   ParcelaDoContrato,
   Proposal,
   PropostaVinculada,
@@ -37,6 +38,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
 import { cadastroPendente } from '../../utils/situacoesDoContrato';
+import { DEPARTAMENTOS_DO_ESTOS } from '../../utils/pendenciasDoContrato';
 import {
   camposDeOrigem,
   contratoTemProposta,
@@ -123,6 +125,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const [empresaGrupo, setEmpresaGrupo] = useState<GroupCompany>(EMPRESAS_DO_GRUPO[0]);
   const [responsavelJuridico, setResponsavelJuridico] = useState('Renata Moura');
   const [gestorOperacional, setGestorOperacional] = useState('Eng. Marcos Vieira');
+  // D-108: departamento responsável pelo contrato de fornecedor (obrigatório)
+  const [departamentoResponsavel, setDepartamentoResponsavel] = useState<ObligationDepartment | ''>('');
   const [situacao, setSituacao] = useState<ContractStatus>('Em elaboração');
 
   // Partes e representantes
@@ -349,6 +353,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setEmpresaGrupo(editingContract.empresaGrupo);
       setResponsavelJuridico(editingContract.responsavelJuridico);
       setGestorOperacional(editingContract.gestorOperacional);
+      setDepartamentoResponsavel(editingContract.departamentoResponsavel || '');
       setSituacao(editingContract.situacao);
       setContratanteNome(editingContract.contratanteNome);
       setContratanteCnpj(editingContract.contratanteCnpj);
@@ -403,6 +408,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     // Novo contrato decorrente de negociação tem tramitação própria a partir de "Solicitação pendente"
     setSituacao(originContract ? 'Solicitação pendente' : 'Em elaboração');
     setResponsavelJuridico('Renata Moura');
+    // Novo contrato decorrente da continuidade mantém o departamento do contrato de origem
+    setDepartamentoResponsavel(originContract?.departamentoResponsavel || '');
     alterarVigencia(REFERENCE_TODAY, '2027-12-08');
     setDataEficacia(REFERENCE_TODAY);
     setDataBaseReajuste('2027-12-09');
@@ -582,6 +589,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setError('Selecione o fornecedor para este contrato.');
       return;
     }
+    if (tipoParte === 'Fornecedor' && !departamentoResponsavel) {
+      setError('Selecione o departamento responsável pelo contrato.');
+      return;
+    }
     if (!titulo.trim()) {
       setError('Informe o objeto/título do contrato.');
       return;
@@ -656,6 +667,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         editingContract?.contratoOrigemContinuacaoId || presetContinuityOriginId || undefined,
       responsavelJuridico,
       gestorOperacional,
+      departamentoResponsavel: tipoParte === 'Fornecedor' ? departamentoResponsavel || undefined : undefined,
       situacao,
       contratanteNome,
       contratanteCnpj,
@@ -934,6 +946,22 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.razaoSocial} ({s.cnpj})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Departamento responsável *</span>
+                  <select
+                    value={departamentoResponsavel}
+                    onChange={(e) => setDepartamentoResponsavel(e.target.value as ObligationDepartment | '')}
+                    className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
+                    required
+                  >
+                    <option value="">Selecione</option>
+                    {DEPARTAMENTOS_DO_ESTOS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
                       </option>
                     ))}
                   </select>

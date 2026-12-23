@@ -48,6 +48,8 @@ export const CondicoesDaProposta: React.FC<{ proposta: Proposal }> = ({ proposta
   const moedaPadrao = totais.length === 1 ? totais[0].moeda : 'BRL';
   const r = p.faturamentoRecorrente;
   const excecoes = excecoesDePrazo(p);
+  // D-110: o prazo padrão saiu do cadastro; só aparece nas propostas que já o tinham gravado
+  const prazoPadrao = descreverVencimento(p.vencimento);
   const anteriores = textosAnteriores(p);
   return (
     <div className="space-y-3">
@@ -95,23 +97,27 @@ export const CondicoesDaProposta: React.FC<{ proposta: Proposal }> = ({ proposta
           <Campo rotulo="Início da recorrência">{descreverInicioDaRecorrencia(r) || NAO_INFORMADO}</Campo>
           <Campo rotulo="Primeiro faturamento">{descreverPrimeiroFaturamentoRecorrente(r) || NAO_INFORMADO}</Campo>
           <Campo rotulo="Término">{descreverTermino(r) || NAO_INFORMADO}</Campo>
-          <Campo rotulo="Prazo de pagamento">{prazoProprioDoRecorrente(r) || 'Prazo padrão'}</Campo>
+          <Campo rotulo="Prazo de pagamento">{prazoProprioDoRecorrente(r) || (prazoPadrao ? 'Prazo padrão' : NAO_INFORMADO)}</Campo>
         </Bloco>
       )}
 
       <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-        <Campo rotulo="Prazo de pagamento (padrão)">{descreverVencimento(p.vencimento) || NAO_INFORMADO}</Campo>
-        <Campo rotulo="Exceções ao prazo padrão">
-          {excecoes.length === 0 ? (
-            'Nenhuma'
-          ) : (
-            <ul className="space-y-0.5">
-              {excecoes.map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
-          )}
-        </Campo>
+        {prazoPadrao && (
+          <>
+            <Campo rotulo="Prazo de pagamento (padrão)">{prazoPadrao}</Campo>
+            <Campo rotulo="Exceções ao prazo padrão">
+              {excecoes.length === 0 ? (
+                'Nenhuma'
+              ) : (
+                <ul className="space-y-0.5">
+                  {excecoes.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              )}
+            </Campo>
+          </>
+        )}
         <Campo rotulo="Condição específica do pagamento">
           {(p.vencimento?.condicaoEspecifica || '').trim() || 'Nenhuma condição registrada.'}
         </Campo>

@@ -52,13 +52,14 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   // Atividades do Comercial: aberta em amarelo, concluída em verde
   Aberta: 'atencao',
 
-  // Reajustes, obrigações e documentos controlados
+  // Reajustes, obrigações e documentos controlados. D-102: reajuste Programado, Próximo do vencimento, Vencido,
+  // Reajuste em negociação, Aprovado ou Recusado.
   Programado: 'neutro',
   'Pendente de análise': 'atencao',
-  'Aguardando aprovação do cliente': 'atencao',
-  'Recusado pelo cliente': 'urgente',
+  'Reajuste em negociação': 'marca',
+  Aprovado: 'bom',
+  Recusado: 'urgente',
   'Em análise': 'marca',
-  'Em formalização': 'marca',
   Concluído: 'bom',
   Concluída: 'bom',
   Pendente: 'atencao',

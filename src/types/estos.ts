@@ -293,7 +293,12 @@ export interface AttachmentFile {
   tamanho: string;
   observacao?: string;
   simuladoLocal: true;
+  // D-106: documento de um termo aditivo (o mesmo arquivo aparece na aba Arquivos e no termo aditivo, sem cópia)
+  aditivoId?: string;
+  tipoDocumentoDoAditivo?: TipoDoDocumentoDoAditivo;
 }
+
+export type TipoDoDocumentoDoAditivo = 'Elaborado' | 'Assinado';
 
 export interface ProposalVersionSnapshot {
   versao: string;
@@ -429,17 +434,42 @@ export type ContractStatus =
   | 'Encerrado'
   | 'Cancelado'; // contrato congelado cancelado junto com a proposta (nunca chegou a vigorar)
 
+// Pendência do contrato (D-107): direcionada ao departamento que deve atendê-la, sem mudar a titularidade do contrato.
+// O nome do campo no contrato (pendenciasComercial) foi mantido para preservar os registros já salvos; os registros
+// anteriores à D-107 não têm departamento (eram todos do Comercial) nem prazo de resposta.
 export interface ContractComplementaryPending {
+  id: string;
+  data: string; // abertura
+  usuario: string; // quem registrou
+  descricao: string;
+  resolvida?: boolean; // concluída
+  atividadeId?: string; // atividade no CRM, só nas pendências do Comercial
+  resposta?: string;
+  respondidaEm?: string; // data de conclusão
+  respondidaPor?: string;
+  departamento?: ObligationDepartment; // departamento destinatário
+  responsavel?: string; // responsável pela tratativa, quando informado
+  prazoResposta?: string; // prazo atual (YYYY-MM-DD)
+  prazoOriginal?: string; // prazo definido na abertura
+  historico?: EventoDaPendenciaDoContrato[]; // mais recente primeiro
+}
+
+export interface EventoDaPendenciaDoContrato {
   id: string;
   data: string;
   usuario: string;
-  descricao: string;
-  resolvida?: boolean;
-  atividadeId?: string;
-  resposta?: string;
-  respondidaEm?: string;
-  respondidaPor?: string;
+  acao: string;
+  detalhe?: string;
 }
+
+export interface DadosDaPendenciaDoContrato {
+  descricao: string;
+  departamento: ObligationDepartment | '';
+  responsavel?: string;
+  prazoResposta: string;
+}
+
+export type SituacaoDaPendenciaDoContrato = 'Em andamento' | 'Próxima do vencimento' | 'Vencida' | 'Concluída';
 
 // Tratativa: registro de uma interação, comunicação ou providência do Jurídico sobre o contrato.
 // Independente das pendências; o histórico só cresce (nada é editado nem excluído).
@@ -499,15 +529,21 @@ export type ContinuityDecisionType =
   | 'Termo aditivo'
   | 'Encerramento';
 
-// Programado e Pendente de análise: reajuste previsto, ainda sem processo. Com o documento gerado, aguarda o
-// cliente; aprovado, segue em formalização (termo aditivo) até a assinatura, quando é concluído.
+// D-102: cada reajuste previsto na vigência é um registro próprio. Antes do início fica gravado como
+// "Programado" e é exibido como Programado, Próximo do vencimento ou Vencido pela data prevista (calculado a
+// cada exibição). "Iniciar reajuste" passa a "Reajuste em negociação", com as etapas do processo; o ciclo
+// termina em Aprovado (gera o termo aditivo) ou Recusado. Não há "Concluído".
 export type AdjustmentStatus =
   | 'Programado'
-  | 'Pendente de análise'
-  | 'Aguardando aprovação do cliente'
-  | 'Em formalização'
-  | 'Concluído'
-  | 'Recusado pelo cliente';
+  | 'Próximo do vencimento'
+  | 'Vencido'
+  | 'Reajuste em negociação'
+  | 'Aprovado'
+  | 'Recusado';
+
+// D-102: etapas do reajuste em negociação, avançadas uma a uma no registro do contrato.
+// D-103: etapa "Em análise" entre Pendente e Em elaboração
+export type EtapaDoReajuste = 'Pendente' | 'Em análise' | 'Em elaboração' | 'Em análise do cliente' | 'Pendente de aprovação';
 
 // Modelo documental do reajuste: muda só a apresentação do documento, não o fluxo.
 export type ModeloDoReajuste = 'Proposta' | 'Ofício';
@@ -544,10 +580,15 @@ export interface ContractAdjustment {
   valorNovo?: number;
   percentualAplicado?: number;
   situacao: AdjustmentStatus;
-  responsavel: string;
+  responsavel: string; // responsável pela negociação (quem iniciou o reajuste; antes, o responsável jurídico)
   observacao?: string;
-  // Processo de reajuste (a partir da geração do documento)
-  identificacao?: string; // ex.: "Reajuste 01"
+  // D-102: cronograma gerado pela vigência do contrato
+  periodicidade?: string; // periodicidade do contrato no momento da geração (Anual, Semestral)
+  etapa?: EtapaDoReajuste; // etapa do reajuste em negociação
+  dataInicioNegociacao?: string; // data em que o reajuste foi iniciado
+  origem?: 'Automático' | 'Manual'; // D-103: o manual é cadastrado em "Novo reajuste" e não é recalculado pelo cronograma
+  // Processo de reajuste
+  identificacao?: string; // ex.: "1º reajuste" (sequência do contrato)
   modelo?: ModeloDoReajuste;
   documentoGerado?: string; // nome do arquivo simulado
   dataElaboracao?: string;
@@ -562,7 +603,35 @@ export interface ContractAdjustment {
   dataAplicacao?: string; // data efetiva de aplicação dos novos valores (formalizada no aditivo)
   valoresAnteriores?: ValoresAnterioresDoReajuste;
   historico?: HistoryLog[];
+  // D-104: versões da proposta. Os campos acima são os da versão atual; cada versão recusada fica preservada,
+  // sem alteração, em versoesAnteriores. Uma nova versão não cria outro reajuste (mesmo registro e identificação).
+  versao?: number; // número da versão atual (sem valor, versão 1)
+  versoesAnteriores?: VersaoDaPropostaDeReajuste[];
 }
+
+// D-104: dados próprios de cada versão da proposta de reajuste (valores, índice e percentual, documento,
+// situação, decisão e histórico).
+export type CampoDaVersaoDoReajuste =
+  | 'situacao'
+  | 'etapa'
+  | 'modelo'
+  | 'documentoGerado'
+  | 'dataElaboracao'
+  | 'indice'
+  | 'percentualAplicado'
+  | 'valorAnterior'
+  | 'valorNovo'
+  | 'linhas'
+  | 'dataPrevistaAplicacao'
+  | 'condicoesComerciais'
+  | 'justificativa'
+  | 'aprovacaoCliente'
+  | 'dataDecisaoCliente'
+  | 'dataInicioNegociacao'
+  | 'responsavel'
+  | 'historico';
+
+export type VersaoDaPropostaDeReajuste = Pick<ContractAdjustment, CampoDaVersaoDoReajuste> & { versao: number };
 
 export type ControlledDocStatus =
   | 'Ativo'
@@ -595,7 +664,15 @@ export interface ControlledDocument {
   historico: HistoryLog[];
 }
 
-export type ObligationDepartment = 'Jurídico' | 'Engenharia' | 'Operações' | 'Financeiro' | 'Comercial';
+// D-107: lista única de departamentos do EstOS (obrigações, checklist de encerramento e pendências do contrato)
+export type ObligationDepartment =
+  | 'Jurídico'
+  | 'Engenharia'
+  | 'Operações'
+  | 'Financeiro'
+  | 'Comercial'
+  | 'Suprimentos'
+  | 'Controladoria';
 
 export type ObligationStatus = 'Pendente' | 'Em andamento' | 'Concluída' | 'Atrasada';
 
@@ -654,6 +731,46 @@ export interface ContractAddendum {
   reajusteId?: string; // aditivo gerado por um processo de reajuste
   encaminhamento?: EncaminhamentoDoAditivo; // só no aditivo do reajuste; sem valor = encaminhado (dados da D-100)
   dataEncaminhamento?: string;
+  // D-106: tramitação do termo aditivo
+  versaoDaProposta?: number; // versão da proposta de reajuste aprovada que gerou o termo
+  assumidoPor?: string; // quem assumiu a demanda em Contratos Pendentes
+  dataAssuncao?: string;
+  pendencias?: PendenciaDoAditivo[]; // pendências do termo aditivo (não são as do contrato original)
+  justificativas?: JustificativaDoAditivo[]; // avanço com pendências abertas e devoluções para Em elaboração
+  confirmadoPor?: string; // quem confirmou a assinatura
+}
+
+// D-106: pendência registrada na análise do termo aditivo
+export type CategoriaDaPendenciaDoAditivo =
+  | 'Informações comerciais incompletas'
+  | 'Divergência de valores'
+  | 'Documentação ausente'
+  | 'Esclarecimento jurídico'
+  | 'Informações contratuais inconsistentes'
+  | 'Outros';
+
+export interface PendenciaDoAditivo {
+  id: string;
+  descricao: string;
+  categoria: CategoriaDaPendenciaDoAditivo;
+  responsavel?: string;
+  dataRegistro: string;
+  registradoPor: string;
+  situacao: 'Aberta' | 'Resolvida';
+  observacoes?: string;
+  dataResolucao?: string;
+  resolvidoPor?: string;
+}
+
+export type DadosDaPendenciaDoAditivo = Pick<PendenciaDoAditivo, 'descricao' | 'categoria' | 'responsavel' | 'observacoes'>;
+
+export interface JustificativaDoAditivo {
+  id: string;
+  tipo: 'Avanço com pendências abertas' | 'Retorno para Em elaboração';
+  texto: string;
+  usuario: string;
+  data: string;
+  pendenciasAbertas?: number;
 }
 
 export interface ClosureChecklistTemplateItem {
@@ -761,6 +878,7 @@ export interface Contract {
   // Identificação & Responsáveis
   responsavelJuridico: string;
   gestorOperacional: string;
+  departamentoResponsavel?: ObligationDepartment; // D-108: departamento responsável pelo contrato de fornecedor (obrigatório no cadastro)
   situacao: ContractStatus;
   // Partes e representantes
   contratanteNome: string;

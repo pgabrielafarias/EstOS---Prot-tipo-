@@ -8,9 +8,11 @@ import {
   aplicarPercentual,
   dataPrevistaDoReajuste,
   formatarTotais,
-  identificacaoDoReajuste,
+  identificacaoSequencial,
   linhasDoContrato,
+  nomeDaVersao,
   nomeDoDocumentoDoReajuste,
+  numeroDaVersao,
 } from '../../utils/reajustes';
 import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
@@ -19,6 +21,9 @@ import { DocumentoDoReajuste, partesDoReajuste } from './DocumentoDoReajuste';
 
 // Início do processo de reajuste (pedido de 18/12/2026): escolha do modelo documental, preenchimento
 // e revisão antes de gerar o documento. Proposta e Ofício usam o mesmo formulário e o mesmo fluxo.
+// D-102: em dois momentos. "Iniciar reajuste" (aba Reajustes e Controle) só escolhe o modelo e inicia a
+// negociação; na etapa "Em elaboração", "Gerar documento" abre o formulário e a revisão com o modelo escolhido.
+// D-104: "Gerar nova versão da proposta" (reajuste recusado) usa a mesma escolha de modelo.
 
 type Passo = 'modelo' | 'formulario' | 'revisao';
 
@@ -30,6 +35,9 @@ interface Props {
   contrato: Contract;
   /** Reajuste previsto que dá origem ao processo (sem ele, é um reajuste novo). */
   reajuste?: ContractAdjustment | null;
+  /** iniciar: escolha do modelo; elaborar: formulário e revisão do documento do reajuste em elaboração;
+   *  nova-versao: escolha do modelo da nova versão da proposta do reajuste recusado. */
+  modo?: 'iniciar' | 'elaborar' | 'nova-versao';
 }
 
 const MODELOS: Array<{ modelo: ModeloDoReajuste; icone: typeof FileText; descricao: string }> = [
@@ -37,8 +45,8 @@ const MODELOS: Array<{ modelo: ModeloDoReajuste; icone: typeof FileText; descric
   { modelo: 'Ofício', icone: Mail, descricao: 'Layout de ofício (carta).' },
 ];
 
-export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajuste }) => {
-  const { proposals, adjustments, gerarDocumentoDoReajuste } = useEstOS();
+export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajuste, modo = 'iniciar' }) => {
+  const { proposals, adjustments, gerarDocumentoDoReajuste, iniciarReajuste, gerarNovaVersaoDoReajuste } = useEstOS();
   const [passo, setPasso] = useState<Passo>('modelo');
   const [modelo, setModelo] = useState<ModeloDoReajuste | null>(null);
   const [indice, setIndice] = useState('');
@@ -54,21 +62,25 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
   // Cada abertura começa do zero, com os dados cadastrados no contrato e no reajuste previsto
   useEffect(() => {
     if (!open) return;
-    setPasso('modelo');
-    setModelo(null);
+    setPasso(modo === 'elaborar' ? 'formulario' : 'modelo');
+    setModelo(modo === 'elaborar' ? reajuste?.modelo || null : null);
     setIndice(reajuste?.indice || contrato.indiceReajuste || '');
     setPercentual(null);
     setSelecionadas(new Set(linhasBase.map((_, i) => i)));
-    setDataPrevista(reajuste ? dataPrevistaDoReajuste(reajuste) : '');
+    setDataPrevista(reajuste?.proximoReajuste || '');
     setCondicoes('');
     setJustificativa('');
     setErro('');
-  }, [open, reajuste?.id, contrato.id]);
+  }, [open, reajuste?.id, contrato.id, modo]);
 
   const { representantes, coligadas } = empresasVinculadasDoContrato(contrato, proposals);
   const { destinatario, papel } = partesDoReajuste(contrato);
   const doContrato = adjustments.filter((a) => a.contratoId === contrato.id);
-  const identificacao = identificacaoDoReajuste(doContrato);
+  const identificacao = reajuste?.identificacao || identificacaoSequencial(doContrato.length + 1);
+  // D-104: versão da proposta (no documento e no nome do arquivo) e a que será gerada após a recusa
+  const versao = reajuste ? numeroDaVersao(reajuste) : 1;
+  const novaVersao = modo === 'nova-versao';
+  const identificacaoDoDocumento = reajuste ? nomeDaVersao({ ...reajuste, identificacao }) : identificacao;
   const codigo = getContractDisplayCode(contrato);
 
   // Sem percentual informado, o proposto não é calculado (nenhum percentual é presumido)
@@ -98,10 +110,16 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
     setPasso('revisao');
   };
 
+  const iniciar = (m: ModeloDoReajuste) => {
+    if (novaVersao && reajuste) gerarNovaVersaoDoReajuste(reajuste.id, m);
+    else iniciarReajuste(contrato.id, reajuste?.id || null, m);
+    onClose();
+  };
+
   const gerar = () => {
-    if (!modelo || percentual === null) return;
+    if (!modelo || percentual === null || !reajuste) return;
     gerarDocumentoDoReajuste(contrato.id, {
-      adjustmentId: reajuste?.id,
+      adjustmentId: reajuste.id,
       modelo,
       indice: indice.trim(),
       percentual,
@@ -114,8 +132,10 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
   };
 
   const titulo =
-    passo === 'modelo'
-      ? 'Iniciar reajuste — modelo documental'
+    passo === 'modelo' && novaVersao
+      ? `Gerar nova versão da proposta — modelo documental · ${identificacao} · versão ${versao + 1}`
+      : passo === 'modelo'
+      ? `Iniciar reajuste — modelo documental${reajuste?.identificacao ? ` · ${reajuste.identificacao}` : ''}`
       : passo === 'formulario'
       ? `Reajuste por ${modelo === 'Ofício' ? 'ofício' : 'proposta'} — informações`
       : `Revisar ${modelo === 'Ofício' ? 'ofício' : 'proposta'} de reajuste`;
@@ -127,9 +147,8 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
       </Botao>
     ) : passo === 'formulario' ? (
       <>
-        <Botao variante="contorno" onClick={() => setPasso('modelo')}>
-          <ArrowLeft />
-          Modelo
+        <Botao variante="contorno" onClick={onClose}>
+          Cancelar
         </Botao>
         <Botao variante="principal" onClick={revisar}>
           Revisar documento
@@ -164,15 +183,28 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
             O modelo muda só a apresentação do documento. O fluxo, as regras, a aprovação do cliente, as situações e a
             formalização jurídica são os mesmos para Proposta e Ofício.
           </p>
+          {novaVersao ? (
+            <p className="text-xs text-muted-foreground">
+              A versão {versao} recusada fica preservada, com os seus valores, documento, decisão e histórico. Ao escolher o
+              modelo, a versão {versao + 1} começa no mesmo reajuste (sem novo registro) em{' '}
+              <strong className="text-foreground">Reajuste em negociação</strong> (etapa Pendente), com a data de hoje e
+              você como responsável, e passa pelas mesmas etapas. O documento é preenchido na etapa Em elaboração.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {reajuste
+                ? `Data prevista do reajuste: ${formatDateBR(dataPrevistaDoReajuste(reajuste))}. `
+                : 'Reajuste fora do cronograma da vigência. '}
+              Ao escolher o modelo, o reajuste passa a <strong className="text-foreground">Reajuste em negociação</strong>{' '}
+              (etapa Pendente), com a data de hoje e você como responsável. O documento é preenchido na etapa Em elaboração.
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {MODELOS.map(({ modelo: m, icone: Icone, descricao }) => (
               <button
                 key={m}
                 type="button"
-                onClick={() => {
-                  setModelo(m);
-                  setPasso('formulario');
-                }}
+                onClick={() => iniciar(m)}
                 className="text-left p-4 border border-border rounded-2xl bg-card hover:border-primary/50 hover:bg-primary/5 transition"
               >
                 <Icone className="w-5 h-5 text-primary mb-2" />
@@ -331,9 +363,9 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
         <div className="space-y-3">
           <div className="text-xs text-muted-foreground">
             Documento a gerar:{' '}
-            <span className="font-mono text-foreground">{nomeDoDocumentoDoReajuste(contrato, identificacao, modelo)}</span>
-            . Depois de gerado, ele fica no registro do contrato, na aba Reajustes, aguardando a aprovação do{' '}
-            {papel === 'Cliente' ? 'cliente' : 'fornecedor'}.
+            <span className="font-mono text-foreground">{nomeDoDocumentoDoReajuste(contrato, identificacao, modelo, versao)}</span>
+            . Depois de gerado, ele fica no registro do contrato, na aba Reajustes; o reajuste segue para a análise do{' '}
+            {papel === 'Cliente' ? 'cliente' : 'fornecedor'} pelo botão de avanço da etapa.
           </div>
           <DocumentoDoReajuste
             contrato={contrato}
@@ -341,7 +373,7 @@ export const ReajusteModal: React.FC<Props> = ({ open, onClose, contrato, reajus
             coligadas={coligadas}
             dados={{
               modelo,
-              identificacao,
+              identificacao: identificacaoDoDocumento,
               dataElaboracao: REFERENCE_TODAY,
               indice,
               percentual,

@@ -28,6 +28,7 @@ import {
 import { daysUntil, empresasParaFiltro, formatCurrency, hasValidDate, rotuloDaEmpresa } from '../../utils/formatters';
 import { antesDaFormalizacao, contratoFinalizado, secaoDaSituacao } from '../../utils/situacoesDoContrato';
 import { grupoDaObrigacao, situacaoDoDocumento } from '../../utils/prazosDeControle';
+import { situacaoDoReajuste } from '../../utils/reajustes';
 import {
   ChartDatum,
   DonutChart,
@@ -280,8 +281,9 @@ export const LegalOverviewView: React.FC = () => {
   // Mesma regra de Controle › Obrigações: não concluída com o prazo vencido
   const overdueJuridicoObligations = juridicoObligations.filter((o) => grupoDaObrigacao(o) === 'Atrasada');
 
-  const pendingAdjustmentsList = filteredAdjustments.filter(
-    (a) => a.situacao === 'Pendente de análise'
+  // D-102: reajustes a iniciar (próximos do vencimento e vencidos), pela situação real de cada registro
+  const pendingAdjustmentsList = filteredAdjustments.filter((a) =>
+    ['Próximo do vencimento', 'Vencido'].includes(situacaoDoReajuste(a))
   );
 
   // Continuity pending decisions in active window (<= 90d or expired or Em análise, excluding Encerrado/Em encerramento)
@@ -321,7 +323,7 @@ export const LegalOverviewView: React.FC = () => {
     contractIds: string[],
     subTab: 'reajustes' | 'continuidade' | 'documentos' | 'obrigacoes',
     extra?: {
-      adjStatus?: 'Todas' | 'EmAndamento' | AdjustmentStatus;
+      adjStatus?: 'Todas' | 'AIniciar' | AdjustmentStatus;
       docStatus?: 'Todas' | 'Ativo' | 'Próximo do vencimento' | 'Vencido' | 'Pendente de atualização' | 'Baixado' | 'Cancelado';
       obrStatus?: 'Todas' | 'PendentesTodas' | 'Pendente' | 'Em andamento' | 'Atrasada' | 'Concluída';
       contOnlyDelayed?: boolean;
@@ -521,50 +523,72 @@ export const LegalOverviewView: React.FC = () => {
   ];
 
   // Chart 6: Reajustes contratuais
-  const adjPending = filteredAdjustments.filter((a) => a.situacao === 'Pendente de análise');
-  const adjInProgress = filteredAdjustments.filter(
-    (a) =>
-      a.situacao === 'Programado' ||
-      a.situacao === 'Aguardando aprovação do cliente' ||
-      a.situacao === 'Em formalização'
-  );
-  const adjDone = filteredAdjustments.filter((a) => a.situacao === 'Concluído');
+  // D-102: situações reais dos registros de reajuste (mesma regra do Controle)
+  const adjPorSituacao = (s: AdjustmentStatus) => filteredAdjustments.filter((a) => situacaoDoReajuste(a) === s);
+  const adjProgrammed = adjPorSituacao('Programado');
+  const adjInProgress = adjPorSituacao('Reajuste em negociação');
+  const adjDone = adjPorSituacao('Aprovado');
+  const adjRefused = adjPorSituacao('Recusado');
 
   const adjustmentsChartData: ChartDatum[] = [
     {
-      key: 'Pendente de análise',
-      label: 'Pendentes de análise',
-      value: adjPending.length,
+      key: 'AIniciar',
+      label: 'A iniciar (próximos e vencidos)',
+      value: pendingAdjustmentsList.length,
       color: 'var(--atencao-vivo)',
       onClick: () =>
         goToControlSub(
-          adjPending.map((a) => a.contratoId),
+          pendingAdjustmentsList.map((a) => a.contratoId),
           'reajustes',
-          { adjStatus: 'Pendente de análise' }
+          { adjStatus: 'AIniciar' }
         ),
     },
     {
-      key: 'EmAndamento',
-      label: 'Em andamento (Programado / Formalização)',
+      key: 'Programado',
+      label: 'Programados',
+      value: adjProgrammed.length,
+      color: 'var(--chart-2)',
+      onClick: () =>
+        goToControlSub(
+          adjProgrammed.map((a) => a.contratoId),
+          'reajustes',
+          { adjStatus: 'Programado' }
+        ),
+    },
+    {
+      key: 'Reajuste em negociação',
+      label: 'Em negociação',
       value: adjInProgress.length,
       color: 'var(--chart-1)',
       onClick: () =>
         goToControlSub(
           adjInProgress.map((a) => a.contratoId),
           'reajustes',
-          { adjStatus: 'EmAndamento' }
+          { adjStatus: 'Reajuste em negociação' }
         ),
     },
     {
-      key: 'Concluído',
-      label: 'Concluídos',
+      key: 'Aprovado',
+      label: 'Aprovados',
       value: adjDone.length,
       color: 'var(--bom-vivo)',
       onClick: () =>
         goToControlSub(
           adjDone.map((a) => a.contratoId),
           'reajustes',
-          { adjStatus: 'Concluído' }
+          { adjStatus: 'Aprovado' }
+        ),
+    },
+    {
+      key: 'Recusado',
+      label: 'Recusados',
+      value: adjRefused.length,
+      color: 'var(--urgente-vivo)',
+      onClick: () =>
+        goToControlSub(
+          adjRefused.map((a) => a.contratoId),
+          'reajustes',
+          { adjStatus: 'Recusado' }
         ),
     },
   ];
@@ -837,16 +861,16 @@ export const LegalOverviewView: React.FC = () => {
           {
             id: 'al-adjustments',
             severity: 'Atenção' as const,
-            title: 'Reajustes contratuais pendentes de análise',
+            title: 'Reajustes contratuais a iniciar',
             description:
-              'Eventos de reajuste em janela de data-base aguardando cálculo de índice ou formalização.',
+              'Reajustes próximos do vencimento (até 30 dias) ou vencidos, ainda sem negociação iniciada.',
             count: pendingAdjustmentsList.length,
             targetLabel: 'Abrir Reajustes',
             onClick: () =>
               goToControlSub(
                 pendingAdjustmentsList.map((a) => a.contratoId),
                 'reajustes',
-                { adjStatus: 'Pendente de análise' }
+                { adjStatus: 'AIniciar' }
               ),
           },
         ]
@@ -1137,7 +1161,7 @@ export const LegalOverviewView: React.FC = () => {
           <CartaoDeNumero
             rotulo="Reajustes pendentes"
             valor={pendingAdjustmentsList.length}
-            detalhe="Aguardando análise de índice"
+            detalhe="Próximos e vencidos, sem início"
             icone={RefreshCw}
             tom="atencao"
             corDoValor={pendingAdjustmentsList.length > 0 ? 'atencao' : 'padrao'}
@@ -1146,7 +1170,7 @@ export const LegalOverviewView: React.FC = () => {
               goToControlSub(
                 pendingAdjustmentsList.map((a) => a.contratoId),
                 'reajustes',
-                { adjStatus: 'Pendente de análise' }
+                { adjStatus: 'AIniciar' }
               )
             }
           />

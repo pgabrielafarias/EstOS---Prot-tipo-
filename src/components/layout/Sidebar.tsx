@@ -8,6 +8,7 @@ import { GRUPOS_DO_MENU, GrupoDoMenu, ItemDoMenu, SubgrupoDoMenu, TODOS_OS_ITENS
 import { BrasaoEstos, LogoEstos } from './LogoEstos';
 import { useIndicadorQueDesliza } from './useIndicadorQueDesliza';
 import { documentoExigeAtencao } from '../../utils/prazosDeControle';
+import { situacaoDoReajuste } from '../../utils/reajustes';
 
 // O MENU DO estOS-base (menu-lateral.tsx, navegacao.tsx e barra-do-celular.tsx de lá).
 //
@@ -331,7 +332,8 @@ export const Sidebar: React.FC = () => {
   // Contador real de pendências de controle do Jurídico
   const juridicoPendingCount =
     obligations.filter((o) => o.departamento === 'Jurídico' && o.situacao !== 'Concluída').length +
-    adjustments.filter((a) => a.situacao === 'Pendente de análise').length +
+    // D-102: reajustes a iniciar (próximos do vencimento e vencidos)
+    adjustments.filter((a) => ['Próximo do vencimento', 'Vencido'].includes(situacaoDoReajuste(a))).length +
     controlledDocs.filter(documentoExigeAtencao).length +
     contracts.filter(
       (c) =>

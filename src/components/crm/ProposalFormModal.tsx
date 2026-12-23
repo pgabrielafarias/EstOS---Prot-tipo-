@@ -23,6 +23,7 @@ import { errosDasCondicoes, limparEtapa, limparGarantia, OUTRO_EVENTO } from '..
 import {
   errosDasParcelas,
   errosDoRecorrente,
+  descreverVencimento,
   EVENTOS_DE_FATURAMENTO,
   limparParcela,
   limparRecorrente,
@@ -212,7 +213,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
   const [condicoesEspecificas, setCondicoesEspecificas] = useState('');
   // D-91: condições comerciais estruturadas
   const [parcelasPagamento, setParcelasPagamento] = useState<ParcelaDePagamento[]>([]);
-  const [vencimento, setVencimento] = useState<VencimentoDoPagamento>({}); // prazo padrão + condição específica do pagamento
+  const [vencimento, setVencimento] = useState<VencimentoDoPagamento>({}); // condição específica do pagamento (e o prazo padrão já gravado, D-110)
   // D-93: modalidade de faturamento e cobrança recorrente. Ao trocar a modalidade, os dados do bloco que deixa de
   // aparecer ficam guardados até salvar; ao salvar, o Comercial confirma o descarte.
   const [modalidadeFaturamento, setModalidadeFaturamento] = useState<ModalidadeDeFaturamento | ''>('');
@@ -454,6 +455,9 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
     ...faturamentoAnterior,
     modalidadeFaturamento: modalidade,
   });
+  // D-110: prazo padrão gravado antes da retirada dos campos: só leitura, continua gravado
+  const prazoPadraoGravado = descreverVencimento(vencimento);
+  if (prazoPadraoGravado) textosAnterioresVisiveis.push({ rotulo: 'Prazo de pagamento (padrão)', valor: prazoPadraoGravado });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -507,10 +511,6 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
       erros.push(...errosDasParcelas(parcelasPagamento, totaisValidos));
     }
     if (usaRecorrente(modalidade)) erros.push(...errosDoRecorrente(recorrente));
-    if ((vencimento.dias ?? 0) > 0 && !vencimento.referencia)
-      erros.push('Informe a partir de quando conta o vencimento do pagamento.');
-    if ((vencimento.dias ?? 0) > 0 && vencimento.referencia === OUTRO_EVENTO && !(vencimento.referenciaOutra || '').trim())
-      erros.push('Descreva o evento que inicia a contagem do vencimento do pagamento.');
     if (erros.length > 0) {
       setError(Array.from(new Set(erros)).join('\n'));
       return;
@@ -1263,8 +1263,7 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
                 <span className="text-xs text-muted-foreground">
                   {totaisGerais.length > 1
                     ? 'Itens em mais de uma moeda: só parcelas percentuais, somando 100%.'
-                    : 'Percentual ou valor fixo; a soma precisa fechar o valor total dos itens.'}{' '}
-                  Vencimento em branco = prazo padrão.
+                    : 'Percentual ou valor fixo; a soma precisa fechar o valor total dos itens.'}
                 </span>
               </div>
               <TabelaDeParcelas parcelas={parcelasPagamento} onChange={setParcelasPagamento} totais={totaisGerais} />
@@ -1424,9 +1423,8 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
               </div>
               <div className="space-y-1.5">
                 <div>
-                  <span className="text-xs font-medium text-foreground">Prazo de pagamento da cobrança recorrente</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    Só quando negociado um prazo diferente. Em branco = prazo padrão.
+                  <span className="text-xs font-medium text-foreground">
+                    Prazo de pagamento da cobrança recorrente (opcional)
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 md:max-w-2xl">
@@ -1500,74 +1498,19 @@ export const ProposalFormModal: React.FC<ProposalFormModalProps> = ({
             </div>
           )}
 
-          {/* Prazo de pagamento padrão (D-91: vencimento) e condição específica do pagamento, juntos */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            <div className="space-y-1.5">
-              <div>
-                <span className="text-xs font-medium text-foreground">Prazo de pagamento (padrão)</span>
-                <span className="block text-[11px] text-muted-foreground">
-                  Vale para as parcelas e a cobrança recorrente sem prazo próprio.
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <CampoNumerico
-                  min={0}
-                  zeroComoVazio
-                  placeholder="Dias"
-                  aria-label="Dias para o vencimento"
-                  value={vencimento.dias ?? null}
-                  onValueChange={(n) => setVencimento((v) => ({ ...v, dias: n ?? undefined }))}
-                  className="w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
-                />
-                <select
-                  value={vencimento.unidade || 'dias corridos'}
-                  onChange={(e) =>
-                    setVencimento((v) => ({ ...v, unidade: e.target.value as VencimentoDoPagamento['unidade'] }))
-                  }
-                  aria-label="Unidade do vencimento"
-                  className="w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
-                >
-                  <option value="dias corridos">dias corridos</option>
-                  <option value="dias úteis">dias úteis</option>
-                </select>
-              </div>
-              <select
-                value={vencimento.referencia || ''}
-                onChange={(e) => setVencimento((v) => ({ ...v, referencia: e.target.value || undefined }))}
-                aria-label="Referência do vencimento"
-                className="w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
-              >
-                <option value="">{(vencimento.dias ?? 0) > 0 ? 'Contado a partir de… *' : 'Contado a partir de…'}</option>
-                {REFERENCIAS_DE_VENCIMENTO.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-              {vencimento.referencia === OUTRO_EVENTO && (
-                <input
-                  type="text"
-                  value={vencimento.referenciaOutra || ''}
-                  onChange={(e) => setVencimento((v) => ({ ...v, referenciaOutra: e.target.value }))}
-                  placeholder="Qual evento?"
-                  aria-label="Outro evento do vencimento"
-                  className="w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
-                />
-              )}
-            </div>
-            <label className="block md:col-span-2">
-              <span className="text-xs font-medium text-foreground">Condição específica do pagamento (opcional)</span>
-              <span className="block text-[11px] text-muted-foreground">Particularidades da execução do pagamento.</span>
-              <input
-                type="text"
-                value={vencimento.condicaoEspecifica || ''}
-                onChange={(e) => setVencimento((v) => ({ ...v, condicaoEspecifica: e.target.value }))}
-                placeholder="Ex.: pagamento só às quintas-feiras; mediante nota fiscal ou aprovação da medição"
-                aria-label="Condição específica do pagamento"
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
-              />
-            </label>
-          </div>
+          {/* D-110: o prazo de pagamento padrão saiu do cadastro; o prazo é informado na parcela ou na cobrança recorrente */}
+          <label className="block">
+            <span className="text-xs font-medium text-foreground">Condição específica do pagamento (opcional)</span>
+            <span className="block text-[11px] text-muted-foreground">Particularidades da execução do pagamento.</span>
+            <input
+              type="text"
+              value={vencimento.condicaoEspecifica || ''}
+              onChange={(e) => setVencimento((v) => ({ ...v, condicaoEspecifica: e.target.value }))}
+              placeholder="Ex.: pagamento só às quintas-feiras; mediante nota fiscal ou aprovação da medição"
+              aria-label="Condição específica do pagamento"
+              className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+            />
+          </label>
 
           <label className="block">
             <span className="text-xs font-medium text-foreground">Condições específicas comerciais (opcional)</span>
