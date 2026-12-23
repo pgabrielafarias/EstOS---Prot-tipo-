@@ -9,7 +9,6 @@ import {
   FilePlus2,
   FileText,
   Info,
-  MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
@@ -20,6 +19,7 @@ import {
 import { useEstOS } from '../../context/EstOSContext';
 import {
   AddendumStatus,
+  Contract,
   ContractAdjustment,
   ContractObligation,
   ContractStatus,
@@ -70,6 +70,8 @@ import { ObligationCompleteModal } from './ObligationCompleteModal';
 import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 import { TratativasDoContrato } from './TratativasDoContrato';
+import { PendenciasDoContrato } from './PendenciasDoContrato';
+import { departamentoDaPendencia } from '../../utils/pendenciasDoContrato';
 import { empresasVinculadasDoContrato, propostasDoContrato, propostasResolvidas } from '../../utils/propostasVinculadas';
 import { PropostasVinculadas } from './PropostasVinculadas';
 import { parcelaAjustada } from '../../utils/cronogramaDoContrato';
@@ -78,6 +80,7 @@ import {
   descreverParcela,
   descreverPrimeiroFaturamentoRecorrente,
   descreverTermino,
+  descreverVencimento,
   prazoProprioDoRecorrente,
   resumoDoRecorrente,
   usaRecorrente,
@@ -92,6 +95,11 @@ const CATEGORIAS_DE_ARQUIVO = [
   'Aditivos',
   'Anexos complementares',
 ];
+// D-109: no contrato de fornecedor, a minuta recebida é a do fornecedor
+const categoriasDeArquivo = (tipoParte: Contract['tipoParte']) =>
+  tipoParte === 'Fornecedor'
+    ? CATEGORIAS_DE_ARQUIVO.map((c) => (c === 'Minuta enviada pelo cliente' ? 'Minuta enviada pelo fornecedor' : c))
+    : CATEGORIAS_DE_ARQUIVO;
 import {
   cadastroPendente,
   contratoFinalizado,
@@ -103,8 +111,9 @@ import {
   proximaEtapaDoAditivo,
   SITUACOES_DE_CONTINUIDADE,
 } from '../../utils/situacoesDoContrato';
-import { dataPrevistaDoReajuste, podeIniciarReajuste, reajusteSemProcesso } from '../../utils/reajustes';
+import { dataPrevistaDoReajuste, motivoParaNaoIniciar, nomeDaVersao, situacaoDoReajuste } from '../../utils/reajustes';
 import { ReajustesDoContrato } from './ReajustesDoContrato';
+import { TramitacaoDoAditivo } from './TramitacaoDoAditivo';
 import { ReajusteModal } from './ReajusteModal';
 
 type ContractTab =
@@ -187,8 +196,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     openSupplier,
     openContract,
     assumeContractRequest,
-    addContractComplementaryPending,
-    toggleContractComplementaryPending,
     sendContractToRenegotiation,
     advanceAddendum,
     updateContractStatus,
@@ -203,7 +210,6 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   useEffect(() => {
     if (nav.abaDoContrato) setActiveTab(nav.abaDoContrato as ContractTab);
   }, [contractId, nav.abaDoContrato]);
-  const [newPendingDesc, setNewPendingDesc] = useState('');
   const [renegociacaoAberta, setRenegociacaoAberta] = useState(false);
   const [justificativaRenegociacao, setJustificativaRenegociacao] = useState('');
   const [motivoRenegociacao, setMotivoRenegociacao] = useState('');
@@ -367,14 +373,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const pendingObls = contractObligations.filter((o) => o.situacao !== 'Concluída');
   // Documentos que exigem regularização, pela situação real (mesma regra do Controle)
   const alertDocs = contractDocs.filter(documentoExigeAtencao);
-  // Reajuste: alerta de proximidade (previsto sem processo, vencido ou em até 30 dias, ou pendente de análise)
-  // e processos aguardando a decisão do cliente
-  const pendingAdjs = contractAdjustments.filter((a) => {
-    if (a.situacao === 'Aguardando aprovação do cliente') return true;
-    if (!reajusteSemProcesso(a)) return false;
-    const s = situacaoDaData(dataPrevistaDoReajuste(a));
-    return a.situacao === 'Pendente de análise' || s === 'vencido' || s === 'proximo';
-  });
+  // D-102: reajuste próximo do vencimento ou vencido (alerta de início, com "Iniciar reajuste") e reajuste em
+  // negociação (acompanhamento até a decisão do cliente). Um por registro, sem duplicar.
+  const pendingAdjs = contractAdjustments.filter((a) =>
+    ['Próximo do vencimento', 'Vencido', 'Reajuste em negociação'].includes(situacaoDoReajuste(a))
+  );
+  const motivoParaNaoIniciarReajuste = motivoParaNaoIniciar(contract, adjustments);
   const pendenciasCount =
     pendingObls.length + alertDocs.length + pendingAdjs.length + openCommercialPendings.length;
 
@@ -422,7 +426,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     emPendentes &&
     contract.situacao !== 'Solicitação pendente' &&
     contract.situacao !== 'Congelado';
-  // Pendências ao Comercial: mesmas etapas em que o registro já era oferecido
+  // Pendências do contrato (D-107: qualquer departamento): mesmas etapas em que o registro já era oferecido
   const podeRegistrarPendencia =
     emPendentes && contract.situacao !== 'Solicitação pendente' && contract.situacao !== 'Congelado';
   const congelamentoAtual = contract.situacao === 'Congelado' ? contract.congelamentos?.[0] : undefined;
@@ -685,6 +689,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               ? `Comercial: ${contract.responsavelComercialOrigem}`
               : 'Gestor a definir'}
           </div>
+          {/* D-108: departamento responsável pelo contrato de fornecedor */}
+          {contract.tipoParte === 'Fornecedor' && (
+            <div className="text-xs text-muted-foreground">
+              Departamento: {contract.departamentoResponsavel || 'a definir'}
+            </div>
+          )}
         </div>
 
         {temPropostas ? (
@@ -754,7 +764,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       : contract.situacao === 'Em análise'
                       ? 'Em análise jurídica antes da geração do número definitivo.'
                       : contract.situacao === 'Informações pendentes'
-                      ? 'Fluxo interrompido aguardando informações do Comercial.'
+                      ? 'Fluxo interrompido aguardando o atendimento de pendências.'
                       : contract.situacao === 'Congelado'
                       ? 'Fluxo interrompido aguardando renegociação da proposta.'
                       : contract.situacao === 'Em análise do cliente'
@@ -788,8 +798,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   {/* Avisos que ficavam no antigo bloco de análise: pendências em aberto e congelamento */}
                   {contract.situacao === 'Informações pendentes' && (
                     <p className="mt-1.5 text-atencao-forte">
-                      {openCommercialPendings.length} pendência(s) em aberto com o Comercial. Quando todas forem
-                      respondidas, o contrato volta automaticamente para{' '}
+                      {openCommercialPendings.length} pendência(s) em aberto (
+                      {[...new Set(openCommercialPendings.map(departamentoDaPendencia))].join(', ')}). Quando todas forem
+                      concluídas, o contrato volta automaticamente para{' '}
                       <strong>{contract.situacaoAntesDaPendencia || 'Em análise'}</strong>.
                     </p>
                   )}
@@ -858,72 +869,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 </span>
               </div>
 
-              {/* Solicitação de informação ao Comercial: opcional, quando o Jurídico precisar */}
-              {podeRegistrarPendencia && (
-                <div className="flex items-center gap-2 mb-2.5">
-                  <input
-                    type="text"
-                    aria-label="Informação a solicitar ao Comercial"
-                    value={newPendingDesc}
-                    onChange={(e) => setNewPendingDesc(e.target.value)}
-                    placeholder="Solicitar informação complementar ao Comercial..."
-                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-muted/50 border border-input rounded-lg"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newPendingDesc.trim()) return;
-                      addContractComplementaryPending(contract.id, newPendingDesc);
-                      setNewPendingDesc('');
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12 shrink-0"
-                  >
-                    <MessageSquarePlus className="w-3.5 h-3.5" />
-                    <span>Registrar pendência</span>
-                  </button>
-                </div>
-              )}
-
-              {(contract.pendenciasComercial || []).length > 0 && (
-                <div className="space-y-2 mb-2.5 text-xs">
-                  {(contract.pendenciasComercial || []).map((pend) => (
-                    <div
-                      key={pend.id}
-                      className={`p-2.5 border rounded-md flex items-start justify-between gap-2 ${
-                        pend.resolvida
-                          ? 'bg-bom-suave/50 border-bom/25 text-bom-forte'
-                          : 'bg-atencao-suave border-atencao/30 text-atencao-forte'
-                      }`}
-                    >
-                      <div>
-                        <div className={`font-medium ${pend.resolvida ? 'line-through' : ''}`}>
-                          {pend.descricao}
-                        </div>
-                        <div className="text-xs opacity-80 mt-0.5">
-                          Comercial · {pend.usuario} · {formatDateTimeBR(pend.data)}
-                        </div>
-                        {pend.resposta && (
-                          <div className="text-xs mt-1">
-                            Resposta: {pend.resposta}
-                            <span className="opacity-80">
-                              {' '}
-                              · {pend.respondidaPor}
-                              {pend.respondidaEm ? ` · ${formatDateTimeBR(pend.respondidaEm)}` : ''}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleContractComplementaryPending(contract.id, pend.id)}
-                        className="text-xs font-medium underline shrink-0"
-                      >
-                        {pend.resolvida ? 'Reabrir' : 'Atendida'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* D-107: pendências direcionadas ao departamento que deve atendê-las (clientes e fornecedores) */}
+              <PendenciasDoContrato contract={contract} podeRegistrar={podeRegistrarPendencia} />
 
               {pendenciasCount === 0 && (contract.pendenciasComercial || []).length === 0 ? (
                 <div className="py-6 text-center text-xs text-muted-foreground space-y-1.5">
@@ -993,9 +940,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                     );
                   })}
                   {pendingAdjs.map((a) => {
-                    const aguardando = a.situacao === 'Aguardando aprovação do cliente';
+                    const aguardando = a.situacao === 'Reajuste em negociação';
                     const data = dataPrevistaDoReajuste(a);
-                    const vencido = !aguardando && situacaoDaData(data) === 'vencido';
+                    const vencido = !aguardando && situacaoDoReajuste(a) === 'Vencido';
+                    const podeIniciar = !aguardando && !motivoParaNaoIniciarReajuste;
                     return (
                       <div
                         key={a.id}
@@ -1004,23 +952,23 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         <div>
                           <div className="font-medium text-primary">
                             {aguardando
-                              ? `${a.identificacao || 'Reajuste'} aguardando aprovação do ${contract.tipoParte === 'Cliente' ? 'cliente' : 'fornecedor'}`
-                              : `Reajuste ${a.indice} ${vencido ? 'vencido' : 'próximo'}`}
+                              ? `${a.identificacao || 'Reajuste'} em negociação · etapa ${a.etapa || '—'}`
+                              : `${a.identificacao || 'Reajuste'} (${a.indice}) ${vencido ? 'vencido' : 'próximo do vencimento'}`}
                           </div>
                           <div className="text-primary mt-0.5">
                             {aguardando
-                              ? `${a.modelo} · aplicação prevista ${formatDateBR(a.dataPrevistaAplicacao)}`
-                              : `Data prevista ${formatDateBR(data)}`}
+                              ? `${a.modelo} · data prevista ${formatDateBR(data)}`
+                              : `${vencido ? 'Data ultrapassada' : 'Data prevista'} ${formatDateBR(data)}`}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() =>
-                            aguardando || !podeIniciarReajuste(contract) ? setActiveTab('reajustes') : setReajusteAIniciar(a)
+                            podeIniciar ? setReajusteAIniciar(a) : setActiveTab('reajustes')
                           }
                           className="text-primary font-medium underline shrink-0"
                         >
-                          {aguardando || !podeIniciarReajuste(contract) ? 'Acompanhar' : 'Iniciar reajuste'}
+                          {podeIniciar ? 'Iniciar reajuste' : 'Acompanhar'}
                         </button>
                       </div>
                     );
@@ -1287,7 +1235,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                         descreverPrimeiroFaturamentoRecorrente(r) &&
                           `primeiro faturamento: ${descreverPrimeiroFaturamentoRecorrente(r)}`,
                         descreverTermino(r) && `término: ${descreverTermino(r)}`,
-                        `prazo de pagamento: ${prazoProprioDoRecorrente(r) || 'prazo padrão'}`,
+                        `prazo de pagamento: ${prazoProprioDoRecorrente(r) || (descreverVencimento(p.vencimento) ? 'prazo padrão' : 'não informado')}`,
                       ].filter(Boolean);
                       return (
                         <li key={p.id}>
@@ -1471,7 +1419,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
               >
                 {/* D-91: categorias dos documentos do contrato (arquivos já gravados mantêm a categoria antiga) */}
-                {CATEGORIAS_DE_ARQUIVO.map((c) => (
+                {categoriasDeArquivo(contract.tipoParte).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -1772,7 +1720,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       )}
 
       {/* TAB 7: REAJUSTES (pedido de 18/12/2026: processo de reajuste completo) */}
-      {activeTab === 'reajustes' && <ReajustesDoContrato contract={contract} />}
+      {activeTab === 'reajustes' && (
+        <ReajustesDoContrato contract={contract} onAbrirContinuidade={() => setActiveTab('continuidade')} />
+      )}
 
       {/* TAB 8: CONTINUIDADE E ADITIVOS */}
       {activeTab === 'continuidade' && (
@@ -1842,9 +1792,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div className="px-5 py-3.5 border-b border-border">
               <h2 className="text-sm font-semibold text-foreground">Termos aditivos e tramitação</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                O aditivo é uma atualização formal deste contrato e só o altera quando é assinado. Os da
-                continuidade e os de reajuste encaminhados passam por Contratos Pendentes até a análise do cliente;
-                os de reajuste não encaminhados tramitam aqui, pela Gestão de Contratos.
+                O aditivo é uma atualização formal deste contrato e só o altera quando a assinatura é confirmada. O
+                que vai a Contratos Pendentes (continuidade e reajuste encaminhado) é assumido lá; aqui são conduzidas
+                a análise, as pendências, a elaboração e a análise do cliente. Em Pendente de assinatura, a Gestão de
+                Contratos anexa o assinado e confirma a assinatura.
               </p>
             </div>
             {contract.aditivos.length === 0 ? (
@@ -1856,11 +1807,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 {contract.aditivos.map((ad) => {
                   const etapas = etapasDoAditivo(ad);
                   const idx = etapas.indexOf(ad.situacaoFormalizacao);
-                  const proxima = proximaEtapaDoAditivo(ad);
-                  // D-101: o aditivo do reajuste não encaminhado avança aqui, pela Gestão de Contratos; o encaminhado
-                  // avança em Contratos Pendentes. A assinatura do reajuste é registrada na aba Reajustes (datas).
-                  const avancaAqui =
-                    !ad.reajusteId || (encaminhamentoDoAditivo(ad) === 'Não encaminhado' && proxima !== 'Assinado');
+                  // D-106: a condução da tramitação (ações por etapa, pendências, documentos) fica em TramitacaoDoAditivo;
+                  // a aba Reajustes só consulta e a assinatura é confirmada na Gestão de Contratos.
+                  const reajusteDeOrigem = ad.reajusteId ? adjustments.find((a) => a.id === ad.reajusteId) : undefined;
                   return (
                     <div key={ad.id} className="p-5 space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1891,30 +1840,16 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                             {ad.novoValor ? ` · Novo valor previsto: ${formatCurrency(ad.novoValor)}` : ''}
                             {ad.reajusteId ? ` · Encaminhamento para Pendentes: ${encaminhamentoDoAditivo(ad)}` : ''}
                           </div>
+                          {reajusteDeOrigem && (
+                            <div className="text-xs text-muted-foreground">
+                              Reajuste de origem:{' '}
+                              <strong className="font-medium text-foreground">{nomeDaVersao(reajusteDeOrigem)}</strong>
+                              {reajusteDeOrigem.documentoGerado && (
+                                <span className="font-mono"> · {reajusteDeOrigem.documentoGerado}</span>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        {ad.reajusteId && !(proxima && avancaAqui) ? (
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('reajustes')}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-xl hover:bg-primary/15 shrink-0"
-                          >
-                            <span>
-                              {proxima === 'Assinado' ? 'Registrar assinatura na aba Reajustes' : 'Acompanhar na aba Reajustes'}
-                            </span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        ) : proxima && avancaAqui && (
-                          <button
-                            type="button"
-                            onClick={() => advanceAddendum(contract.id, ad.id, proxima)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90 shrink-0"
-                          >
-                            <span>
-                              {proxima === 'Assinado' ? 'Registrar assinatura' : `Avançar para ${proxima}`}
-                            </span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
                       {idx >= 0 && (
                         <CaminhoDeEtapas
@@ -1930,6 +1865,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           }))}
                         />
                       )}
+                      <TramitacaoDoAditivo
+                        contract={contract}
+                        aditivo={ad}
+                        onIrParaReajustes={() => setActiveTab('reajustes')}
+                      />
                       {ad.situacaoFormalizacao === 'Assinado' && (
                         <div className="p-3 bg-bom-suave/60 border border-bom/25 rounded-lg text-xs text-bom-forte">
                           Assinado{ad.dataAssinatura ? ` em ${formatDateTimeBR(ad.dataAssinatura)}` : ''}. Alterações
@@ -2285,6 +2225,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <option value="Operações">Operações</option>
                 <option value="Financeiro">Financeiro</option>
                 <option value="Comercial">Comercial</option>
+                <option value="Suprimentos">Suprimentos</option>
+                <option value="Controladoria">Controladoria</option>
               </select>
             </label>
             <label className="block">
@@ -2360,6 +2302,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         contrato={contract}
         reajuste={reajusteAIniciar}
       />
+
     </div>
   );
 };

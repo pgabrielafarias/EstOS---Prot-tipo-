@@ -1,14 +1,21 @@
 import {
+  AdjustmentStatus,
+  CampoDaVersaoDoReajuste,
   CommercialItem,
   Contract,
   ContractAdjustment,
+  ContractStatus,
+  EtapaDoReajuste,
+  HistoryLog,
   LinhaDoReajuste,
   ModeloDoReajuste,
   TotalPorMoeda,
   ValoresAnterioresDoReajuste,
+  VersaoDaPropostaDeReajuste,
 } from '../types/estos';
 import { vendaDoItem } from './custosDaProposta';
-import { formatCurrency, getContractDisplayCode, moedaDoItem, MOEDAS, totaisDoContrato } from './formatters';
+import { formatCurrency, formatDateBR, getContractDisplayCode, hasValidDate, moedaDoItem, MOEDAS, totaisDoContrato } from './formatters';
+import { situacaoDaData } from './prazosDeControle';
 
 // Gestão de Reajustes Contratuais (pedido de 18/12/2026). O reajuste é um processo do contrato original:
 // documento (Proposta ou Ofício) → decisão do cliente → termo aditivo → assinatura → contrato atualizado.
@@ -18,23 +25,122 @@ export const MODELOS_DO_REAJUSTE: ModeloDoReajuste[] = ['Proposta', 'Ofício'];
 
 const arredondar = (v: number): number => Math.round(v * 100) / 100;
 
-/** Reajuste previsto que ainda não tem processo (sem documento gerado). */
-export const reajusteSemProcesso = (a: ContractAdjustment): boolean =>
-  (a.situacao === 'Programado' || a.situacao === 'Pendente de análise') && !a.documentoGerado;
+// D-102: etapas do reajuste em negociação e situações exibidas (a mesma regra em todas as telas).
+export const ETAPAS_DO_REAJUSTE: EtapaDoReajuste[] = ['Pendente', 'Em análise', 'Em elaboração', 'Em análise do cliente', 'Pendente de aprovação'];
 
-/** Processo encerrado: concluído na assinatura ou recusado pelo cliente. */
-export const reajusteEncerrado = (a: ContractAdjustment): boolean =>
-  a.situacao === 'Concluído' || a.situacao === 'Recusado pelo cliente';
+export const SITUACOES_DO_REAJUSTE: AdjustmentStatus[] = [
+  'Programado',
+  'Próximo do vencimento',
+  'Vencido',
+  'Reajuste em negociação',
+  'Aprovado',
+  'Recusado',
+];
 
-/** Processo com documento gerado e ainda não encerrado. */
-export const reajusteEmAndamento = (a: ContractAdjustment): boolean =>
-  Boolean(a.documentoGerado) && !reajusteEncerrado(a);
+/** Reajuste previsto que ainda não foi iniciado (Programado, Próximo do vencimento ou Vencido). */
+export const reajusteNaoIniciado = (a: ContractAdjustment): boolean => a.situacao === 'Programado';
+
+/** Fim do ciclo do reajuste: aprovado ou recusado. */
+export const reajusteEncerrado = (a: ContractAdjustment): boolean => a.situacao === 'Aprovado' || a.situacao === 'Recusado';
+
+/** Reajuste iniciado e ainda sem a decisão do cliente. */
+export const reajusteEmAndamento = (a: ContractAdjustment): boolean => a.situacao === 'Reajuste em negociação';
+
+// ---------- D-104: versões da proposta de reajuste ----------
+
+/** Campos de cada versão da proposta (os demais são da ocorrência do reajuste e valem para todas as versões). */
+export const CAMPOS_DA_VERSAO: CampoDaVersaoDoReajuste[] = [
+  'situacao',
+  'etapa',
+  'modelo',
+  'documentoGerado',
+  'dataElaboracao',
+  'indice',
+  'percentualAplicado',
+  'valorAnterior',
+  'valorNovo',
+  'linhas',
+  'dataPrevistaAplicacao',
+  'condicoesComerciais',
+  'justificativa',
+  'aprovacaoCliente',
+  'dataDecisaoCliente',
+  'dataInicioNegociacao',
+  'responsavel',
+  'historico',
+];
+
+/** Número da versão atual da proposta (o reajuste sem versões registradas está na versão 1). */
+export const numeroDaVersao = (a: Pick<ContractAdjustment, 'versao'>): number => a.versao ?? 1;
+
+/** Quantidade de versões da proposta do reajuste (as anteriores e a atual). */
+export const quantidadeDeVersoes = (a: Pick<ContractAdjustment, 'versao' | 'versoesAnteriores'>): number =>
+  Math.max(numeroDaVersao(a), (a.versoesAnteriores?.length ?? 0) + 1);
+
+/** Nome do reajuste com a versão, a partir da 2ª ("1º reajuste · versão 2"). */
+export const nomeDaVersao = (a: Pick<ContractAdjustment, 'identificacao' | 'versao'>): string =>
+  `${a.identificacao || 'Reajuste'}${numeroDaVersao(a) > 1 ? ` · versão ${numeroDaVersao(a)}` : ''}`;
+
+/** A nova versão é gerada quando a versão atual foi recusada; a aprovação encerra a negociação da ocorrência. */
+export const podeGerarNovaVersao = (a: ContractAdjustment): boolean => a.situacao === 'Recusado';
+
+/** Cópia da versão atual, preservada sem alteração quando uma nova versão é gerada. */
+export function fotoDaVersao(a: ContractAdjustment): VersaoDaPropostaDeReajuste {
+  const foto: Record<string, unknown> = { versao: numeroDaVersao(a) };
+  CAMPOS_DA_VERSAO.forEach((campo) => {
+    if (a[campo] !== undefined) foto[campo] = a[campo];
+  });
+  return foto as unknown as VersaoDaPropostaDeReajuste;
+}
+
+/**
+ * Todas as versões do reajuste, da 1ª à atual. A versão anterior é montada com os dados da ocorrência
+ * (identificação, datas, periodicidade) e os dela própria, sem nada da versão atual nem do termo aditivo.
+ */
+export function versoesDoReajuste(a: ContractAdjustment): Array<{ versao: number; atual: boolean; processo: ContractAdjustment }> {
+  const anteriores = (a.versoesAnteriores || []).map((v) => ({
+    versao: v.versao,
+    atual: false,
+    processo: {
+      id: a.id,
+      contratoId: a.contratoId,
+      modalidade: a.modalidade,
+      dataBase: a.dataBase,
+      proximoReajuste: a.proximoReajuste,
+      periodicidade: a.periodicidade,
+      origem: a.origem,
+      identificacao: a.identificacao,
+      observacao: a.observacao,
+      ...v,
+    } as ContractAdjustment,
+  }));
+  return [...anteriores, { versao: numeroDaVersao(a), atual: true, processo: a }];
+}
 
 /** O processo só começa com o contrato Vigente (a aprovação muda a situação do contrato). */
 export const podeIniciarReajuste = (c: Pick<Contract, 'situacao'>): boolean => c.situacao === 'Vigente';
 
 /** Data prevista do reajuste (o "próximo reajuste" registrado, ou a data-base). */
 export const dataPrevistaDoReajuste = (a: ContractAdjustment): string => a.proximoReajuste || a.dataBase;
+
+/**
+ * Situação real do reajuste, a mesma em todas as telas. O não iniciado é Programado, Próximo do vencimento
+ * (dentro da janela de alerta do Controle, 30 dias) ou Vencido (data prevista ultrapassada), pela data atual.
+ * Iniciado, não volta mais a Programado nem a Vencido.
+ */
+export function situacaoDoReajuste(a: ContractAdjustment): AdjustmentStatus {
+  if (!reajusteNaoIniciado(a)) return a.situacao;
+  const prazo = situacaoDaData(dataPrevistaDoReajuste(a));
+  return prazo === 'vencido' ? 'Vencido' : prazo === 'proximo' ? 'Próximo do vencimento' : 'Programado';
+}
+
+/** Motivo que impede iniciar o reajuste agora (vazio quando pode iniciar). */
+export function motivoParaNaoIniciar(c: Contract, adjustments: ContractAdjustment[]): string {
+  if (adjustments.some((a) => a.contratoId === c.id && reajusteEmAndamento(a)))
+    return 'Há um reajuste em negociação neste contrato.';
+  if (!podeIniciarReajuste(c)) return `O reajuste começa com o contrato Vigente (situação atual: ${c.situacao}).`;
+  return '';
+}
 
 /**
  * Linhas sujeitas ao reajuste: os itens do contrato ou, sem itens, o valor total de cada moeda.
@@ -98,20 +204,18 @@ export function totaisDasLinhas(linhas: LinhaDoReajuste[], campo: 'valorAtual' |
 export const formatarTotais = (totais: TotalPorMoeda[]): string =>
   totais.length > 0 ? totais.map((t) => formatCurrency(t.total, t.moeda)).join(' · ') : '—';
 
-/** Próximo número do processo de reajuste do contrato ("Reajuste 01", "Reajuste 02"...). */
-export function identificacaoDoReajuste(adjustmentsDoContrato: ContractAdjustment[]): string {
-  const comProcesso = adjustmentsDoContrato.filter((a) => a.documentoGerado).length;
-  return `Reajuste ${String(comProcesso + 1).padStart(2, '0')}`;
-}
 
 /** Nome do documento simulado (o protótipo não gera arquivo; os demais anexos seguem o mesmo padrão). */
 export function nomeDoDocumentoDoReajuste(
   c: Contract,
   identificacao: string,
-  modelo: ModeloDoReajuste
+  modelo: ModeloDoReajuste,
+  versao = 1
 ): string {
-  const seq = identificacao.replace(/\D/g, '') || '01';
-  return `${getContractDisplayCode(c)}_REAJ_${seq}_${modelo === 'Ofício' ? 'Oficio' : 'Proposta'}.pdf`;
+  const seq = (identificacao.replace(/\D/g, '') || '1').padStart(2, '0');
+  // D-104: a partir da 2ª versão, o número da versão entra no nome (o documento da versão anterior é preservado)
+  const v = versao > 1 ? `_V${versao}` : '';
+  return `${getContractDisplayCode(c)}_REAJ_${seq}${v}_${modelo === 'Ofício' ? 'Oficio' : 'Proposta'}.pdf`;
 }
 
 /** Próximo número de termo aditivo do contrato ("1º Termo Aditivo", "2º Termo Aditivo"...). */
@@ -128,18 +232,226 @@ function somarMeses(data: string, meses: number): string {
   return `${alvo.getFullYear()}-${p(alvo.getMonth() + 1)}-${p(alvo.getDate())}`;
 }
 
-/**
- * Data do reajuste seguinte pela periodicidade cadastrada no contrato. Sem periodicidade definida
- * (ou "Sem reajuste"), não há próxima data: nada é presumido.
- */
-export function proximaDataDeReajuste(
-  dataBase: string,
-  periodicidade: Contract['periodicidadeReajuste']
-): string | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataBase || '')) return undefined;
-  if (periodicidade === 'Anual') return somarMeses(dataBase, 12);
-  if (periodicidade === 'Semestral') return somarMeses(dataBase, 6);
+// ---------- D-102: cronograma automático dos reajustes ----------
+
+/** Intervalo de cada periodicidade cadastrada, em meses (sem periodicidade definida, nada é gerado). */
+export const MESES_DA_PERIODICIDADE: Partial<Record<Contract['periodicidadeReajuste'], number>> = {
+  Anual: 12,
+  Semestral: 6,
+};
+
+// Contrato já vigente (inclusive com continuidade ou aditivo em tramitação): gera e recalcula os reajustes.
+const SITUACOES_QUE_GERAM_REAJUSTES: ContractStatus[] = [
+  'Vigente',
+  'Análise de continuidade',
+  'Negociação do aditivo',
+  'Aditivo em negociação',
+  'Ofício em negociação',
+];
+// Em encerramento ou encerrado: não gera novas previsões e não mexe nas que existem.
+const SITUACOES_SEM_NOVAS_PREVISOES: ContractStatus[] = ['Solicitar encerramento', 'Em encerramento', 'Encerrado', 'Cancelado'];
+
+/** Término da vigência: a data cadastrada ou, sem ela, o início somado ao prazo em meses. */
+function terminoDaVigencia(c: Pick<Contract, 'dataInicio' | 'dataTermino' | 'prazoMeses'>): string | undefined {
+  if (hasValidDate(c.dataTermino)) return c.dataTermino;
+  if (hasValidDate(c.dataInicio) && c.prazoMeses > 0) return somarMeses(c.dataInicio, c.prazoMeses);
   return undefined;
+}
+
+/**
+ * Datas previstas dos reajustes: a data-base é o ponto de partida da contagem, então o 1º reajuste cai na
+ * data-base + 1 período, o 2º + 2 períodos... Só entram as datas anteriores ao término da vigência (o
+ * término não gera reajuste). Ex.: anual, data-base no início: 12 meses → 0; 24 → 1; 36 → 2.
+ */
+export function datasDosReajustes(
+  c: Pick<Contract, 'periodicidadeReajuste' | 'dataBaseReajuste' | 'dataInicio' | 'dataTermino' | 'prazoMeses'>
+): string[] {
+  const meses = MESES_DA_PERIODICIDADE[c.periodicidadeReajuste];
+  const termino = terminoDaVigencia(c);
+  if (!meses || !hasValidDate(c.dataBaseReajuste) || !termino) return [];
+  const datas: string[] = [];
+  for (let n = 1; n <= 600; n++) {
+    const data = somarMeses(c.dataBaseReajuste, n * meses);
+    if (data >= termino) break;
+    datas.push(data);
+  }
+  return datas;
+}
+
+/** D-103: o cadastro manual de reajuste é feito com o contrato já vigente, como o cronograma automático. */
+export function motivoParaNaoCadastrar(c: Contract): string {
+  if (!SITUACOES_QUE_GERAM_REAJUSTES.includes(c.situacao))
+    return `O reajuste é cadastrado com o contrato Vigente (situação atual: ${c.situacao}).`;
+  return '';
+}
+
+export interface DadosDoReajusteManual {
+  dataBase: string;
+  proximoReajuste: string;
+  periodicidade: string;
+  indice: string;
+  responsavel: string;
+  observacao?: string;
+}
+
+/**
+ * D-103: validação do reajuste cadastrado à mão. Campos obrigatórios, data prevista depois da data-base e
+ * dentro da vigência (antes do término), sem repetir a data de outro reajuste do contrato e depois do último
+ * reajuste já iniciado (a sequência do contrato segue a ordem das datas).
+ */
+export function validarReajusteManual(
+  c: Contract,
+  adjustments: ContractAdjustment[],
+  d: DadosDoReajusteManual
+): string {
+  if (!hasValidDate(d.dataBase) || !hasValidDate(d.proximoReajuste) || !d.periodicidade || !d.indice || !d.responsavel)
+    return 'Preencha data-base, data prevista, periodicidade, índice e responsável.';
+  if (d.proximoReajuste <= d.dataBase) return 'A data prevista do reajuste deve ser posterior à data-base.';
+  const termino = terminoDaVigencia(c);
+  if (hasValidDate(c.dataInicio) && d.proximoReajuste < c.dataInicio)
+    return `A data prevista deve estar dentro da vigência (início em ${formatDateBR(c.dataInicio)}).`;
+  if (termino && d.proximoReajuste >= termino)
+    return `A data prevista deve ser anterior ao término da vigência (${formatDateBR(termino)}).`;
+  const doContrato = adjustments.filter((a) => a.contratoId === c.id);
+  const mesmaData = doContrato.find((a) => a.proximoReajuste === d.proximoReajuste);
+  if (mesmaData) return `Já existe reajuste com essa data prevista (${mesmaData.identificacao || 'reajuste'}).`;
+  const ultimoIniciado = doContrato
+    .filter((a) => !reajusteNaoIniciado(a) && hasValidDate(a.proximoReajuste))
+    .map((a) => a.proximoReajuste)
+    .sort()
+    .pop();
+  if (ultimoIniciado && d.proximoReajuste < ultimoIniciado)
+    return `A data prevista deve ser posterior à do último reajuste já iniciado (${formatDateBR(ultimoIniciado)}).`;
+  return '';
+}
+
+/** Identificação sequencial do reajuste no contrato ("1º reajuste", "2º reajuste"...). */
+export const identificacaoSequencial = (n: number): string => `${n}º reajuste`;
+
+/** D-103: posição do reajuste manual na sequência do contrato, pela data prevista (os seguintes são renumerados). */
+export function identificacaoPrevistaDoManual(adjustments: ContractAdjustment[], contratoId: string, data: string): string {
+  const anteriores = adjustments.filter((a) => a.contratoId === contratoId && (a.proximoReajuste || '9999') < data).length;
+  return identificacaoSequencial(anteriores + 1);
+}
+
+interface ContextoDaGeracao {
+  novoId: (prefixo: string) => string;
+  agora: string;
+}
+
+export interface ResultadoDaSincronizacao {
+  adjustments: ContractAdjustment[];
+  /** Contratos cujo cronograma mudou: quantos reajustes foram gerados e removidos. */
+  alteracoes: Array<{ contratoId: string; gerados: string[]; removidos: string[]; previstos: number }>;
+}
+
+/**
+ * Cronograma dos reajustes de todos os contratos, a partir do cadastro (data-base, periodicidade, vigência
+ * e índice). Roda sozinho a cada mudança nos contratos: gera os reajustes quando o contrato fica Vigente,
+ * recalcula os não iniciados quando a vigência, a data-base ou a periodicidade mudam, e nunca duplica um
+ * registro (a data prevista identifica o reajuste). Reajustes iniciados, aprovados ou recusados são
+ * preservados como estão. Sem nenhuma mudança, devolve a mesma lista.
+ */
+export function sincronizarReajustes(
+  contracts: Contract[],
+  adjustments: ContractAdjustment[],
+  ctx: ContextoDaGeracao
+): ResultadoDaSincronizacao {
+  const alteracoes: ResultadoDaSincronizacao['alteracoes'] = [];
+  const porContrato = new Map<string, ContractAdjustment[]>();
+  contracts.forEach((c) => porContrato.set(c.id, adjustments.filter((a) => a.contratoId === c.id)));
+  const semContrato = adjustments.filter((a) => !porContrato.has(a.contratoId));
+
+  const resultado: ContractAdjustment[] = [...semContrato];
+  let mudou = false;
+
+  contracts.forEach((c) => {
+    const atuais = porContrato.get(c.id) || [];
+    if (SITUACOES_SEM_NOVAS_PREVISOES.includes(c.situacao)) {
+      resultado.push(...atuais);
+      return;
+    }
+    const iniciados = atuais.filter((a) => !reajusteNaoIniciado(a));
+    // D-103: o reajuste cadastrado à mão fica como está e ocupa a sua data (o cronograma não gera outro nela)
+    const manuais = atuais.filter((a) => reajusteNaoIniciado(a) && a.origem === 'Manual');
+    const naoIniciados = atuais.filter((a) => reajusteNaoIniciado(a) && a.origem !== 'Manual');
+    // Antes de Vigente não há previsão; depois, o cronograma da vigência
+    const datas = SITUACOES_QUE_GERAM_REAJUSTES.includes(c.situacao) ? datasDosReajustes(c) : [];
+    const jaIniciadas = new Set([...iniciados, ...manuais].map((a) => a.proximoReajuste));
+    const gerados: string[] = [];
+    const mantidos = new Set<string>();
+
+    const previstos: ContractAdjustment[] = datas
+      .filter((data) => !jaIniciadas.has(data))
+      .map((data) => {
+        const existente = naoIniciados.find((a) => a.proximoReajuste === data && !mantidos.has(a.id));
+        const dados = {
+          indice: c.indiceReajuste,
+          dataBase: c.dataBaseReajuste,
+          periodicidade: c.periodicidadeReajuste,
+        };
+        if (existente) {
+          mantidos.add(existente.id);
+          const alterou =
+            existente.indice !== dados.indice ||
+            existente.dataBase !== dados.dataBase ||
+            existente.periodicidade !== dados.periodicidade;
+          if (!alterou) return existente;
+          const registro: HistoryLog = {
+            id: ctx.novoId('hr'),
+            data: ctx.agora,
+            usuario: 'EstOS',
+            acao: 'Parâmetros atualizados pelo cadastro do contrato',
+            detalhe: `Índice ${dados.indice || 'não definido'} · periodicidade ${dados.periodicidade} · data-base ${formatDateBR(dados.dataBase)}`,
+          };
+          return { ...existente, ...dados, historico: [registro, ...(existente.historico || [])] };
+        }
+        gerados.push(data);
+        return {
+          id: ctx.novoId('adj'),
+          contratoId: c.id,
+          modalidade: 'Reajuste por índice',
+          ...dados,
+          proximoReajuste: data,
+          valorAnterior: c.valorTotal,
+          situacao: 'Programado' as const,
+          responsavel: c.responsavelJuridico || '',
+          historico: [
+            {
+              id: ctx.novoId('hr'),
+              data: ctx.agora,
+              usuario: 'EstOS',
+              acao: 'Reajuste programado automaticamente',
+              detalhe: `Vigência do contrato · data prevista ${formatDateBR(data)} · ${dados.periodicidade} · índice ${dados.indice || 'não definido'}`,
+            },
+          ],
+        };
+      });
+    const removidos = naoIniciados.filter((a) => !mantidos.has(a.id)).map((a) => a.proximoReajuste);
+
+    // Sequência do contrato pela data prevista; o iniciado mantém a identificação que já tem
+    const ordenados = [...iniciados, ...manuais, ...previstos].sort((a, b) =>
+      (a.proximoReajuste || '9999').localeCompare(b.proximoReajuste || '9999')
+    );
+    const numerados = ordenados.map((a, i) =>
+      a.identificacao && !reajusteNaoIniciado(a)
+        ? a
+        : a.identificacao === identificacaoSequencial(i + 1)
+        ? a
+        : { ...a, identificacao: identificacaoSequencial(i + 1) }
+    );
+
+    const antes = JSON.stringify(atuais);
+    const depois = JSON.stringify(numerados);
+    if (antes !== depois) {
+      mudou = true;
+      if (gerados.length > 0 || removidos.length > 0)
+        alteracoes.push({ contratoId: c.id, gerados, removidos, previstos: datas.length });
+    }
+    resultado.push(...numerados);
+  });
+
+  return { adjustments: mudou ? resultado : adjustments, alteracoes };
 }
 
 /**

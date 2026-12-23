@@ -219,9 +219,10 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               Iniciar negociação de Termo Aditivo (Contrato de origem: {codigo})
             </h3>
             <p className="text-xs text-muted-foreground">
-              A tramitação começa em <strong>Em análise</strong> e segue Em elaboração, Em análise do cliente (essas três
-              etapas aparecem em Pendentes), Pendente de assinatura e Assinado, sempre no próprio contrato. Prazo e valor só são alterados no contrato quando o aditivo for
-              assinado.
+              A tramitação começa em <strong>Termo aditivo pendente</strong>, em Contratos Pendentes, onde a demanda é
+              assumida; segue Em análise, Em elaboração e Em análise do cliente (na aba Continuidade e aditivos),
+              Pendente de assinatura (com a Gestão de Contratos) e Assinado, sempre no próprio contrato. Prazo e valor só
+              são alterados no contrato quando a assinatura for confirmada.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <label className="block">

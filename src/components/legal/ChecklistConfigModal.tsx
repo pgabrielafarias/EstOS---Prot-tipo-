@@ -96,6 +96,8 @@ export const ChecklistConfigModal: React.FC<ChecklistConfigModalProps> = ({ open
                 <option value="Engenharia">Engenharia</option>
                 <option value="Operações">Operações</option>
                 <option value="Comercial">Comercial</option>
+                <option value="Suprimentos">Suprimentos</option>
+                <option value="Controladoria">Controladoria</option>
               </select>
             </label>
             <div className="md:col-span-3 flex items-center gap-3 pb-1.5">
