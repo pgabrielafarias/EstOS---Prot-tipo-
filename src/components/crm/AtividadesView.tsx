@@ -3,6 +3,7 @@ import { CheckCircle2, ClipboardList, MessageSquareReply, Search } from 'lucide-
 import { useEstOS } from '../../context/EstOSContext';
 import { CommercialActivity } from '../../types/estos';
 import { formatDateTimeBR, getContractDisplayCode } from '../../utils/formatters';
+import { situacoesOperacionais, textoDasSituacoes } from '../../utils/situacaoOperacional';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { EstadoVazio } from '../ui/EstadoVazio';
 import { Modal } from '../ui/Modal';
@@ -15,7 +16,7 @@ import { LinkDoContrato } from '../legal/LinkDoContrato';
 type FiltroDeSituacao = 'Aberta' | 'Concluída' | 'Todas';
 
 export const AtividadesView: React.FC = () => {
-  const { atividades, contracts, proposals, openProposal, concludeCommercialActivity } = useEstOS();
+  const { atividades, contracts, adjustments, proposals, openProposal, concludeCommercialActivity } = useEstOS();
   const [filtro, setFiltro] = useState<FiltroDeSituacao>('Aberta');
   const [busca, setBusca] = useState('');
   const [respondendo, setRespondendo] = useState<CommercialActivity | null>(null);
@@ -138,7 +139,7 @@ export const AtividadesView: React.FC = () => {
                         ) : (
                           '—'
                         )}
-                        {contrato && <div className="text-muted-foreground">{contrato.situacao}</div>}
+                        {contrato && <div className="text-muted-foreground">{textoDasSituacoes(situacoesOperacionais(contrato, adjustments))}</div>}
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         {proposta ? (

@@ -23,6 +23,7 @@ import {
   totaisPorMoeda,
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
+import { situacoesOperacionais, textoDasSituacoes } from '../../utils/situacaoOperacional';
 import { StatusBadge } from '../ui/StatusBadge';
 import { situacaoExibidaDaProposta } from '../../utils/situacoesDoContrato';
 import { Botao } from '../ui/Botao';
@@ -57,6 +58,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
     clients,
     opportunities,
     contracts,
+    adjustments,
     equipments,
     navigateTo,
     openClient,
@@ -303,7 +305,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                   >
                     <span>{getContractDisplayCode(ct)}</span>
                   </LinkDoContrato>
-                  <span className="text-xs text-muted-foreground">{ct.situacao}</span>
+                  <span className="text-xs text-muted-foreground">{textoDasSituacoes(situacoesOperacionais(ct, adjustments))}</span>
                 </div>
               ))}
             </div>
@@ -352,7 +354,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                 Solicitação vinculada no Jurídico ({getContractDisplayCode(primaryLinked)})
               </span>
               <span className="text-bom-forte ml-1.5">
-                · Situação atual: <strong>{primaryLinked.situacao}</strong>
+                · Situação atual: <strong>{textoDasSituacoes(situacoesOperacionais(primaryLinked, adjustments))}</strong>
                 {primaryLinked.dataEncaminhamento
                   ? ` · Encaminhada em ${formatDateTimeBR(primaryLinked.dataEncaminhamento)} por ${primaryLinked.responsavelEncaminhamento}`
                   : ''}
@@ -488,7 +490,7 @@ export const ProposalDetailView: React.FC<{ proposalId: string }> = ({ proposalI
                             comIcone
                             className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-primary hover:underline"
                           >
-                            <span>{getContractDisplayCode(c)} — {c.situacao}</span>
+                            <span>{getContractDisplayCode(c)} — {textoDasSituacoes(situacoesOperacionais(c, adjustments))}</span>
                           </LinkDoContrato>
                         </div>
                       ))}

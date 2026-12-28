@@ -148,6 +148,12 @@ export const descreverPrazo = (situacao: SituacaoDoPrazo, data?: string): string
   return ROTULO_DA_SITUACAO_DO_PRAZO[situacao];
 };
 
+/** D-111: data-limite de manifestação ainda sem resposta (a atendida por aditivo que prorrogou a vigência não conta). */
+export const manifestacaoEmAberto = (
+  c: Pick<Contract, 'dataLimiteManifestacao' | 'manifestacaoAtendida'>
+): string | undefined =>
+  c.dataLimiteManifestacao && c.dataLimiteManifestacao !== c.manifestacaoAtendida ? c.dataLimiteManifestacao : undefined;
+
 /**
  * Prazos de controle do contrato, lidos só dos dados cadastrados: o término da vigência, a data-limite
  * de manifestação da continuidade e os reajustes do Controle ainda não concluídos. Nenhuma data é
@@ -185,7 +191,12 @@ export function prazosDeControle(contract: Contract, adjustments: ContractAdjust
   }
 
   // Renovação/continuidade: data-limite de manifestação; resolvida quando há decisão registrada
-  const decidida = DECISOES_QUE_RESOLVEM_A_CONTINUIDADE.includes(contract.decisaoContinuidade);
+  const decisao = DECISOES_QUE_RESOLVEM_A_CONTINUIDADE.includes(contract.decisaoContinuidade)
+    ? contract.decisaoContinuidade
+    : hasValidDate(contract.dataLimiteManifestacao) && !manifestacaoEmAberto(contract)
+    ? 'Termo aditivo'
+    : undefined;
+  const decidida = Boolean(decisao);
   if (hasValidDate(contract.dataLimiteManifestacao)) {
     const situacao = decidida ? 'regular' : situacaoDaData(contract.dataLimiteManifestacao);
     prazos.push({
@@ -194,7 +205,7 @@ export function prazosDeControle(contract: Contract, adjustments: ContractAdjust
       data: contract.dataLimiteManifestacao,
       situacao,
       descricao: decidida
-        ? `Decisão registrada: ${contract.decisaoContinuidade}`
+        ? `Decisão registrada: ${decisao}`
         : descreverPrazo(situacao, contract.dataLimiteManifestacao),
     });
   } else {

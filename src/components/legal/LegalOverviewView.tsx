@@ -29,6 +29,7 @@ import { daysUntil, empresasParaFiltro, formatCurrency, hasValidDate, rotuloDaEm
 import { antesDaFormalizacao, contratoFinalizado, secaoDaSituacao } from '../../utils/situacoesDoContrato';
 import { grupoDaObrigacao, situacaoDoDocumento } from '../../utils/prazosDeControle';
 import { situacaoDoReajuste } from '../../utils/reajustes';
+import { situacoesOperacionais } from '../../utils/situacaoOperacional';
 import {
   ChartDatum,
   DonutChart,
@@ -53,7 +54,7 @@ const PERIOD_LABELS: Record<PeriodFilter, string> = {
 const CONTRACT_STATUS_ORDER: ContractStatus[] = [
   'Vigente',
   'Análise de continuidade',
-  'Negociação do aditivo',
+  'Reajuste em negociação',
   'Aditivo em negociação',
   'Ofício em negociação',
   'Solicitar encerramento',
@@ -89,7 +90,7 @@ const CONTRACT_STATUS_COLORS: Record<ContractStatus, string> = {
   Congelado: 'var(--neutro)',
   'Em análise do cliente': 'var(--chart-2)',
   'Análise de continuidade': 'var(--chart-3)',
-  'Negociação do aditivo': 'var(--chart-4)',
+  'Reajuste em negociação': 'var(--chart-5)',
   'Aditivo em negociação': 'var(--chart-4)',
   'Ofício em negociação': 'var(--chart-4)',
   'Solicitar encerramento': 'var(--serie-c)',
@@ -195,11 +196,11 @@ export const LegalOverviewView: React.FC = () => {
       if (isPreContractIntake(c)) return false;
       if (companyFilter !== 'Todas' && c.empresaGrupo !== companyFilter) return false;
       if (typeFilter !== 'Todos' && c.tipoContrato !== typeFilter) return false;
-      if (statusFilter !== 'Todos' && c.situacao !== statusFilter) return false;
+      if (statusFilter !== 'Todos' && !situacoesOperacionais(c, adjustments).includes(statusFilter)) return false;
       if (!matchesPeriodFilter(c, periodFilter)) return false;
       return true;
     });
-  }, [contracts, companyFilter, typeFilter, statusFilter, periodFilter]);
+  }, [contracts, adjustments, companyFilter, typeFilter, statusFilter, periodFilter]);
 
   const filteredContractIds = useMemo(
     () => new Set(filteredContracts.map((c) => c.id)),
@@ -226,6 +227,10 @@ export const LegalOverviewView: React.FC = () => {
       ),
     [contracts, companyFilter]
   );
+
+  // D-118: o cadastro manual de fornecedor também entra nas solicitações; sem nenhuma de cliente, abre a aba dele
+  const abaDasSolicitacoes = (lista: Contract[]): ContractPartyType =>
+    lista.length > 0 && lista.every((c) => c.tipoParte === 'Fornecedor') ? 'Fornecedor' : 'Cliente';
 
   // Propostas aprovadas no CRM ainda não encaminhadas ao módulo de Contratos
   const unforwardedApprovedProposals = useMemo(() => {
@@ -262,7 +267,7 @@ export const LegalOverviewView: React.FC = () => {
 
   // --- AREA 1: KPI METRICS ---
   const totalContractsCount = filteredContracts.length;
-  const activeContractsList = filteredContracts.filter((c) => c.situacao === 'Vigente');
+  const activeContractsList = filteredContracts.filter((c) => situacoesOperacionais(c, adjustments).includes('Vigente'));
   const draftingContractsList = filteredContracts.filter((c) => c.situacao === 'Em elaboração');
   const pendingSignContractsCount = filteredContracts.filter(
     (c) => c.situacao === 'Pendente de assinatura'
@@ -343,7 +348,7 @@ export const LegalOverviewView: React.FC = () => {
   // --- AREA 2: PORTFOLIO DISTRIBUTION CHARTS ---
   // Chart 1: Contratos por situação (Donut)
   const statusChartData: ChartDatum[] = CONTRACT_STATUS_ORDER.map((st) => {
-    const matching = filteredContracts.filter((c) => c.situacao === st);
+    const matching = filteredContracts.filter((c) => situacoesOperacionais(c, adjustments).includes(st));
     return {
       key: st,
       label: st,
@@ -880,14 +885,14 @@ export const LegalOverviewView: React.FC = () => {
           {
             id: 'al-pending-intake',
             severity: 'Atenção' as const,
-            title: 'Solicitações encaminhadas pelo CRM aguardando recebimento do Jurídico',
+            title: 'Solicitações aguardando recebimento do Jurídico',
             description:
               'Solicitações com status "Solicitação pendente" prontas para assunção, análise jurídica e complementação.',
             count: pendingIntakeContracts.length,
             targetLabel: 'Abrir Solicitações',
             onClick: () =>
               navigateTo('juridico-pendentes', {
-                contractsTab: 'Cliente',
+                contractsTab: abaDasSolicitacoes(pendingIntakeContracts),
                 contractsStatusFilter: 'Solicitação pendente',
                 contractsCompanyFilter: companyFilter,
               }),
@@ -906,7 +911,7 @@ export const LegalOverviewView: React.FC = () => {
             targetLabel: 'Ver Em análise',
             onClick: () =>
               navigateTo('juridico-pendentes', {
-                contractsTab: 'Cliente',
+                contractsTab: abaDasSolicitacoes(inAnalysisIntakeContracts),
                 contractsStatusFilter: 'Em análise',
                 contractsCompanyFilter: companyFilter,
               }),
@@ -1103,7 +1108,9 @@ export const LegalOverviewView: React.FC = () => {
             seta
             onClick={() =>
               navigateTo('juridico-pendentes', {
-                contractsTab: 'Cliente',
+                contractsTab: abaDasSolicitacoes(
+                  pendingIntakeContracts.length > 0 ? pendingIntakeContracts : inAnalysisIntakeContracts
+                ),
                 contractsStatusFilter:
                   pendingIntakeContracts.length > 0
                     ? 'Solicitação pendente'

@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   ExternalLink,
   FilePlus2,
   FileText,
@@ -42,6 +43,8 @@ import {
 import { Modal } from '../ui/Modal';
 import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { StatusBadge } from '../ui/StatusBadge';
+import { SituacaoDoContrato } from './SituacaoDoContrato';
+import { situacoesOperacionais } from '../../utils/situacaoOperacional';
 import { Selo } from '../ui/Selo';
 import {
   descreverPrazo,
@@ -86,33 +89,27 @@ import {
   usaRecorrente,
 } from '../../utils/parcelasDePagamento';
 
-// D-91: categorias dos arquivos do contrato
-const CATEGORIAS_DE_ARQUIVO = [
-  'Proposta comercial aprovada',
-  'Minuta enviada pelo cliente',
-  'Minuta elaborada pelo Jurídico',
-  'Contrato assinado',
-  'Aditivos',
-  'Anexos complementares',
-];
-// D-109: no contrato de fornecedor, a minuta recebida é a do fornecedor
-const categoriasDeArquivo = (tipoParte: Contract['tipoParte']) =>
-  tipoParte === 'Fornecedor'
-    ? CATEGORIAS_DE_ARQUIVO.map((c) => (c === 'Minuta enviada pelo cliente' ? 'Minuta enviada pelo fornecedor' : c))
-    : CATEGORIAS_DE_ARQUIVO;
+import { categoriasDeArquivo } from '../../utils/arquivosDoContrato';
+import {
+  complementarPendente,
+  podeAbrirComplementar,
+  proximoReajuste,
+  usaCadastroComplementar,
+  vigenciaBloqueada,
+} from '../../utils/cadastroComplementar';
+import { CadastroComplementarModal } from './CadastroComplementarModal';
+import { ProgressoDoComplementar } from './ProgressoDoComplementar';
 import {
   cadastroPendente,
   contratoFinalizado,
   estaEmPendentes,
   FLUXO_PRINCIPAL,
   secaoDoContrato,
-  encaminhamentoDoAditivo,
-  etapasDoAditivo,
-  proximaEtapaDoAditivo,
   SITUACOES_DE_CONTINUIDADE,
 } from '../../utils/situacoesDoContrato';
 import { dataPrevistaDoReajuste, motivoParaNaoIniciar, nomeDaVersao, situacaoDoReajuste } from '../../utils/reajustes';
 import { ReajustesDoContrato } from './ReajustesDoContrato';
+import { SituacaoDoAditivo, textoDoEncaminhamento } from './SituacaoDoAditivo';
 import { TramitacaoDoAditivo } from './TramitacaoDoAditivo';
 import { ReajusteModal } from './ReajusteModal';
 
@@ -149,6 +146,21 @@ const NOTA_DO_AVANCO: Partial<Record<ContractStatus, string>> = {
   'Pendente de assinatura':
     'Análise do cliente concluída. Contrato transferido para Gestão de Contratos para assinatura.',
 };
+
+// D-119: cartão de leitura da aba Dados contratuais (rótulo e valor)
+const CartaoDeDados: React.FC<{ titulo: string; dados: Array<[string, string | undefined]> }> = ({ titulo, dados }) => (
+  <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-3">
+    <h2 className="text-sm font-semibold text-foreground">{titulo}</h2>
+    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      {dados.map(([rotulo, valor]) => (
+        <div key={rotulo} className="min-w-0">
+          <dt className="text-muted-foreground">{rotulo}</dt>
+          <dd className="font-medium text-foreground mt-0.5 break-words">{valor || 'Não informado'}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+);
 
 // Tramitação própria do termo aditivo, dentro da Gestão de Contratos
 // Linha do card Próximos vencimentos: evento e data, e abaixo a situação do prazo com a cor dela.
@@ -210,6 +222,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   useEffect(() => {
     if (nav.abaDoContrato) setActiveTab(nav.abaDoContrato as ContractTab);
   }, [contractId, nav.abaDoContrato]);
+  // D-111: aberto por um termo aditivo (Controle › Aditivos), o registro vai direto a ele
+  const aditivoSelecionado = nav.aditivoDoContrato || null;
+  useEffect(() => {
+    if (aditivoSelecionado && activeTab === 'continuidade')
+      document.getElementById(`aditivo-${aditivoSelecionado}`)?.scrollIntoView({ block: 'start' });
+  }, [contractId, aditivoSelecionado, activeTab]);
   const [renegociacaoAberta, setRenegociacaoAberta] = useState(false);
   const [justificativaRenegociacao, setJustificativaRenegociacao] = useState('');
   const [motivoRenegociacao, setMotivoRenegociacao] = useState('');
@@ -220,8 +238,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const [tentouRetornar, setTentouRetornar] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [continuityOpen, setContinuityOpen] = useState(false);
+  const [complementarAberto, setComplementarAberto] = useState(false);
   const [closureOpen, setClosureOpen] = useState(false);
-  const [newContractOriginId, setNewContractOriginId] = useState<string | null>(null);
   const [selectedObligation, setSelectedObligation] = useState<ContractObligation | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<ControlledDocument | null>(null);
 
@@ -396,6 +414,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       : SITUACOES_DE_CONTINUIDADE.includes(contract.situacao)
       ? 'Vigente'
       : contract.situacao;
+  // D-116: processos ativos (reajuste, aditivo, ofício) do contrato em vigor
+  const situacoes = situacoesOperacionais(contract, adjustments);
+  const reajusteAtivo = situacoes.includes('Reajuste em negociação');
+  const aditivoAtivo = situacoes.some((s) => s === 'Aditivo em negociação' || s === 'Ofício em negociação');
   const currentStepIdx = Math.max(0, activeSteps.indexOf(etapaDeReferencia));
   const hasValidityDates =
     hasValidDate(contract.dataInicio) && hasValidDate(contract.dataTermino);
@@ -407,9 +429,25 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const isPreContractStage =
     contract.situacao === 'Solicitação pendente' || contract.situacao === 'Em análise';
   const emPendentes = estaEmPendentes(contract);
+  // D-119: contrato de cliente em duas etapas (pré-cadastro e cadastro complementar), no mesmo registro
+  const emDuasEtapas = usaCadastroComplementar(contract);
+  const rotuloDoCadastro = emDuasEtapas
+    ? isPreContractStage
+      ? 'Pré-cadastro'
+      : 'Editar pré-cadastro'
+    : isPreContractStage
+    ? 'Complementar dados'
+    : 'Editar';
+  const aguardaAssinatura = emDuasEtapas && contract.situacao === 'Pendente de assinatura';
+  const faltaComplementar = aguardaAssinatura && complementarPendente(contract);
+  const documentoAssinado = contract.arquivos.find((a) => a.id === contract.documentoAssinadoId);
+  const reajustePrevisto =
+    contract.periodicidadeReajuste === 'Anual' || contract.periodicidadeReajuste === 'Semestral'
+      ? proximoReajuste({ ...contract, periodicidadeReajuste: contract.periodicidadeReajuste })
+      : undefined;
   // Avançar e voltar só valem dentro do fluxo principal; interrupções (Informações pendentes,
-  // Congelado) e continuidade mudam por ações próprias.
-  const posicaoNoFluxo = activeSteps.indexOf(contract.situacao);
+  // Congelado), continuidade e reajustes ou aditivos em andamento mudam por ações próprias.
+  const posicaoNoFluxo = reajusteAtivo || aditivoAtivo ? -1 : activeSteps.indexOf(contract.situacao);
   const proximaEtapa: ContractStatus | undefined =
     posicaoNoFluxo >= 0 && !ETAPAS_SEM_AVANCO_PELO_CABECALHO.includes(contract.situacao)
       ? activeSteps[posicaoNoFluxo + 1]
@@ -503,7 +541,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               }
         }
         titulo={contract.titulo}
-        aoLadoDoTitulo={<StatusBadge status={contract.situacao} />}
+        aoLadoDoTitulo={<SituacaoDoContrato contrato={contract} />}
         descricao={
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-mono font-semibold text-foreground">{displayCode}</span>
@@ -556,8 +594,15 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             {/* Sem lista de status: cada mudança acontece pela ação do fluxo correspondente */}
             <Botao variante="contorno" onClick={() => setEditOpen(true)}>
               <Pencil />
-              <span>{isPreContractStage ? 'Complementar dados' : 'Editar'}</span>
+              <span>{rotuloDoCadastro}</span>
             </Botao>
+            {/* D-119: em "Pendente de assinatura" a ação fica no cartão do cadastro complementar, logo abaixo */}
+            {podeAbrirComplementar(contract) && !aguardaAssinatura && (
+              <Botao variante="contorno" onClick={() => setComplementarAberto(true)}>
+                <ClipboardList />
+                <span>Dados definitivos</span>
+              </Botao>
+            )}
             {podeRenegociar && (
               <Botao
                 variante="contorno"
@@ -579,7 +624,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               </Botao>
             )}
             {proximaEtapa && (
-              <Botao variante="principal" onClick={avancarEtapa}>
+              // D-119: "Vigente" só é liberado com o cadastro complementar concluído (o cartão abaixo diz o que falta)
+              <Botao
+                variante="principal"
+                onClick={avancarEtapa}
+                disabled={vigenciaBloqueada(contract, proximaEtapa)}
+              >
                 <span>
                   Avançar para {proximaEtapa}
                   {proximaEtapa === 'Em elaboração' && !contract.numero ? ' (gerar nº)' : ''}
@@ -689,8 +739,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               ? `Comercial: ${contract.responsavelComercialOrigem}`
               : 'Gestor a definir'}
           </div>
-          {/* D-108: departamento responsável pelo contrato de fornecedor */}
-          {contract.tipoParte === 'Fornecedor' && (
+          {/* D-108: departamento responsável pelo contrato de fornecedor (cliente: D-119, no cadastro complementar) */}
+          {(contract.tipoParte === 'Fornecedor' || contract.departamentoResponsavel) && (
             <div className="text-xs text-muted-foreground">
               Departamento: {contract.departamentoResponsavel || 'a definir'}
             </div>
@@ -727,6 +777,14 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         )}
       </div>
 
+      {aguardaAssinatura && (
+        <ProgressoDoComplementar
+          contract={contract}
+          onAbrir={() => setComplementarAberto(true)}
+          onVerPreCadastro={() => setActiveTab('dados')}
+        />
+      )}
+
       {/* TAB 1: RESUMO (Reference 1 layout) */}
       {activeTab === 'resumo' && (
         <div className="space-y-5">
@@ -737,7 +795,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-foreground">Status do contrato</h2>
-                <StatusBadge status={contract.situacao} />
+                <SituacaoDoContrato contrato={contract} />
               </div>
 
               <div className="pt-2 pb-1">
@@ -771,12 +829,14 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       ? 'Minuta em análise do cliente.'
                       : contract.situacao === 'Pendente de assinatura'
                       ? 'Contrato na Gestão de Contratos aguardando assinatura.'
+                      : reajusteAtivo && aditivoAtivo
+                      ? 'Reajuste e termo aditivo em andamento; o contrato segue em execução.'
+                      : reajusteAtivo
+                      ? 'Reajuste em negociação; o contrato segue em execução.'
+                      : aditivoAtivo
+                      ? 'Termo aditivo em andamento; o contrato segue em execução.'
                       : contract.situacao === 'Análise de continuidade'
                       ? 'Continuidade do contrato em análise.'
-                      : contract.situacao === 'Negociação do aditivo' ||
-                        contract.situacao === 'Aditivo em negociação' ||
-                        contract.situacao === 'Ofício em negociação'
-                      ? 'Termo aditivo em tramitação; o contrato segue em execução.'
                       : contract.situacao === 'Solicitar encerramento'
                       ? 'Negociação resultou em novo contrato; encerramento a solicitar.'
                       : contract.situacao === 'Encerrado'
@@ -1088,7 +1148,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div className="lg:col-span-2 -mb-2">
               <h2 className="text-sm font-semibold text-foreground">Cadastro contratual</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Dados preenchidos e complementados pelo Jurídico em "{isPreContractStage ? 'Complementar dados' : 'Editar'}".
+                Dados preenchidos e complementados pelo Jurídico em "{rotuloDoCadastro}"
+                {podeAbrirComplementar(contract)
+                  ? ` e, os definitivos, em "${faltaComplementar ? 'Realizar cadastro complementar' : 'Dados definitivos'}"`
+                  : ''}
+                .
               </p>
             </div>
           )}
@@ -1112,7 +1176,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <ConferenciaDeSignatarios conferencia={contract.conferenciaSignatarios} somenteLeitura />
                 {contract.conferenciaSignatarios.situacao !== 'Confirmado' && (
                   <p className="text-xs text-muted-foreground">
-                    A conferência é feita no cadastro do contrato, em "{isPreContractStage ? 'Complementar dados' : 'Editar'}".
+                    A conferência é feita no cadastro do contrato, em "{rotuloDoCadastro}".
                   </p>
                 )}
               </>
@@ -1162,6 +1226,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <dd className="font-medium text-foreground mt-0.5">
                   {contract.prazoAntecedenciaDias > 0
                     ? `${contract.prazoAntecedenciaDias} dias`
+                    : emDuasEtapas && contract.modalidadeRenovacao === 'Não renovável'
+                    ? 'Não aplicável'
                     : 'A definir'}
                 </dd>
               </div>
@@ -1179,8 +1245,74 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                     : 'Não definida'}
                 </dd>
               </div>
+              {emDuasEtapas && (
+                <>
+                  <div>
+                    <dt className="text-muted-foreground">Prazo para manifestação</dt>
+                    <dd className="font-medium text-foreground tabular-nums mt-0.5">
+                      {contract.modalidadeRenovacao === 'Não renovável'
+                        ? 'Não aplicável'
+                        : hasValidDate(contract.dataLimiteManifestacao)
+                        ? formatDateBR(contract.dataLimiteManifestacao)
+                        : 'Não definido'}
+                      {contract.responsavelRenovacao ? ` · ${contract.responsavelRenovacao}` : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Próximo reajuste</dt>
+                    <dd className="font-medium text-foreground tabular-nums mt-0.5">
+                      {reajustePrevisto
+                        ? `${formatDateBR(reajustePrevisto.data)}${reajustePrevisto.previstos === 0 ? ' (fora da vigência)' : ''}`
+                        : contract.periodicidadeReajuste === 'Sem reajuste'
+                        ? 'Não possui reajuste'
+                        : 'Não definido'}
+                    </dd>
+                  </div>
+                </>
+              )}
             </dl>
           </div>
+
+          {/* D-119: contrato de cliente — o negociado no pré-cadastro e o que o cadastro complementar define */}
+          {emDuasEtapas && (
+            <>
+              <CartaoDeDados
+                titulo="Condições negociadas"
+                dados={[
+                  ['Local de execução', contract.localExecucao],
+                  ['Prazo estimado', contract.prazoEstimadoExecucao],
+                  ['Condições de entrega', contract.prazosEntregaComercial],
+                  ['Garantias', contract.garantiasComercial],
+                  ['Responsável comercial', contract.responsavelComercialOrigem],
+                  ...(contract.referenciaComercial
+                    ? ([
+                        [
+                          'Referência comercial original',
+                          `${formatCurrency(contract.referenciaComercial.valorTotal)}${
+                            contract.referenciaComercial.principaisCondicoesPagamento
+                              ? ` · ${contract.referenciaComercial.principaisCondicoesPagamento}`
+                              : ''
+                          }`,
+                        ],
+                      ] as Array<[string, string]>)
+                    : []),
+                ]}
+              />
+              <CartaoDeDados
+                titulo="Formalização e gestão"
+                dados={[
+                  ['Data de assinatura', hasValidDate(contract.dataAssinatura) ? formatDateBR(contract.dataAssinatura) : ''],
+                  ['Documento assinado', documentoAssinado && `${documentoAssinado.nome} (${documentoAssinado.versao})`],
+                  ['Gestor operacional', contract.gestorOperacional],
+                  ['Departamento responsável', contract.departamentoResponsavel],
+                  ['Marcos de faturamento', contract.marcosFaturamento],
+                  ['Condições financeiras específicas', contract.condicoesFinanceiras],
+                  ['Execução e fiscalização', contract.condicoesExecucao],
+                  ['Observações para a gestão', contract.observacoesGestao],
+                ]}
+              />
+            </>
+          )}
 
           {/* D-91: condições de pagamento formalizadas no contrato */}
           <div className="lg:col-span-2 bg-card border border-border rounded-3xl shadow-cartao p-5 space-y-3">
@@ -1729,6 +1861,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         <div className="space-y-5">
           <div className="bg-card border border-border rounded-3xl shadow-cartao p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
+              <div className="mb-3">
+                <div className="text-xs text-muted-foreground">Situação do contrato</div>
+                <div className="mt-1">
+                  <SituacaoDoContrato contrato={contract} />
+                </div>
+              </div>
               <div className="text-xs text-muted-foreground">Decisão de continuidade atual</div>
               <div className="flex items-center gap-2.5 mt-1">
                 <StatusBadge status={contract.decisaoContinuidade} />
@@ -1792,10 +1930,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div className="px-5 py-3.5 border-b border-border">
               <h2 className="text-sm font-semibold text-foreground">Termos aditivos e tramitação</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                O aditivo é uma atualização formal deste contrato e só o altera quando a assinatura é confirmada. O
-                que vai a Contratos Pendentes (continuidade e reajuste encaminhado) é assumido lá; aqui são conduzidas
-                a análise, as pendências, a elaboração e a análise do cliente. Em Pendente de assinatura, a Gestão de
-                Contratos anexa o assinado e confirma a assinatura.
+                O aditivo é uma atualização formal deste contrato e só o altera quando a assinatura é confirmada.
+                Encaminhado ou não para Contratos Pendentes, precisa de um responsável para iniciar a análise. As ações
+                são as mesmas de Controle › Aditivos, sobre o mesmo termo, inclusive anexar o documento assinado e confirmar a
+                assinatura.
               </p>
             </div>
             {contract.aditivos.length === 0 ? (
@@ -1805,18 +1943,23 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             ) : (
               <div className="divide-y divide-border">
                 {contract.aditivos.map((ad) => {
-                  const etapas = etapasDoAditivo(ad);
-                  const idx = etapas.indexOf(ad.situacaoFormalizacao);
-                  // D-106: a condução da tramitação (ações por etapa, pendências, documentos) fica em TramitacaoDoAditivo;
-                  // a aba Reajustes só consulta e a assinatura é confirmada na Gestão de Contratos.
+                  // D-106: a condução da tramitação (etapas, ações, pendências, documentos e histórico) fica em TramitacaoDoAditivo;
+                  // a aba Reajustes só consulta. D-115: a assinatura também é concluída aqui.
                   const reajusteDeOrigem = ad.reajusteId ? adjustments.find((a) => a.id === ad.reajusteId) : undefined;
                   return (
-                    <div key={ad.id} className="p-5 space-y-3">
+                    <div
+                      key={ad.id}
+                      id={`aditivo-${ad.id}`}
+                      aria-current={ad.id === aditivoSelecionado ? 'true' : undefined}
+                      className={`p-5 space-y-3 scroll-mt-32 ${
+                        ad.id === aditivoSelecionado ? 'bg-primary/5 ring-2 ring-inset ring-primary/30' : ''
+                      }`}
+                    >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-semibold text-foreground">{ad.identificacao}</span>
-                            <StatusBadge status={ad.situacaoFormalizacao} />
+                            <SituacaoDoAditivo aditivo={ad} />
                           </div>
                           <div className="text-xs text-muted-foreground">
                             {ad.finalidade} · {ad.objeto}
@@ -1833,12 +1976,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                             <span className="font-mono">{ad.documentoVinculado}</span>
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            Iniciado em {formatDateBR(ad.dataRegistro)} por {ad.responsavel}
+                            Registrado em {formatDateBR(ad.dataRegistro)} por {ad.responsavel}
                             {ad.novaDataTermino && ad.finalidade === 'Renovação de prazo'
                               ? ` · Nova data de término prevista: ${formatDateBR(ad.novaDataTermino)}`
                               : ''}
                             {ad.novoValor ? ` · Novo valor previsto: ${formatCurrency(ad.novoValor)}` : ''}
-                            {ad.reajusteId ? ` · Encaminhamento para Pendentes: ${encaminhamentoDoAditivo(ad)}` : ''}
+                            {` · Encaminhamento para Contratos Pendentes: ${textoDoEncaminhamento(ad)}`}
                           </div>
                           {reajusteDeOrigem && (
                             <div className="text-xs text-muted-foreground">
@@ -1851,46 +1994,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                           )}
                         </div>
                       </div>
-                      {idx >= 0 && (
-                        <CaminhoDeEtapas
-                          rotulo={`Tramitação de ${ad.identificacao}`}
-                          etapas={etapas.map((etapa, i) => ({
-                            nome: etapa,
-                            estado:
-                              i < idx || (i === idx && etapa === 'Assinado')
-                                ? 'feita'
-                                : i === idx
-                                ? 'atual'
-                                : 'falta',
-                          }))}
-                        />
-                      )}
                       <TramitacaoDoAditivo
                         contract={contract}
                         aditivo={ad}
                         onIrParaReajustes={() => setActiveTab('reajustes')}
                       />
-                      {ad.situacaoFormalizacao === 'Assinado' && (
-                        <div className="p-3 bg-bom-suave/60 border border-bom/25 rounded-lg text-xs text-bom-forte">
-                          Assinado{ad.dataAssinatura ? ` em ${formatDateTimeBR(ad.dataAssinatura)}` : ''}. Alterações
-                          aplicadas ao contrato: {ad.alteracoesAplicadas || 'não registradas'}
-                        </div>
-                      )}
-                      {(ad.historico || []).length > 0 && (
-                        <div className="text-xs divide-y divide-border/60">
-                          {(ad.historico || []).map((h) => (
-                            <div key={h.id} className="py-1.5 flex flex-wrap items-baseline justify-between gap-2">
-                              <div>
-                                <span className="font-medium text-foreground">{h.acao}</span>
-                                {h.detalhe && <span className="text-muted-foreground"> — {h.detalhe}</span>}
-                              </div>
-                              <span className="text-muted-foreground/70 tabular-nums">
-                                {h.usuario} · {formatDateTimeBR(h.data)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -2141,18 +2249,16 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         editingContract={contract}
       />
 
-      <ContractFormModal
-        open={Boolean(newContractOriginId)}
-        onClose={() => setNewContractOriginId(null)}
-        defaultPartyType={contract.tipoParte}
-        presetContinuityOriginId={newContractOriginId}
+      <CadastroComplementarModal
+        open={complementarAberto}
+        onClose={() => setComplementarAberto(false)}
+        contract={contract}
       />
 
       <ContinuityAnalysisModal
         open={continuityOpen}
         onClose={() => setContinuityOpen(false)}
         contractId={contract.id}
-        onChooseNewContract={(originId) => setNewContractOriginId(originId)}
         onChooseOpenClosure={() => setClosureOpen(true)}
       />
 

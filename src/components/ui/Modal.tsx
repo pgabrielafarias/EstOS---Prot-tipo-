@@ -1,10 +1,12 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 // Janela do estOS-base (components/ui/dialog.tsx de lá): fundo `card`, cantos de 24px,
 // sombra alta, sobre o véu desfocado. No celular sobe de baixo, presa à borda inferior; a
 // partir de 640px fica no centro e cresce de 95%. Mantém a API do Modal do protótipo,
-// usada por todas as janelas.
+// usada por todas as janelas. D-113: vai para o fim do `body`, porque a animação de entrada das telas
+// (`entrada-em-cascata`) prendia a janela à altura do conteúdo, e ela sumia com a página rolada.
 interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -42,7 +44,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
       role="dialog"
@@ -76,7 +78,8 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

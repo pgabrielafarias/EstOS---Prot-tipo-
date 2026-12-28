@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
+  AddendumStatus,
   AdjustmentStatus,
   Contract,
+  ContractAddendum,
   ContractAdjustment,
   ContractObligation,
   ControlledDocument,
@@ -36,15 +38,27 @@ import { Aba, Cabecalho, SubAba } from '../layout/Cabecalho';
 import { ChecklistConfigModal } from './ChecklistConfigModal';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
 import { ContinuityAnalysisModal } from './ContinuityAnalysisModal';
-import { antesDaFormalizacao, encaminhamentoDoAditivo, estaEmPendentes } from '../../utils/situacoesDoContrato';
+import {
+  aditivoDaContinuidadeEmAndamento,
+  aditivoFinalizado,
+  aditivoSemResponsavel,
+  antesDaFormalizacao,
+  estaEmPendentes,
+  encaminhamentoDoAditivo,
+  ETAPAS_DO_ADITIVO,
+  FilaDaContinuidade,
+  filaDaContinuidade,
+} from '../../utils/situacoesDoContrato';
+import { AditivosPorContrato, PrazoDoContrato } from './AditivosPorContrato';
+import { SituacaoDoAditivo } from './SituacaoDoAditivo';
 import {
   getDocIndicatorCategory,
   grupoDaObrigacao,
   JANELA_DE_ALERTA_DIAS,
+  manifestacaoEmAberto,
   obrigacaoVencida,
   situacaoDoDocumento,
 } from '../../utils/prazosDeControle';
-import { ContractFormModal } from './ContractFormModal';
 import { ReajusteModal } from './ReajusteModal';
 import {
   motivoParaNaoIniciar,
@@ -70,6 +84,23 @@ type DocFilterType =
   | ControlledDocStatus;
 type ObrFilterType = 'Todas' | 'PendentesTodas' | ObligationStatus;
 type ContinuityStageFilter = 'Todos' | 'pendente' | 'andamento' | 'concluido';
+// D-112: indicadores da aba Aditivos; contam termos aditivos, não contratos. D-114: encaminhamento e responsabilidade
+// são lidos separadamente em cada termo; o não encaminhado que já foi assumido entra em "Não encaminhados" e em
+// "Com responsável".
+type GrupoDoAditivo = 'encaminhar' | 'assumir' | 'responsavel' | 'finalizado';
+const NO_INDICADOR: Record<GrupoDoAditivo, (a: ContractAddendum) => boolean> = {
+  encaminhar: (a) => !aditivoFinalizado(a) && encaminhamentoDoAditivo(a) !== 'Encaminhado',
+  assumir: (a) => aditivoSemResponsavel(a) && encaminhamentoDoAditivo(a) === 'Encaminhado',
+  responsavel: (a) => !aditivoFinalizado(a) && Boolean(a.assumidoPor),
+  finalizado: aditivoFinalizado,
+};
+const SITUACOES_DO_ADITIVO: AddendumStatus[] = [
+  ...ETAPAS_DO_ADITIVO.slice(0, 2),
+  'Informações pendentes',
+  'Congelado',
+  ...ETAPAS_DO_ADITIVO.slice(2),
+  'Cancelado',
+];
 type ContinuityStage = 'pendente' | 'andamento' | 'concluido';
 type CardTone = 'neutral' | 'amber' | 'blue' | 'green' | 'red';
 
@@ -85,8 +116,7 @@ function getContinuityProcessStage(c: Contract, allContracts: Contract[]): Conti
     return 'andamento';
   }
   if (c.decisaoContinuidade === 'Termo aditivo') {
-    const latestAddendum = c.aditivos[0];
-    return latestAddendum?.situacaoFormalizacao === 'Assinado' ? 'concluido' : 'andamento';
+    return aditivoDaContinuidadeEmAndamento(c.aditivos) ? 'andamento' : 'concluido';
   }
   if (c.decisaoContinuidade === 'Novo contrato') {
     const successor = allContracts.find((x) => x.contratoOrigemContinuacaoId === c.id);
@@ -158,6 +188,9 @@ export const ControlView: React.FC = () => {
   const [obrStatusFilter, setObrStatusFilter] = useState<ObrFilterType>('Todas');
   const [obrRespFilter, setObrRespFilter] = useState('Todos');
   const [contViewMode, setContViewMode] = useState<'vencimento' | 'encerramentos'>('vencimento');
+  const [aditivoGrupo, setAditivoGrupo] = useState<GrupoDoAditivo | null>(null);
+  const [aditivoSituacao, setAditivoSituacao] = useState<'Todas' | AddendumStatus>('Todas');
+  const [registrandoAditivoEm, setRegistrandoAditivoEm] = useState<string | null>(null);
   const [contOnlyDelayed, setContOnlyDelayed] = useState(false);
   const [contStageFilter, setContStageFilter] = useState<ContinuityStageFilter>('Todos');
 
@@ -184,7 +217,6 @@ export const ControlView: React.FC = () => {
     modo?: 'iniciar' | 'nova-versao';
   } | null>(null);
   const [closureContractId, setClosureContractId] = useState<string | null>(null);
-  const [newContractOriginId, setNewContractOriginId] = useState<string | null>(null);
   const [checklistConfigOpen, setChecklistConfigOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<ControlledDocument | null>(null);
   const [selectedObligation, setSelectedObligation] = useState<ContractObligation | null>(null);
@@ -211,6 +243,7 @@ export const ControlView: React.FC = () => {
           !antesDaFormalizacao(c) &&
           (c.situacao === 'Em encerramento' ||
             c.situacao === 'Encerrado' ||
+            c.decisaoContinuidade === 'Termo aditivo' ||
             hasValidDate(c.dataTermino))
       ),
     [partyContracts]
@@ -419,56 +452,90 @@ export const ControlView: React.FC = () => {
     });
   }, [partyJuridicoObligations, contracts, search, obrStatusFilter, obrRespFilter]);
 
-  // Continuity filtered contracts
-  const continuityActiveBucketsList = useMemo(() => {
+  // D-111: contratos de cada fila da Continuidade, com os filtros aplicados. "Por vencimento": sem decisão de aditivo
+  // nem de encerramento. D-112: os com decisão por termo aditivo são acompanhados na aba Aditivos do Controle.
+  const contratosDaAba = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return partyContinuityRecords.filter((c) => {
-      if (contViewMode === 'encerramentos') {
-        if (c.situacao !== 'Em encerramento' && c.situacao !== 'Encerrado') return false;
-      } else {
-        if (c.situacao === 'Encerrado' || c.situacao === 'Em encerramento') return false;
-        if (!hasValidDate(c.dataTermino)) return false;
-      }
-      if (contStageFilter !== 'Todos' && getContinuityProcessStage(c, contracts) !== contStageFilter) {
-        return false;
-      }
-      const days = hasValidDate(c.dataTermino) ? daysUntil(c.dataTermino) : 0;
-      const isDelayed =
-        days < 0 || Boolean(c.dataLimiteManifestacao && daysUntil(c.dataLimiteManifestacao) < 0);
-      if (contViewMode === 'vencimento' && contOnlyDelayed && !isDelayed) return false;
-      const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
-      return (
-        !q ||
-        c.numero.toLowerCase().includes(q) ||
-        (c.numeroSolicitacao || '').toLowerCase().includes(q) ||
-        c.titulo.toLowerCase().includes(q) ||
-        partyName.toLowerCase().includes(q)
-      );
-    });
-  }, [partyContinuityRecords, contracts, contViewMode, contStageFilter, contOnlyDelayed, search]);
+    const filtrar = (aba: FilaDaContinuidade) =>
+      partyContinuityRecords.filter((c) => {
+        if (filaDaContinuidade(c) !== aba || (aba === 'vencimento' && !hasValidDate(c.dataTermino))) return false;
+        if (contStageFilter !== 'Todos' && getContinuityProcessStage(c, contracts) !== contStageFilter) return false;
+        const days = hasValidDate(c.dataTermino) ? daysUntil(c.dataTermino) : 0;
+        const manifestacao = manifestacaoEmAberto(c);
+        const isDelayed = days < 0 || Boolean(manifestacao && daysUntil(manifestacao) < 0);
+        if (aba === 'vencimento' && contOnlyDelayed && !isDelayed) return false;
+        const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
+        return (
+          !q ||
+          c.numero.toLowerCase().includes(q) ||
+          (c.numeroSolicitacao || '').toLowerCase().includes(q) ||
+          c.titulo.toLowerCase().includes(q) ||
+          partyName.toLowerCase().includes(q)
+        );
+      });
+    return {
+      vencimento: filtrar('vencimento'),
+      aditivos: filtrar('aditivos'),
+      encerramentos: filtrar('encerramentos'),
+    };
+  }, [partyContinuityRecords, contracts, contStageFilter, contOnlyDelayed, search]);
+  const continuityActiveBucketsList = contratosDaAba[contViewMode];
+  const abasDaContinuidade: Array<{ id: 'vencimento' | 'encerramentos'; rotulo: string }> = [
+    { id: 'vencimento', rotulo: 'Por vencimento' },
+    {
+      id: 'encerramentos',
+      rotulo: `Encerramentos (${partyContracts.filter((c) => filaDaContinuidade(c) === 'encerramentos').length})`,
+    },
+  ];
+  // Com um indicador ativo, aponta os contratos correspondentes que estão nas outras abas (sem repeti-los aqui)
+  const irParaAditivos = () => navigateTo('juridico-controle', { controlPartyTab: partyTab, controlSubTab: 'aditivos' });
+  const outrasAbasComResultado = [
+    ...abasDaContinuidade.map((a) => ({
+      id: a.id as FilaDaContinuidade,
+      rotulo: a.rotulo.replace(/ \(.*/, ''),
+      abrir: () => setContViewMode(a.id),
+    })),
+    { id: 'aditivos' as FilaDaContinuidade, rotulo: 'Aditivos', abrir: irParaAditivos },
+  ].filter((a) => contStageFilter !== 'Todos' && a.id !== contViewMode && contratosDaAba[a.id].length > 0);
 
-  // Closure / closed contracts matching when a stage card filter is active in 'vencimento' mode
-  // (so clicking Em andamento or Concluídos guarantees 1:1 parity with card numbers)
-  const continuityFilteredClosureMatches = useMemo(() => {
-    if (contViewMode !== 'vencimento' || contStageFilter === 'Todos') return [];
+  // D-112: aba Aditivos. Todos os termos aditivos da parte, em qualquer situação, agrupados pelo contrato original
+  const partyAddenda = useMemo(() => partyContracts.flatMap((c) => c.aditivos), [partyContracts]);
+  const contarAditivos = (g: GrupoDoAditivo) => partyAddenda.filter(NO_INDICADOR[g]).length;
+  const gruposDeAditivos = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return partyContinuityRecords.filter((c) => {
-      if (c.situacao !== 'Em encerramento' && c.situacao !== 'Encerrado') return false;
-      if (getContinuityProcessStage(c, contracts) !== contStageFilter) return false;
-      const days = hasValidDate(c.dataTermino) ? daysUntil(c.dataTermino) : 0;
-      const isDelayed =
-        days < 0 || Boolean(c.dataLimiteManifestacao && daysUntil(c.dataLimiteManifestacao) < 0);
-      if (contOnlyDelayed && !isDelayed) return false;
-      const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
-      return (
-        !q ||
-        c.numero.toLowerCase().includes(q) ||
-        (c.numeroSolicitacao || '').toLowerCase().includes(q) ||
-        c.titulo.toLowerCase().includes(q) ||
-        partyName.toLowerCase().includes(q)
-      );
-    });
-  }, [partyContinuityRecords, contracts, contViewMode, contStageFilter, contOnlyDelayed, search]);
+    return partyContracts
+      .filter((c) => c.aditivos.length > 0)
+      .map((c) => {
+        const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
+        const doContrato = `${c.numero} ${c.numeroSolicitacao || ''} ${c.titulo} ${partyName}`.toLowerCase().includes(q);
+        // Gravados do mais recente ao mais antigo; aqui em ordem de criação (1º, 2º, 3º)
+        const aditivos = [...c.aditivos].reverse().filter((a) => {
+          if (aditivoGrupo && !NO_INDICADOR[aditivoGrupo](a)) return false;
+          // Sem responsável, "Termo aditivo pendente" ainda não é exibido como situação (só o selo de responsabilidade)
+          if (
+            aditivoSituacao !== 'Todas' &&
+            (a.situacaoFormalizacao !== aditivoSituacao ||
+              (aditivoSituacao === 'Termo aditivo pendente' && aditivoSemResponsavel(a)))
+          )
+            return false;
+          return (
+            !q ||
+            doContrato ||
+            `${a.identificacao} ${a.finalidade} ${a.objeto} ${a.assumidoPor || ''}`.toLowerCase().includes(q)
+          );
+        });
+        return { contrato: c, aditivos };
+      })
+      .filter((g) => g.aditivos.length > 0);
+  }, [partyContracts, search, aditivoGrupo, aditivoSituacao]);
+  const aditivosExibidos = gruposDeAditivos.reduce((soma, g) => soma + g.aditivos.length, 0);
+  const hasAditivoFilters = search.trim() !== '' || aditivoGrupo !== null || aditivoSituacao !== 'Todas';
+  const clearAditivoFilters = () => {
+    setSearch('');
+    setAditivoGrupo(null);
+    setAditivoSituacao('Todas');
+  };
+  const toggleAditivoCard = (g: GrupoDoAditivo) => setAditivoGrupo((prev) => (prev === g ? null : g));
 
   const bucketVencidos = continuityActiveBucketsList.filter((c) => daysUntil(c.dataTermino) < 0);
   const bucketAte30 = continuityActiveBucketsList.filter((c) => {
@@ -536,9 +603,7 @@ export const ControlView: React.FC = () => {
   };
 
   const renderContinuityCard = (c: (typeof partyContracts)[number]) => {
-    const days = daysUntil(c.dataTermino);
     const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
-    const isDelayed = days < 0;
 
     return (
       <div
@@ -553,23 +618,7 @@ export const ControlView: React.FC = () => {
           >
             {getContractDisplayCode(c)}
           </button>
-          <span
-            className={`text-xs font-semibold tabular-nums ${
-              c.situacao === 'Encerrado'
-                ? 'text-muted-foreground'
-                : isDelayed
-                ? 'text-urgente-forte'
-                : days <= 30
-                ? 'text-atencao-forte'
-                : 'text-muted-foreground'
-            }`}
-          >
-            {c.situacao === 'Encerrado'
-              ? 'Encerrado'
-              : isDelayed
-              ? `${Math.abs(days)} dias em atraso`
-              : `${days} dias p/ vencer`}
-          </span>
+          <PrazoDoContrato contrato={c} />
         </div>
 
         <div>
@@ -687,6 +736,7 @@ export const ControlView: React.FC = () => {
               [
                 ['reajustes', 'Reajustes', adjCount],
                 ['continuidade', 'Continuidade', contCount],
+                ['aditivos', 'Aditivos', partyAddenda.filter((a) => !aditivoFinalizado(a)).length],
                 ['documentos', 'Documentos Controlados', docsCount],
                 ['obrigacoes', 'Obrigações', obrJuridicoCount],
               ] as const
@@ -910,8 +960,9 @@ export const ControlView: React.FC = () => {
                               <div className="mt-1 text-[11px] text-muted-foreground">Etapa: {adj.etapa}</div>
                             )}
                             {aditivo && aditivo.situacaoFormalizacao !== 'Assinado' && (
-                              <div className="mt-1 text-[11px] text-muted-foreground">
-                                {aditivo.identificacao}: {aditivo.situacaoFormalizacao} · {encaminhamentoDoAditivo(aditivo)}
+                              <div className="mt-1 space-y-1 text-[11px] text-muted-foreground">
+                                <div>{aditivo.identificacao}:</div>
+                                <SituacaoDoAditivo aditivo={aditivo} />
                               </div>
                             )}
                           </td>
@@ -985,14 +1036,14 @@ export const ControlView: React.FC = () => {
                 Controle de Continuidade — {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
               </h2>
               <p className="text-xs text-muted-foreground">
-                Acompanhe contratos em janela de decisão e processos formais de Novo contrato, Termo aditivo ou Encerramento.
+                Acompanhe contratos em janela de decisão e processos formais de Termo aditivo ou Encerramento.
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 Exibindo{' '}
                 <strong className="text-foreground">
-                  {continuityActiveBucketsList.length + continuityFilteredClosureMatches.length}
+                  {continuityActiveBucketsList.length}
                 </strong>{' '}
                 de {contMetrics.total}
               </span>
@@ -1049,34 +1100,19 @@ export const ControlView: React.FC = () => {
           <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex p-1 bg-muted rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setContViewMode('vencimento')}
-                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-                    contViewMode === 'vencimento'
-                      ? 'bg-card text-foreground shadow-cartao'
-                      : 'text-muted-foreground'
-                  }`}
-                >
-                  Por vencimento
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setContViewMode('encerramentos')}
-                  className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
-                    contViewMode === 'encerramentos'
-                      ? 'bg-card text-foreground shadow-cartao'
-                      : 'text-muted-foreground'
-                  }`}
-                >
-                  Encerramentos (
-                  {
-                    partyContracts.filter(
-                      (c) => c.situacao === 'Em encerramento' || c.situacao === 'Encerrado'
-                    ).length
-                  }
-                  )
-                </button>
+                {abasDaContinuidade.map(({ id, rotulo }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={contViewMode === id}
+                    onClick={() => setContViewMode(id)}
+                    className={`px-3 py-1 text-xs font-medium rounded-lg transition-colors ${
+                      contViewMode === id ? 'bg-card text-foreground shadow-cartao' : 'text-muted-foreground'
+                    }`}
+                  >
+                    {rotulo}
+                  </button>
+                ))}
               </div>
               {contViewMode === 'vencimento' && (
                 <label className="inline-flex items-center gap-1.5 text-xs text-foreground ml-2 cursor-pointer">
@@ -1102,96 +1138,97 @@ export const ControlView: React.FC = () => {
             </div>
           </div>
 
+          {outrasAbasComResultado.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Com este indicador, também há contratos em{' '}
+              {outrasAbasComResultado.map((a, i) => (
+                <React.Fragment key={a.id}>
+                  {i > 0 && ' e em '}
+                  <button
+                    type="button"
+                    onClick={a.abrir}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {a.rotulo} ({contratosDaAba[a.id].length})
+                  </button>
+                </React.Fragment>
+              ))}
+              .
+            </p>
+          )}
+
           {/* 4. Listagem / faixas de vencimento existentes */}
           {contViewMode === 'vencimento' ? (
             <div className="space-y-4">
-              {(contStageFilter === 'Todos' ||
-                continuityActiveBucketsList.length > 0 ||
-                continuityFilteredClosureMatches.length === 0) && (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
-                  {/* Column 1: Vencidos */}
-                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-urgente-forte">Vencidos</span>
-                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
-                        {bucketVencidos.length}
-                      </span>
-                    </div>
-                    {bucketVencidos.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
-                        Nenhum contrato vencido
-                      </div>
-                    ) : (
-                      <div className="space-y-3">{bucketVencidos.map(renderContinuityCard)}</div>
-                    )}
-                  </div>
-
-                  {/* Column 2: Até 30 dias */}
-                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-atencao-forte">Até 30 dias</span>
-                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
-                        {bucketAte30.length}
-                      </span>
-                    </div>
-                    {bucketAte30.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
-                        Nenhum contrato nesta faixa
-                      </div>
-                    ) : (
-                      <div className="space-y-3">{bucketAte30.map(renderContinuityCard)}</div>
-                    )}
-                  </div>
-
-                  {/* Column 3: 31 a 90 dias */}
-                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-foreground">31 a 90 dias</span>
-                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
-                        {bucket31a90.length}
-                      </span>
-                    </div>
-                    {bucket31a90.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
-                        Nenhum contrato nesta faixa
-                      </div>
-                    ) : (
-                      <div className="space-y-3">{bucket31a90.map(renderContinuityCard)}</div>
-                    )}
-                  </div>
-
-                  {/* Column 4: Acima de 90 dias */}
-                  <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-bom-forte">Acima de 90 dias</span>
-                      <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
-                        {bucketAcima90.length}
-                      </span>
-                    </div>
-                    {bucketAcima90.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
-                        Nenhum contrato nesta faixa
-                      </div>
-                    ) : (
-                      <div className="space-y-3">{bucketAcima90.map(renderContinuityCard)}</div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {continuityFilteredClosureMatches.length > 0 && (
-                <div className="bg-muted/80 border border-border rounded-xl p-3.5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground">
-                      Processos de encerramento / contratos encerrados correspondentes (
-                      {continuityFilteredClosureMatches.length})
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+                {/* Column 1: Vencidos */}
+                <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-semibold text-urgente-forte">Vencidos</span>
+                    <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
+                      {bucketVencidos.length}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {continuityFilteredClosureMatches.map(renderContinuityCard)}
-                  </div>
+                  {bucketVencidos.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
+                      Nenhum contrato vencido
+                    </div>
+                  ) : (
+                    <div className="space-y-3">{bucketVencidos.map(renderContinuityCard)}</div>
+                  )}
                 </div>
-              )}
+
+                {/* Column 2: Até 30 dias */}
+                <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-semibold text-atencao-forte">Até 30 dias</span>
+                    <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
+                      {bucketAte30.length}
+                    </span>
+                  </div>
+                  {bucketAte30.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
+                      Nenhum contrato nesta faixa
+                    </div>
+                  ) : (
+                    <div className="space-y-3">{bucketAte30.map(renderContinuityCard)}</div>
+                  )}
+                </div>
+
+                {/* Column 3: 31 a 90 dias */}
+                <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-semibold text-foreground">31 a 90 dias</span>
+                    <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
+                      {bucket31a90.length}
+                    </span>
+                  </div>
+                  {bucket31a90.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
+                      Nenhum contrato nesta faixa
+                    </div>
+                  ) : (
+                    <div className="space-y-3">{bucket31a90.map(renderContinuityCard)}</div>
+                  )}
+                </div>
+
+                {/* Column 4: Acima de 90 dias */}
+                <div className="bg-muted/80 border border-border rounded-xl p-3 space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-semibold text-bom-forte">Acima de 90 dias</span>
+                    <span className="text-xs font-semibold bg-card px-2 py-0.5 rounded-md border border-border text-foreground tabular-nums">
+                      {bucketAcima90.length}
+                    </span>
+                  </div>
+                  {bucketAcima90.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground border border-dashed border-input rounded-md bg-card/60">
+                      Nenhum contrato nesta faixa
+                    </div>
+                  ) : (
+                    <div className="space-y-3">{bucketAcima90.map(renderContinuityCard)}</div>
+                  )}
+                </div>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1204,6 +1241,110 @@ export const ControlView: React.FC = () => {
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ADITIVOS (D-112) */}
+      {subTab === 'aditivos' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                Controle de Aditivos — {partyTab === 'Cliente' ? 'Clientes' : 'Fornecedores'}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Todos os termos aditivos, agrupados pelo contrato original. A situação do contrato e a de cada termo são
+                independentes. É preciso assumir a responsabilidade para iniciar a análise.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                Exibindo <strong className="text-foreground">{aditivosExibidos}</strong> de {partyAddenda.length}{' '}
+                {partyAddenda.length === 1 ? 'termo aditivo' : 'termos aditivos'}
+              </span>
+              {hasAditivoFilters && (
+                <button
+                  type="button"
+                  onClick={clearAditivoFilters}
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Limpar filtros</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <ControlKpiCard
+              title="Total de aditivos"
+              count={partyAddenda.length}
+              subtitle="Em qualquer situação"
+              tone="neutral"
+              active={aditivoGrupo === null}
+              onClick={() => setAditivoGrupo(null)}
+            />
+            <ControlKpiCard
+              title="Não encaminhados"
+              count={contarAditivos('encaminhar')}
+              subtitle="Em aberto, sem envio"
+              tone="neutral"
+              active={aditivoGrupo === 'encaminhar'}
+              onClick={() => toggleAditivoCard('encaminhar')}
+            />
+            <ControlKpiCard
+              title="Aguardando assunção"
+              count={contarAditivos('assumir')}
+              subtitle="Em Contratos Pendentes"
+              tone="amber"
+              active={aditivoGrupo === 'assumir'}
+              onClick={() => toggleAditivoCard('assumir')}
+            />
+            <ControlKpiCard
+              title="Com responsável"
+              count={contarAditivos('responsavel')}
+              subtitle="Em tratativa"
+              tone="blue"
+              active={aditivoGrupo === 'responsavel'}
+              onClick={() => toggleAditivoCard('responsavel')}
+            />
+            <ControlKpiCard
+              title="Finalizados"
+              count={contarAditivos('finalizado')}
+              subtitle="Assinados ou cancelados"
+              tone="green"
+              active={aditivoGrupo === 'finalizado'}
+              onClick={() => toggleAditivoCard('finalizado')}
+            />
+          </div>
+
+          <div className="bg-card border border-border rounded-3xl shadow-cartao p-3.5 flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[240px]">
+              <Search className="w-4 h-4 text-muted-foreground/70 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por contrato, parte, aditivo ou responsável..."
+                className="w-full pl-9 pr-3 h-10 py-2 text-sm border border-input rounded-xl"
+              />
+            </div>
+            <select
+              aria-label="Situação do termo aditivo"
+              value={aditivoSituacao}
+              onChange={(e) => setAditivoSituacao(e.target.value as 'Todas' | AddendumStatus)}
+              className="px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
+            >
+              <option value="Todas">Todas as situações</option>
+              {SITUACOES_DO_ADITIVO.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <AditivosPorContrato grupos={gruposDeAditivos} onRegistrar={setRegistrandoAditivoEm} />
         </div>
       )}
 
@@ -1637,21 +1778,31 @@ export const ControlView: React.FC = () => {
         open={Boolean(continuityContractId)}
         onClose={() => setContinuityContractId(null)}
         contractId={continuityContractId}
-        onChooseNewContract={(originId) => setNewContractOriginId(originId)}
         onChooseOpenClosure={(cid) => setClosureContractId(cid)}
+        onDecisao={(aba) => {
+          setContStageFilter('Todos');
+          setSearch('');
+          if (aba === 'encerramentos') {
+            setContViewMode(aba);
+            return;
+          }
+          clearAditivoFilters();
+          irParaAditivos();
+        }}
+      />
+
+      <ContinuityAnalysisModal
+        open={Boolean(registrandoAditivoEm)}
+        onClose={() => setRegistrandoAditivoEm(null)}
+        contractId={registrandoAditivoEm}
+        onChooseOpenClosure={(cid) => setClosureContractId(cid)}
+        inicio="aditivo"
       />
 
       <ClosureChecklistModal
         open={Boolean(closureContractId)}
         onClose={() => setClosureContractId(null)}
         contractId={closureContractId}
-      />
-
-      <ContractFormModal
-        open={Boolean(newContractOriginId)}
-        onClose={() => setNewContractOriginId(null)}
-        defaultPartyType={partyTab}
-        presetContinuityOriginId={newContractOriginId}
       />
 
       <ChecklistConfigModal

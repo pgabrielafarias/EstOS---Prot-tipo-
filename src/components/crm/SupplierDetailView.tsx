@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pencil, Truck, Users } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { formatCurrency, formatDateBR, formatDateTimeBR } from '../../utils/formatters';
+import { SituacaoDoContrato } from '../legal/SituacaoDoContrato';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
 import { Cabecalho } from '../layout/Cabecalho';
@@ -180,7 +181,7 @@ export const SupplierDetailView: React.FC<{ supplierId: string }> = ({ supplierI
                       {formatDateBR(ct.dataInicio)} a {formatDateBR(ct.dataTermino)}
                     </td>
                     <td className="py-2.5 px-4">
-                      <StatusBadge status={ct.situacao} />
+                      <SituacaoDoContrato contrato={ct} />
                     </td>
                     <td className="py-2.5 px-4 text-right">
                       <LinkDoContrato

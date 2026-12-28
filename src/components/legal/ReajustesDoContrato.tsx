@@ -24,10 +24,12 @@ import {
   versoesDoReajuste,
 } from '../../utils/reajustes';
 import {
-  aditivoAguardaAssuncao,
   aditivoEmPendentes,
+  aditivoFinalizado,
+  aditivoSemResponsavel,
   documentosDoAditivo,
   encaminhamentoDoAditivo,
+  etapaNoFluxoDoAditivo,
   etapasDoAditivo,
 } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
@@ -36,6 +38,7 @@ import { Selo } from '../ui/Selo';
 import { StatusBadge } from '../ui/StatusBadge';
 import { CaminhoDeEtapas } from '../ui/CaminhoDeEtapas';
 import { DocumentoDoReajuste } from './DocumentoDoReajuste';
+import { SituacaoDoAditivo, textoDoResponsavel } from './SituacaoDoAditivo';
 import { ReajusteModal } from './ReajusteModal';
 
 // Aba Reajustes do registro do contrato (pedido de 18/12/2026): reajustes previstos e o histórico
@@ -91,7 +94,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
     });
   const comAcaoPendente = (a: ContractAdjustment) =>
     a.situacao === 'Reajuste em negociação' ||
-    Boolean(a.aditivoId && contract.aditivos.find((ad) => ad.id === a.aditivoId)?.situacaoFormalizacao !== 'Assinado');
+    Boolean(a.aditivoId && contract.aditivos.some((ad) => ad.id === a.aditivoId && !aditivoFinalizado(ad)));
   const blocoAberto = (a: ContractAdjustment) => comAcaoPendente(a) !== blocosAlternados.has(a.id);
   const versaoAberta = (chave: string, atual: boolean) => atual !== versoesAlternadas.has(chave);
   const [iniciando, setIniciando] = useState<{
@@ -190,7 +193,8 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
   const detalhesDaVersao = (p: ContractAdjustment, chave: string, atual: boolean) => {
     const aditivo = atual && p.aditivoId ? contract.aditivos.find((ad) => ad.id === p.aditivoId) : undefined;
     const etapas = aditivo ? etapasDoAditivo(aditivo) : [];
-    const idxAditivo = aditivo ? etapas.indexOf(aditivo.situacaoFormalizacao) : -1;
+    const idxAditivo = aditivo ? etapas.indexOf(etapaNoFluxoDoAditivo(aditivo)) : -1;
+    const semResponsavel = aditivo ? aditivoSemResponsavel(aditivo) : false;
     // D-105: aqui o termo aditivo é só consulta; as etapas e a assinatura avançam na aba Continuidade e aditivos.
     // O encaminhamento para Contratos Pendentes (D-101) continua sendo decidido aqui.
     const encaminhamento = aditivo ? encaminhamentoDoAditivo(aditivo) : undefined;
@@ -301,7 +305,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
             {aditivo ? (
               <span className="inline-flex flex-wrap items-center gap-1.5">
                 {aditivo.identificacao}
-                <StatusBadge status={aditivo.situacaoFormalizacao} />
+                <SituacaoDoAditivo aditivo={aditivo} />
               </span>
             ) : p.situacao === 'Recusado' ? (
               'Não gerado (recusa)'
@@ -319,6 +323,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
               <Dado rotulo="Criação do aditivo">
                 {formatDateBR(aditivo.dataRegistro)} · {aditivo.responsavel || '—'}
               </Dado>
+              <Dado rotulo="Responsável pelo aditivo">{textoDoResponsavel(aditivo)}</Dado>
             </>
           )}
           <Dado rotulo="Encaminhamento para Pendentes">
@@ -376,7 +381,13 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
               etapas={etapas.map((etapa, i) => ({
                 nome: etapa,
                 estado:
-                  i < idxAditivo || (i === idxAditivo && etapa === 'Assinado') ? 'feita' : i === idxAditivo ? 'atual' : 'falta',
+                  i < idxAditivo || (i === idxAditivo && etapa === 'Assinado')
+                    ? 'feita'
+                    : i > idxAditivo || (semResponsavel && etapa === 'Termo aditivo pendente')
+                    ? 'falta'
+                    : aditivo.situacaoFormalizacao === 'Cancelado'
+                    ? 'parou'
+                    : 'atual',
               }))}
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -385,15 +396,17 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
                   ? 'Termo aditivo aguardando a decisão da Gestão de Contratos: encaminhar ou não para Contratos Pendentes. Depois, as etapas avançam na aba Continuidade e aditivos.'
                   : aditivo.situacaoFormalizacao === 'Assinado'
                   ? `Reajuste formalizado: termo aditivo assinado${aditivo.confirmadoPor ? ` (assinatura confirmada por ${aditivo.confirmadoPor})` : ''}; alterações aplicadas: ${aditivo.alteracoesAplicadas || 'não registradas'}`
-                  : aditivoAguardaAssuncao(aditivo)
-                  ? 'Consulta: o termo aditivo aguarda ser assumido em Contratos Pendentes; depois, as etapas avançam na aba Continuidade e aditivos.'
+                  : aditivo.situacaoFormalizacao === 'Cancelado'
+                  ? `Termo aditivo cancelado${aditivo.cancelamento ? `: ${aditivo.cancelamento.justificativa}` : ''}. Os novos valores não foram aplicados.`
+                  : semResponsavel
+                  ? 'Consulta: o termo aditivo ainda não tem responsável. Depois de assumido, as etapas avançam na aba Continuidade e aditivos ou em Controle › Aditivos.'
                   : aditivo.situacaoFormalizacao === 'Pendente de assinatura'
-                  ? 'Consulta: o termo aditivo está com a Gestão de Contratos, que anexa o documento assinado e confirma a assinatura.'
-                  : `Consulta: as etapas do termo aditivo avançam na aba Continuidade e aditivos; a assinatura é confirmada na Gestão de Contratos${
+                  ? 'Consulta: o documento assinado é anexado e a assinatura é confirmada na aba Continuidade e aditivos ou em Controle › Aditivos.'
+                  : `Consulta: as etapas do termo aditivo avançam na aba Continuidade e aditivos ou em Controle › Aditivos, até a confirmação da assinatura${
                       emPendentes ? '. Ele também aparece em Contratos Pendentes' : ''
                     }.`}
               </p>
-              {onAbrirContinuidade && encaminhamento !== 'Aguardando decisão' && aditivo.situacaoFormalizacao !== 'Assinado' && (
+              {onAbrirContinuidade && encaminhamento !== 'Aguardando decisão' && !aditivoFinalizado(aditivo) && (
                 <Botao variante="contorno" tamanho="pequeno" onClick={onAbrirContinuidade}>
                   Acompanhar em Continuidade e aditivos
                   <ArrowRight />
@@ -860,7 +873,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
         <div className="space-y-3 text-xs">
           <p className="text-muted-foreground">
             {decisao?.tipo === 'Aprovado'
-              ? 'Aceite formal: o reajuste passa a Aprovado (fim do ciclo) e gera o termo aditivo vinculado a este contrato (Termo aditivo pendente); o contrato passa a "Aditivo em negociação". Em seguida, a Gestão de Contratos decide se o encaminha para Contratos Pendentes. Os valores mudam na assinatura do termo.'
+              ? 'Aceite formal: o reajuste passa a Aprovado (fim do ciclo) e gera o termo aditivo vinculado a este contrato, que passa a "Reajuste em negociação" e "Aditivo em negociação" até a assinatura do termo. Em seguida, a Gestão de Contratos decide se o encaminha para Contratos Pendentes. Os valores mudam na assinatura do termo.'
               : 'A versão atual da proposta passa a Recusado e a recusa fica no histórico. O documento e os valores propostos são preservados; o contrato não é alterado e não há termo aditivo. A recusa encerra só esta versão: em seguida é possível gerar uma nova versão da proposta no mesmo reajuste.'}
           </p>
           <label className="block">
@@ -897,10 +910,9 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
         <div className="space-y-3 text-xs">
           <p className="text-muted-foreground">
             {encaminhando?.tipo === 'Encaminhado'
-              ? 'O termo aditivo passa a aparecer em Contratos Pendentes, vinculado a este contrato, e precisa ser assumido lá antes da análise. As etapas avançam na aba Continuidade e aditivos; em Pendente de assinatura, a Gestão de Contratos anexa o assinado e confirma a assinatura.'
-              : 'Não é gerada pendência jurídica nem assunção. O termo aditivo, os documentos e o histórico ficam neste contrato; as etapas avançam na aba Continuidade e aditivos e, em Pendente de assinatura, a Gestão de Contratos anexa o assinado e confirma a assinatura. Não equivale a aprovação, assinatura ou conclusão.'}
+              ? 'O termo aditivo passa a aparecer em Contratos Pendentes, vinculado a este contrato, e precisa ser assumido antes da análise. As etapas avançam na aba Continuidade e aditivos ou em Controle › Aditivos, até a confirmação da assinatura.'
+              : 'O termo aditivo não aparece em Contratos Pendentes e pode ser encaminhado depois. Ele, os documentos e o histórico ficam neste contrato e em Controle › Aditivos; também precisa ser assumido antes da análise. As etapas avançam na aba Continuidade e aditivos ou em Controle › Aditivos, até a confirmação da assinatura. Não equivale a aprovação, assinatura ou conclusão.'}
           </p>
-          <p className="text-muted-foreground">A decisão é definitiva.</p>
           <label className="block">
             <span className="font-medium text-foreground">Observação (opcional)</span>
             <textarea

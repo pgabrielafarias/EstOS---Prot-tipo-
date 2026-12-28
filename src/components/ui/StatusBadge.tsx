@@ -30,7 +30,6 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   Assinado: 'bom', // D-98: só no termo aditivo (o contrato não tem mais essa situação)
   Vigente: 'bom',
   'Análise de continuidade': 'marca',
-  'Negociação do aditivo': 'atencao',
   'Aditivo em negociação': 'atencao',
   'Ofício em negociação': 'atencao',
   'Termo aditivo pendente': 'atencao', // D-101: etapa inicial do termo aditivo do reajuste

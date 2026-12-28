@@ -16,6 +16,7 @@ import {
 import { vendaDoItem } from './custosDaProposta';
 import { formatCurrency, formatDateBR, getContractDisplayCode, hasValidDate, moedaDoItem, MOEDAS, totaisDoContrato } from './formatters';
 import { situacaoDaData } from './prazosDeControle';
+import { aditivoFinalizado } from './situacoesDoContrato';
 
 // Gestão de Reajustes Contratuais (pedido de 18/12/2026). O reajuste é um processo do contrato original:
 // documento (Proposta ou Ofício) → decisão do cliente → termo aditivo → assinatura → contrato atualizado.
@@ -45,6 +46,13 @@ export const reajusteEncerrado = (a: ContractAdjustment): boolean => a.situacao 
 
 /** Reajuste iniciado e ainda sem a decisão do cliente. */
 export const reajusteEmAndamento = (a: ContractAdjustment): boolean => a.situacao === 'Reajuste em negociação';
+
+/**
+ * D-116: a negociação do reajuste só termina com a formalização. Aprovado, continua em negociação enquanto o termo
+ * aditivo gerado por ele estiver em aberto; assinado ou cancelado o termo, deixa de contar (a situação Aprovado fica).
+ */
+export const reajusteEmNegociacao = (a: ContractAdjustment, c: Pick<Contract, 'aditivos'>): boolean =>
+  reajusteEmAndamento(a) || c.aditivos.some((t) => t.reajusteId === a.id && !aditivoFinalizado(t));
 
 // ---------- D-104: versões da proposta de reajuste ----------
 
@@ -117,7 +125,10 @@ export function versoesDoReajuste(a: ContractAdjustment): Array<{ versao: number
   return [...anteriores, { versao: numeroDaVersao(a), atual: true, processo: a }];
 }
 
-/** O processo só começa com o contrato Vigente (a aprovação muda a situação do contrato). */
+/**
+ * O reajuste é iniciado e aprovado com o contrato em vigor. D-116: termo aditivo em aberto não impede mais nenhum dos
+ * dois; os processos correm ao mesmo tempo.
+ */
 export const podeIniciarReajuste = (c: Pick<Contract, 'situacao'>): boolean => c.situacao === 'Vigente';
 
 /** Data prevista do reajuste (o "próximo reajuste" registrado, ou a data-base). */
@@ -136,8 +147,11 @@ export function situacaoDoReajuste(a: ContractAdjustment): AdjustmentStatus {
 
 /** Motivo que impede iniciar o reajuste agora (vazio quando pode iniciar). */
 export function motivoParaNaoIniciar(c: Contract, adjustments: ContractAdjustment[]): string {
-  if (adjustments.some((a) => a.contratoId === c.id && reajusteEmAndamento(a)))
-    return 'Há um reajuste em negociação neste contrato.';
+  const emNegociacao = adjustments.find((a) => a.contratoId === c.id && reajusteEmNegociacao(a, c));
+  if (emNegociacao)
+    return reajusteEmAndamento(emNegociacao)
+      ? 'Há um reajuste em negociação neste contrato.'
+      : `O ${nomeDaVersao(emNegociacao)} foi aprovado e aguarda a assinatura do termo aditivo.`;
   if (!podeIniciarReajuste(c)) return `O reajuste começa com o contrato Vigente (situação atual: ${c.situacao}).`;
   return '';
 }
@@ -223,7 +237,7 @@ export const identificacaoDoProximoAditivo = (c: Pick<Contract, 'aditivos'>): st
   `${c.aditivos.length + 1}º Termo Aditivo`;
 
 /** Soma meses a uma data AAAA-MM-DD, mantendo o dia quando ele existe no mês de destino. */
-function somarMeses(data: string, meses: number): string {
+export function somarMeses(data: string, meses: number): string {
   const [ano, mes, dia] = data.split('-').map(Number);
   const alvo = new Date(ano, mes - 1 + meses, 1);
   const ultimoDia = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
@@ -240,14 +254,8 @@ export const MESES_DA_PERIODICIDADE: Partial<Record<Contract['periodicidadeReaju
   Semestral: 6,
 };
 
-// Contrato já vigente (inclusive com continuidade ou aditivo em tramitação): gera e recalcula os reajustes.
-const SITUACOES_QUE_GERAM_REAJUSTES: ContractStatus[] = [
-  'Vigente',
-  'Análise de continuidade',
-  'Negociação do aditivo',
-  'Aditivo em negociação',
-  'Ofício em negociação',
-];
+// Contrato já vigente (inclusive com reajuste ou aditivo em negociação): gera e recalcula os reajustes.
+const SITUACOES_QUE_GERAM_REAJUSTES: ContractStatus[] = ['Vigente', 'Análise de continuidade'];
 // Em encerramento ou encerrado: não gera novas previsões e não mexe nas que existem.
 const SITUACOES_SEM_NOVAS_PREVISOES: ContractStatus[] = ['Solicitar encerramento', 'Em encerramento', 'Encerrado', 'Cancelado'];
 
