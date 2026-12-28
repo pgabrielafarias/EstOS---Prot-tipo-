@@ -12,12 +12,34 @@ interface DocumentosDoPreCadastroProps {
   novos: AttachmentFile[]; // entram no contrato ao salvar o pré-cadastro
   onChange: (novos: AttachmentFile[]) => void;
   usuario: string;
+  // D-120: os mesmos campos nas Demandas Jurídicas, com as categorias e os textos delas
+  categorias?: string[];
+  titulo?: string;
+  ajuda?: string;
+  exemplo?: string;
+  versaoDe?: (arquivos: AttachmentFile[], nome: string, categoria: string) => string;
+  somenteConsulta?: boolean;
 }
+
+// Pré-cadastro do contrato: a versão conta os documentos do mesmo tipo
+const versaoPorCategoria = (arquivos: AttachmentFile[], _nome: string, categoria: string) =>
+  `v${arquivos.filter((a) => a.categoria === categoria).length + 1}.0`;
 
 // D-119: documentação do pré-cadastro do contrato de cliente. Os arquivos são os mesmos da aba Arquivos do contrato
 // (anexo simulado, como nas demais telas); nenhum é obrigatório, nem a minuta do cliente.
-export const DocumentosDoPreCadastro: React.FC<DocumentosDoPreCadastroProps> = ({ vinculados, novos, onChange, usuario }) => {
-  const [categoria, setCategoria] = useState(CATEGORIAS_DO_PRE_CADASTRO[0]);
+export const DocumentosDoPreCadastro: React.FC<DocumentosDoPreCadastroProps> = ({
+  vinculados,
+  novos,
+  onChange,
+  usuario,
+  categorias = CATEGORIAS_DO_PRE_CADASTRO,
+  titulo = 'Documentação (opcional)',
+  ajuda = 'A minuta do cliente não é obrigatória: sem ela, o Jurídico elabora a minuta. Os documentos ficam na aba Arquivos do contrato.',
+  exemplo = 'Ex.: Minuta_Cliente.docx',
+  versaoDe = versaoPorCategoria,
+  somenteConsulta = false,
+}) => {
+  const [categoria, setCategoria] = useState(categorias[0]);
   const [nome, setNome] = useState('');
   const [faltaNome, setFaltaNome] = useState(false);
 
@@ -26,13 +48,12 @@ export const DocumentosDoPreCadastro: React.FC<DocumentosDoPreCadastroProps> = (
       setFaltaNome(true);
       return;
     }
-    const versao = [...vinculados, ...novos].filter((a) => a.categoria === categoria).length + 1;
     onChange([
       {
         id: `ca-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         nome: nome.trim(),
         categoria,
-        versao: `v${versao}.0`,
+        versao: versaoDe([...vinculados, ...novos], nome, categoria),
         dataUpload: REFERENCE_TODAY,
         usuario,
         tamanho: '950 KB',
@@ -47,47 +68,46 @@ export const DocumentosDoPreCadastro: React.FC<DocumentosDoPreCadastroProps> = (
   return (
     <section className="space-y-3">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
-        Documentação (opcional)
+        {titulo}
       </h3>
-      <p className="text-xs text-muted-foreground">
-        A minuta do cliente não é obrigatória: sem ela, o Jurídico elabora a minuta. Os documentos ficam na aba Arquivos do
-        contrato.
-      </p>
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-        <label className="block md:col-span-4">
-          <span className="text-xs font-medium text-foreground">Tipo de documento</span>
-          <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={CAMPO}>
-            {CATEGORIAS_DO_PRE_CADASTRO.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block md:col-span-6">
-          <span className="text-xs font-medium text-foreground">Nome do arquivo</span>
-          <input
-            type="text"
-            value={nome}
-            onChange={(e) => {
-              setNome(e.target.value);
-              setFaltaNome(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              e.preventDefault();
-              incluir();
-            }}
-            placeholder="Ex.: Minuta_Cliente.docx"
-            aria-invalid={faltaNome}
-            className={CAMPO}
-          />
-        </label>
-        <Botao variante="contorno" onClick={incluir} className="md:col-span-2">
-          <Plus />
-          Anexar
-        </Botao>
-      </div>
+      {ajuda && !somenteConsulta && <p className="text-xs text-muted-foreground">{ajuda}</p>}
+      {!somenteConsulta && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <label className="block md:col-span-4">
+            <span className="text-xs font-medium text-foreground">Tipo de documento</span>
+            <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={CAMPO}>
+              {categorias.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block md:col-span-6">
+            <span className="text-xs font-medium text-foreground">Nome do arquivo</span>
+            <input
+              type="text"
+              value={nome}
+              onChange={(e) => {
+                setNome(e.target.value);
+                setFaltaNome(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                incluir();
+              }}
+              placeholder={exemplo}
+              aria-invalid={faltaNome}
+              className={CAMPO}
+            />
+          </label>
+          <Botao variante="contorno" onClick={incluir} className="md:col-span-2">
+            <Plus />
+            Anexar
+          </Botao>
+        </div>
+      )}
       {faltaNome && (
         <p className="text-xs text-urgente-forte" role="alert">
           Informe o nome do arquivo.

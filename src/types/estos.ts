@@ -14,6 +14,7 @@ export type NavSection =
   | 'crm-propostas'
   | 'crm-atividades'
   | 'juridico-visao-geral'
+  | 'juridico-demandas'
   | 'juridico-pendentes'
   | 'juridico-contratos'
   | 'juridico-controle'
@@ -1049,6 +1050,83 @@ export interface Contract {
   aditivos: ContractAddendum[];
   processoEncerramento?: ContractClosureProcess;
   historico: HistoryLog[];
+}
+
+// ---------- D-120: Demandas Jurídicas ----------
+// Solicitações recebidas pelo Jurídico fora do fluxo de contratos. O vínculo com o contrato é só o `contratoId`:
+// os dados do contrato são lidos do registro original e a demanda nunca altera o contrato.
+
+export type TipoDeDemanda =
+  | 'Notificação'
+  | 'Solicitação de esclarecimento'
+  | 'Análise documental'
+  | 'Parecer'
+  | 'Defesa'
+  | 'Outros';
+
+export type CanalDaDemanda = 'E-mail' | 'Telefone' | 'WhatsApp' | 'Presencial' | 'Outros';
+
+export type PrioridadeDaDemanda = 'Baixa' | 'Média' | 'Alta' | 'Urgente';
+
+// D-121: fluxo sequencial Pendente → Em análise → Em tratativa → Concluída. Cancelada encerra à parte, com motivo.
+export type SituacaoDaDemanda = 'Pendente' | 'Em análise' | 'Em tratativa' | 'Concluída' | 'Cancelada';
+
+// Registros incluídos pelo Jurídico durante a tratativa, sem mudar a situação
+export type TipoDeAcompanhamento =
+  | 'Solicitação de informações'
+  | 'Aguardando retorno'
+  | 'Resposta recebida'
+  | 'Resposta encaminhada'
+  | 'Providência adotada'
+  | 'Observação interna';
+
+export interface EventoDaDemanda {
+  id: string;
+  data: string; // YYYY-MM-DD HH:mm
+  usuario: string;
+  tipo: 'Cadastro' | 'Dados' | 'Situação' | 'Responsável' | 'Documento' | TipoDeAcompanhamento;
+  acao: string;
+  detalhe?: string;
+  situacao?: SituacaoDaDemanda; // situação a que a demanda chegou neste evento
+}
+
+// Campos do cadastro. O solicitante é só referência: não precisa ter usuário no EstOS.
+export interface DadosDaDemanda {
+  assunto: string;
+  tipo: TipoDeDemanda | '';
+  descricao: string;
+  recebidaEm: string; // YYYY-MM-DD HH:mm
+  canal: CanalDaDemanda | '';
+  prioridade: PrioridadeDaDemanda | '';
+  prazo: string; // YYYY-MM-DD
+  empresa: GroupCompany | '';
+  unidade: string; // vazio quando não se aplica
+  departamento: ObligationDepartment | '';
+  solicitanteNome: string;
+  solicitanteCargo: string;
+  solicitanteContato: string; // e-mail ou telefone
+  responsavel: string;
+  contratoId: string; // vazio quando não há contrato relacionado
+}
+
+export interface ConclusaoDaDemanda {
+  solucao: string;
+  respostaEncaminhada?: string;
+  documentoFinalId?: string; // arquivo da própria demanda
+  data: string;
+  usuario: string;
+}
+
+export interface DemandaJuridica extends DadosDaDemanda {
+  id: string;
+  codigo: string; // DJ-AAAA-0000
+  situacao: SituacaoDaDemanda;
+  criadaEm: string;
+  criadaPor: string;
+  atribuidaEm: string;
+  arquivos: AttachmentFile[];
+  conclusao?: ConclusaoDaDemanda;
+  historico: EventoDaDemanda[]; // mais recente primeiro; só cresce
 }
 
 export interface UserProfile {

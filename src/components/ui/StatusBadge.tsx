@@ -51,6 +51,9 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   // Atividades do Comercial: aberta em amarelo, concluída em verde
   Aberta: 'atencao',
 
+  // Demandas Jurídicas (D-120, D-121): também usam Pendente, Em análise, Concluída e Cancelada
+  'Em tratativa': 'marca',
+
   // Reajustes, obrigações e documentos controlados. D-102: reajuste Programado, Próximo do vencimento, Vencido,
   // Reajuste em negociação, Aprovado ou Recusado.
   Programado: 'neutro',

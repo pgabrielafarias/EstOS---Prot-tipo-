@@ -1,5 +1,6 @@
 import {
   Archive,
+  BriefcaseBusiness,
   ClipboardCheck,
   ClipboardList,
   FileSignature,
@@ -61,7 +62,10 @@ export const GRUPOS_DO_MENU: GrupoDoMenu[] = [
     id: 'juridico',
     label: 'Jurídico',
     icone: Scale,
-    itens: [{ id: 'juridico-visao-geral', label: 'Visão Geral', icone: LayoutDashboard, naBarra: true }],
+    itens: [
+      { id: 'juridico-visao-geral', label: 'Visão Geral', icone: LayoutDashboard, naBarra: true },
+      { id: 'juridico-demandas', label: 'Demandas Jurídicas', icone: BriefcaseBusiness },
+    ],
     subgrupos: [
       {
         id: 'juridico-grupo-contratos',

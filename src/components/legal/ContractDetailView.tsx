@@ -74,6 +74,8 @@ import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 import { TratativasDoContrato } from './TratativasDoContrato';
 import { PendenciasDoContrato } from './PendenciasDoContrato';
+import { DemandasDoContrato } from './DemandasDoContrato';
+import { demandasDoContrato } from '../../utils/demandasJuridicas';
 import { departamentoDaPendencia } from '../../utils/pendenciasDoContrato';
 import { empresasVinculadasDoContrato, propostasDoContrato, propostasResolvidas } from '../../utils/propostasVinculadas';
 import { PropostasVinculadas } from './PropostasVinculadas';
@@ -121,7 +123,8 @@ type ContractTab =
   | 'documentos'
   | 'obrigacoes'
   | 'reajustes'
-  | 'continuidade';
+  | 'continuidade'
+  | 'demandas';
 
 // Contratos cadastrados direto no Jurídico começam em "Em elaboração"
 const CONTRACT_STEPS: ContractStatus[] = FLUXO_PRINCIPAL.filter(
@@ -203,6 +206,8 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     nav,
     navigateTo,
     podeOperarContratos,
+    podeOperarDemandas,
+    demandas,
     openProposal,
     openClient,
     openSupplier,
@@ -478,6 +483,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     { id: 'obrigacoes', label: 'Obrigações', count: contractObligations.length },
     { id: 'reajustes', label: 'Reajustes', count: contractAdjustments.length },
     { id: 'continuidade', label: 'Continuidade e aditivos', count: contract.aditivos.length },
+    // D-120: demandas jurídicas relacionadas, visíveis só para o Jurídico
+    ...(podeOperarDemandas
+      ? [{ id: 'demandas' as const, label: 'Demandas Jurídicas', count: demandasDoContrato(demandas, contract.id).length }]
+      : []),
   ];
 
   const avancarEtapa = () => {
@@ -1855,6 +1864,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       {activeTab === 'reajustes' && (
         <ReajustesDoContrato contract={contract} onAbrirContinuidade={() => setActiveTab('continuidade')} />
       )}
+
+      {/* TAB 9: DEMANDAS JURÍDICAS (D-120) */}
+      {activeTab === 'demandas' && podeOperarDemandas && <DemandasDoContrato contratoId={contract.id} />}
 
       {/* TAB 8: CONTINUIDADE E ADITIVOS */}
       {activeTab === 'continuidade' && (

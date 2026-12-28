@@ -15,6 +15,7 @@ import { ContractsListView } from './components/legal/ContractsListView';
 import { ContractDetailView } from './components/legal/ContractDetailView';
 import { ControlView } from './components/legal/ControlView';
 import { ProcessosView } from './components/legal/ProcessosView';
+import { DemandasJuridicasView } from './components/legal/DemandasJuridicasView';
 
 const WorkspaceContent: React.FC = () => {
   const { nav } = useEstOS();
@@ -50,6 +51,10 @@ const WorkspaceContent: React.FC = () => {
 
     if (nav.section === 'juridico-visao-geral') {
       return <LegalOverviewView />;
+    }
+
+    if (nav.section === 'juridico-demandas') {
+      return <DemandasJuridicasView />;
     }
 
     // Pendentes e Gestão de Contratos usam a mesma lista e o mesmo detalhe do contrato;

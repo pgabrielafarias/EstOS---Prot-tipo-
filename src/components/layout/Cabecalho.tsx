@@ -9,7 +9,8 @@ import { useIndicadorQueDesliza } from './useIndicadorQueDesliza';
 // borda a borda, grudado no topo a partir de 768px. É o único lugar do título e das
 // ações da página. Leva o ícone da tela (o do item do menu), a seta de voltar quando a
 // tela é de um registro, o título numa linha, a descrição curta, as ações à direita, o
-// botão do tema e as abas, encostadas na linha de baixo.
+// botão do tema e as abas, encostadas na linha de baixo. A partir de 768px, as abas que não
+// cabem passam para outra linha, em vez de ficarem escondidas na rolagem (D-122).
 interface CabecalhoProps {
   titulo: React.ReactNode;
   descricao?: React.ReactNode;
@@ -146,7 +147,7 @@ export const Cabecalho: React.FC<CabecalhoProps> = ({
       {(abas || subAbas) && (
         <div data-abas className="-mb-3 min-w-0">
           {abas && (
-            <FaixaDeAbas rotulo="Abas da página" className="-mx-1 gap-1">
+            <FaixaDeAbas rotulo="Abas da página" className="-mx-1 gap-1 md:flex-wrap">
               {abas}
             </FaixaDeAbas>
           )}
