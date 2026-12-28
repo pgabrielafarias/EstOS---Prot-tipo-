@@ -289,6 +289,7 @@ export interface AttachmentFile {
   categoria: string;
   versao: string;
   dataUpload: string;
+  horaUpload?: string; // D-115: HH:mm do anexo do termo aditivo (os anteriores têm só a data)
   usuario: string;
   tamanho: string;
   observacao?: string;
@@ -298,7 +299,8 @@ export interface AttachmentFile {
   tipoDocumentoDoAditivo?: TipoDoDocumentoDoAditivo;
 }
 
-export type TipoDoDocumentoDoAditivo = 'Elaborado' | 'Assinado';
+// D-113: 'Análise do cliente' é o documento anexado enquanto o termo está em Em análise do cliente
+export type TipoDoDocumentoDoAditivo = 'Elaborado' | 'Análise do cliente' | 'Assinado';
 
 export interface ProposalVersionSnapshot {
   versao: string;
@@ -424,11 +426,10 @@ export type ContractStatus =
   | 'Pendente de assinatura' // D-98: sem "Assinado"; da assinatura o contrato vai direto a "Vigente"
   | 'Vigente'
   | 'Análise de continuidade'
-  | 'Negociação do aditivo' // contrato de cliente com aditivo em tramitação
-  // Fornecedor com aditivo da continuidade em tramitação; D-101: também cliente ou fornecedor com termo
-  // aditivo de reajuste, encaminhado ou não para Pendentes
-  | 'Aditivo em negociação'
-  | 'Ofício em negociação' // contrato de fornecedor com ofício em tramitação
+  // D-116: as três negociações nunca são gravadas no contrato; vêm dos processos ativos (utils/situacaoOperacional)
+  | 'Reajuste em negociação' // do início da análise até a assinatura do termo aditivo do reajuste
+  | 'Aditivo em negociação' // do registro do termo aditivo até a assinatura
+  | 'Ofício em negociação' // o mesmo, em contrato de fornecedor com Ofício
   | 'Solicitar encerramento' // negociação resultou em novo contrato
   | 'Em encerramento'
   | 'Encerrado'
@@ -693,9 +694,14 @@ export interface ContractObligation {
 }
 
 // Pedido de 18/12/2026 (reajuste): todo termo aditivo usa as etapas do ciclo jurídico. As três primeiras
-// aparecem em Pendentes; a partir de Pendente de assinatura, o acompanhamento é na Gestão de Contratos.
+// aparecem em Pendentes. D-115: Pendente de assinatura é concluída em Controle › Aditivos ou no registro do contrato; a
+// Gestão de Contratos mostra só o alerta "Aditivo a assinar".
 // D-101: o termo aditivo do reajuste começa em "Termo aditivo pendente", aguardando a decisão de encaminhamento.
+// D-112: "Informações pendentes" e "Congelado" interrompem o fluxo, como no contrato; "Cancelado" é final.
 export type AddendumStatus =
+  | 'Informações pendentes'
+  | 'Congelado'
+  | 'Cancelado'
   | 'Termo aditivo pendente'
   | 'Em análise'
   | 'Em elaboração'
@@ -707,8 +713,9 @@ export type AddendumStatus =
 // fornecedor → escolhido entre Aditivo e Ofício.
 export type AddendumDocumentType = 'Proposta' | 'Ofício' | 'Aditivo';
 
-// D-101: decisão da Gestão de Contratos sobre o termo aditivo do reajuste (definitiva). Encaminhado: tramita em
-// Contratos Pendentes até a análise do cliente. Não encaminhado: tramita no registro do contrato, na Gestão.
+// D-112: encaminhamento do termo aditivo (continuidade e reajuste). Encaminhado: disponível em Contratos Pendentes
+// até a análise do cliente. Não encaminhado: só em Controle › Aditivos e no registro; pode ser encaminhado depois.
+// Encaminhar não atribui responsável: a assunção é outro evento e vale para os dois casos.
 export type EncaminhamentoDoAditivo = 'Aguardando decisão' | 'Encaminhado' | 'Não encaminhado';
 
 export interface ContractAddendum {
@@ -729,15 +736,31 @@ export interface ContractAddendum {
   alteracoesAplicadas?: string;
   historico?: HistoryLog[];
   reajusteId?: string; // aditivo gerado por um processo de reajuste
-  encaminhamento?: EncaminhamentoDoAditivo; // só no aditivo do reajuste; sem valor = encaminhado (dados da D-100)
+  encaminhamento?: EncaminhamentoDoAditivo; // sem valor = encaminhado (registros anteriores à decisão)
   dataEncaminhamento?: string;
   // D-106: tramitação do termo aditivo
   versaoDaProposta?: number; // versão da proposta de reajuste aprovada que gerou o termo
-  assumidoPor?: string; // quem assumiu a demanda em Contratos Pendentes
+  assumidoPor?: string; // responsável pelo termo aditivo (quem assumiu); "responsavel" é quem o registrou
   dataAssuncao?: string;
+  // D-112: interrupções e cancelamento
+  etapaAntesDaPendencia?: AddendumStatus; // etapa recuperada quando todas as pendências forem resolvidas
+  congelamentos?: CongelamentoDoAditivo[]; // mais recente primeiro
+  cancelamento?: { data: string; usuario: string; justificativa: string; etapaAnterior: AddendumStatus };
   pendencias?: PendenciaDoAditivo[]; // pendências do termo aditivo (não são as do contrato original)
   justificativas?: JustificativaDoAditivo[]; // avanço com pendências abertas e devoluções para Em elaboração
   confirmadoPor?: string; // quem confirmou a assinatura
+  dataConfirmacao?: string; // D-115: data e hora da confirmação (dataAssinatura é a data informada no documento)
+}
+
+// D-112: período em que o termo aditivo ficou congelado
+export interface CongelamentoDoAditivo {
+  id: string;
+  inicio: string;
+  iniciadoPor: string;
+  justificativa: string;
+  etapaAnterior: AddendumStatus;
+  fim?: string;
+  encerradoPor?: string;
 }
 
 // D-106: pendência registrada na análise do termo aditivo
@@ -849,6 +872,73 @@ export interface PropostaVinculada {
   vinculadaPor: string;
 }
 
+// D-119: segunda etapa do cadastro do contrato de cliente. O contrato é sempre o mesmo registro: o rascunho guarda só o
+// que foi preenchido e ainda não foi concluído; ao concluir, os dados passam para os campos do contrato.
+export interface DadosDoComplementar {
+  // Dados recuperados do pré-cadastro, atualizáveis se mudaram na negociação
+  tipoContrato: string;
+  titulo: string;
+  descricaoFormal: string;
+  escopoContratado: string;
+  localExecucao: string;
+  prazosEntregaComercial: string;
+  garantiasComercial: string;
+  responsavelJuridico: string;
+  responsavelComercialOrigem: string;
+  contratanteNome: string;
+  contratanteCnpj: string;
+  contratadaNome: string;
+  contratadaCnpj: string;
+  // Formalização e vigência
+  assinaturaConfirmada: boolean;
+  dataAssinatura: string;
+  documentoAssinadoId: string;
+  dataInicio: string;
+  dataTermino: string;
+  prazoMeses: number | null;
+  dataEficacia: string;
+  // Condições financeiras definitivas
+  valorTotal: number;
+  principaisCondicoesPagamento: string;
+  parcelasPagamento: ParcelaDoContrato[];
+  marcosFaturamento: string;
+  condicoesFinanceiras: string;
+  // Renovação e continuidade
+  renovacao: '' | 'Sim' | 'Não';
+  modalidadeRenovacao: '' | 'Automática' | 'Mediante aditivo expresso';
+  prazoAntecedenciaDias: number | null;
+  dataLimiteManifestacao: string;
+  responsavelRenovacao: string;
+  // Reajuste
+  reajuste: '' | 'Sim' | 'Não';
+  indiceReajuste: string;
+  periodicidadeReajuste: '' | 'Anual' | 'Semestral';
+  dataBaseReajuste: string;
+  // Gestão operacional
+  gestorOperacional: string;
+  departamentoResponsavel: ObligationDepartment | '';
+  condicoesExecucao: string;
+  observacoesGestao: string;
+}
+
+export interface CadastroComplementar {
+  situacao: 'Pendente' | 'Rascunho' | 'Concluído';
+  rascunho?: Partial<DadosDoComplementar>; // só o que difere do que já está no contrato
+  salvoEm?: string;
+  salvoPor?: string;
+  concluidoEm?: string;
+  concluidoPor?: string;
+}
+
+// Condições comerciais como estavam antes da primeira conclusão do cadastro complementar
+export interface ReferenciaComercial {
+  valorTotal: number;
+  principaisCondicoesPagamento: string;
+  prazosEntregaComercial?: string;
+  garantiasComercial?: string;
+  registradaEm: string;
+}
+
 export interface Contract {
   id: string;
   numero: string; // gerado automaticamente quando formalizado ('' enquanto solicitação antes de Em elaboração)
@@ -878,7 +968,7 @@ export interface Contract {
   // Identificação & Responsáveis
   responsavelJuridico: string;
   gestorOperacional: string;
-  departamentoResponsavel?: ObligationDepartment; // D-108: departamento responsável pelo contrato de fornecedor (obrigatório no cadastro)
+  departamentoResponsavel?: ObligationDepartment; // D-108: departamento responsável (fornecedor: no cadastro; cliente: no cadastro complementar, D-119)
   situacao: ContractStatus;
   // Partes e representantes
   contratanteNome: string;
@@ -902,6 +992,19 @@ export interface Contract {
   informacoesComerciaisResumo: string;
   prazosEntregaComercial?: string;
   garantiasComercial?: string;
+  // D-119: pré-cadastro do contrato de cliente
+  localExecucao?: string;
+  prazoEstimadoExecucao?: string; // estimativa comercial; o prazo definitivo vem do cadastro complementar
+  // D-119: dados definitivos do contrato de cliente, preenchidos no cadastro complementar
+  cadastroComplementar?: CadastroComplementar;
+  dataAssinatura?: string;
+  documentoAssinadoId?: string; // arquivo da aba Arquivos do contrato (sem cópia)
+  marcosFaturamento?: string;
+  condicoesFinanceiras?: string;
+  responsavelRenovacao?: string;
+  condicoesExecucao?: string;
+  observacoesGestao?: string;
+  referenciaComercial?: ReferenciaComercial;
   // Itens (usado diretamente em Fornecedor; em Cliente referencia proposta ou resumo)
   itens: CommercialItem[];
   // D-91: condições de pagamento formalizadas e cronograma de execução (independente da vigência)
@@ -919,6 +1022,10 @@ export interface Contract {
   decisaoContinuidade: ContinuityDecisionType;
   decisaoContinuidadeNota?: string;
   dataLimiteManifestacao?: string;
+  // D-112: término da vigência antes do primeiro termo aditivo que a prorrogou
+  dataTerminoOriginal?: string;
+  // D-111: data-limite já atendida pelo termo aditivo que prorrogou a vigência (não gera novo atraso)
+  manifestacaoAtendida?: string;
   // Reajuste
   indiceReajuste: string;
   periodicidadeReajuste: 'Não definido' | 'Anual' | 'Semestral' | 'Sem reajuste';

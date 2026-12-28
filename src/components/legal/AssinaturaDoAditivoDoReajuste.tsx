@@ -8,8 +8,8 @@ import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
 
 // D-105: registro da assinatura do termo aditivo de reajuste (datas de assinatura e de aplicação dos novos valores).
-// D-106: passou a ser a "Confirmar assinatura" da Gestão de Contratos, para todo termo aditivo (reajuste ou
-// continuidade). Exige o documento assinado já anexado; só a confirmação atualiza o termo e o contrato.
+// D-106: "Confirmar assinatura" de todo termo aditivo (reajuste ou continuidade). D-115: aberta em Controle › Aditivos e
+// na aba Continuidade e aditivos, não mais na Gestão de Contratos. Exige o documento assinado já anexado; só a confirmação atualiza o termo e o contrato.
 export const AssinaturaDoAditivoDoReajuste: React.FC<{
   contract: Contract;
   aditivo: ContractAddendum | null;
@@ -62,8 +62,8 @@ export const AssinaturaDoAditivoDoReajuste: React.FC<{
         <p className="text-muted-foreground">
           {aditivo?.reajusteId
             ? 'Os valores do contrato passam aos valores formalizados no termo aditivo; os anteriores ficam preservados no processo e no histórico. A data de aplicação é a data de início dos novos valores e não se confunde com a data da assinatura.'
-            : 'O contrato passa às condições formalizadas no termo aditivo (vigência e valor previstos no documento); as anteriores ficam no histórico.'}{' '}
-          O contrato volta a Vigente quando não resta outro termo aditivo em tramitação.
+            : 'O contrato passa às condições previstas no termo aditivo (vigência e valor); o que ele não altera fica como está, e as condições anteriores ficam no histórico.'}{' '}
+          Sem outro reajuste ou termo aditivo em andamento, o contrato volta a Vigente.
         </p>
         <div className="p-3 bg-muted/40 border border-border rounded-xl">
           <div className="font-medium text-foreground mb-1">Documento assinado anexado</div>

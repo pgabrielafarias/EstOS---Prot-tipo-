@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { ArrowRight, FileDiff, FilePlus2, PowerOff, SearchCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, FileDiff, PowerOff } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { AddendumDocumentType, ContractAddendum } from '../../types/estos';
 import { formatCurrency, formatDateBR, getContractDisplayCode } from '../../utils/formatters';
+import { identificacaoDoProximoAditivo } from '../../utils/reajustes';
 import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
@@ -11,19 +12,27 @@ interface ContinuityAnalysisModalProps {
   open: boolean;
   onClose: () => void;
   contractId: string | null;
-  onChooseNewContract: (originContractId: string) => void;
   onChooseOpenClosure: (contractId: string) => void;
+  // D-111: avisa a tela (Controle) para mostrar a aba em que o contrato passa a ser acompanhado
+  onDecisao?: (decisao: 'aditivos' | 'encerramentos') => void;
+  // D-112: aberta pela aba Aditivos do Controle, já no registro de outro termo aditivo do contrato
+  inicio?: 'aditivo';
 }
+
+// D-111: a decisão de continuidade tem só duas opções, Termo aditivo e Encerrar contrato (Controle e registro).
 
 export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = ({
   open,
   onClose,
   contractId,
-  onChooseNewContract,
   onChooseOpenClosure,
+  onDecisao,
+  inicio,
 }) => {
-  const { contracts, clients, createAddendum, startClosureProcess, startContinuityAnalysis } = useEstOS();
+  const { contracts, clients, createAddendum, startClosureProcess } = useEstOS();
   const [selectedPath, setSelectedPath] = useState<'none' | 'aditivo' | 'encerramento'>('none');
+  // D-112: encaminhar é uma decisão do usuário, sem opção pré-marcada
+  const [encaminhamento, setEncaminhamento] = useState<'Encaminhado' | 'Não encaminhado' | null>(null);
 
   // Addendum state
   const [identificacao, setIdentificacao] = useState('1º Termo Aditivo');
@@ -42,6 +51,9 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
   );
 
   const contract = contractId ? contracts.find((c) => c.id === contractId) : null;
+  useEffect(() => {
+    if (open && inicio === 'aditivo' && contract) abrirTermoAditivo();
+  }, [open, inicio, contractId]);
   if (!contract) return null;
 
   const codigo = getContractDisplayCode(contract);
@@ -52,12 +64,22 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
     contract.tipoParte === 'Cliente' ? (natureza === 'Pública' ? 'Ofício' : 'Proposta') : tipoFornecedor;
   const sequenciaAditivo = String(contract.aditivos.length + 1).padStart(2, '0');
   const documentoNegociacao = `${codigo}_TA_${sequenciaAditivo}_${tipoDocumento === 'Ofício' ? 'Oficio' : tipoDocumento}.pdf`;
-  const podeIniciarAnalise = contract.situacao === 'Vigente';
+
+  function abrirTermoAditivo() {
+    if (!contract) return;
+    const cod = getContractDisplayCode(contract);
+    setIdentificacao(identificacaoDoProximoAditivo(contract));
+    setObjeto(`Formalização de termo aditivo vinculado ao contrato ${cod}`);
+    setDocumentoVinculado(`${cod}_TA_${String(contract.aditivos.length + 1).padStart(2, '0')}.pdf`);
+    setEncaminhamento(null);
+    setSelectedPath('aditivo');
+  }
 
   const handleCreateAddendum = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!identificacao.trim() || !objeto.trim()) return;
+    if (!identificacao.trim() || !objeto.trim() || !encaminhamento) return;
     createAddendum(contract.id, {
+      encaminhamento,
       identificacao: identificacao.trim(),
       finalidade,
       objeto: objeto.trim(),
@@ -70,6 +92,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
     });
     setSelectedPath('none');
     onClose();
+    onDecisao?.('aditivos');
   };
 
   const handleStartClosure = (e: React.FormEvent) => {
@@ -77,6 +100,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
     startClosureProcess(contract.id, motivoEncerramento.trim());
     setSelectedPath('none');
     onClose();
+    onDecisao?.('encerramentos');
     onChooseOpenClosure(contract.id);
   };
 
@@ -89,7 +113,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
     <Modal
       open={open}
       onClose={resetAndClose}
-      title={`Análise de Continuidade — ${contract.numero}`}
+      title={`${inicio === 'aditivo' ? 'Registrar termo aditivo' : 'Análise de Continuidade'} — ${contract.numero}`}
       subtitle={`${contract.titulo} · Vencimento: ${formatDateBR(contract.dataTermino)} · Valor: ${formatCurrency(contract.valorTotal)}`}
       size="xl"
       footer={
@@ -103,59 +127,16 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
       }
     >
       <div className="space-y-5">
+        {inicio !== 'aditivo' && (
+        <>
         <p className="text-sm text-muted-foreground">
-          Selecione uma das três alternativas formais de continuidade para este contrato. O vencimento da data não encerra o contrato automaticamente.
+          Selecione uma das duas alternativas de continuidade para este contrato. O vencimento da data não encerra o contrato automaticamente.
         </p>
 
-        {podeIniciarAnalise && (
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-primary/5 border border-primary/20 rounded-xl">
-            <p className="text-xs text-foreground">
-              Situação atual: <strong>{contract.situacao}</strong>. Registre o início da análise para que o contrato
-              apareça como <strong>Análise de continuidade</strong> na Gestão de Contratos.
-            </p>
-            <button
-              type="button"
-              onClick={() => startContinuityAnalysis(contract.id)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90 shrink-0"
-            >
-              <SearchCheck className="w-3.5 h-3.5" />
-              <span>Iniciar análise de continuidade</span>
-            </button>
-          </div>
-        )}
-
-        {/* Three Alternatives */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <button
             type="button"
-            onClick={() => {
-              resetAndClose();
-              onChooseNewContract(contract.id);
-            }}
-            className="text-left p-4 bg-card border border-border rounded-xl hover:border-primary hover:bg-primary/5 transition-colors flex flex-col justify-between gap-3"
-          >
-            <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-primary">
-                <FilePlus2 className="w-4 h-4 text-primary" />
-                <span>1. Novo Contrato</span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                Inicia um novo contrato com identificação e tramitação próprias (a partir de Solicitação pendente, em Pendentes), mantendo referência e histórico do contrato anterior, que passa a Solicitar encerramento.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-              <span>Iniciar novo contrato</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setObjeto(`Formalização de termo aditivo vinculado ao contrato ${codigo}`);
-              setDocumentoVinculado(`${codigo}_TA_${sequenciaAditivo}.pdf`);
-              setSelectedPath('aditivo');
-            }}
+            onClick={abrirTermoAditivo}
             className={`text-left p-4 border rounded-xl transition-colors flex flex-col justify-between gap-3 ${
               selectedPath === 'aditivo'
                 ? 'border-primary bg-primary/5'
@@ -165,10 +146,10 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
             <div>
               <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                 <FileDiff className="w-4 h-4 text-primary" />
-                <span>2. Termo Aditivo</span>
+                <span>1. Termo aditivo</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                Abre a negociação e a tramitação de um aditivo vinculado a este contrato, que permanece na Gestão de Contratos e só é atualizado na assinatura.
+                Registra um aditivo vinculado a este contrato. Você decide se ele é encaminhado agora para análise jurídica; o contrato só é atualizado na assinatura.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
@@ -196,7 +177,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
             <div>
               <div className="flex items-center gap-2 text-sm font-semibold text-atencao-forte">
                 <PowerOff className="w-4 h-4 text-atencao-forte" />
-                <span>3. Encerramento</span>
+                <span>2. Encerrar contrato</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
                 Inicia o processo formal de encerramento com checklist parametrizável. O contrato não é encerrado imediatamente.
@@ -209,6 +190,9 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
           </button>
         </div>
 
+        </>
+        )}
+
         {/* Sub-form: Termo Aditivo */}
         {selectedPath === 'aditivo' && (
           <form
@@ -216,13 +200,11 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
             className="p-4 bg-muted/50 border border-border rounded-xl space-y-3.5"
           >
             <h3 className="text-sm font-semibold text-foreground">
-              Iniciar negociação de Termo Aditivo (Contrato de origem: {codigo})
+              Registrar Termo Aditivo (Contrato de origem: {codigo})
             </h3>
             <p className="text-xs text-muted-foreground">
-              A tramitação começa em <strong>Termo aditivo pendente</strong>, em Contratos Pendentes, onde a demanda é
-              assumida; segue Em análise, Em elaboração e Em análise do cliente (na aba Continuidade e aditivos),
-              Pendente de assinatura (com a Gestão de Contratos) e Assinado, sempre no próprio contrato. Prazo e valor só
-              são alterados no contrato quando a assinatura for confirmada.
+              O registro não atribui responsável nem inicia a análise: para isso, alguém precisa assumir a
+              responsabilidade pelo termo. Prazo e valor só são alterados no contrato quando a assinatura for confirmada.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <label className="block">
@@ -318,12 +300,52 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 />
               </label>
             </div>
+            <fieldset>
+              <legend className="text-xs font-medium text-foreground">Encaminhar para análise jurídica? *</legend>
+              <div className="mt-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(
+                  [
+                    [
+                      'Encaminhado',
+                      'Encaminhar para análise jurídica',
+                      'O termo vai para Contratos Pendentes e aguarda alguém assumir a responsabilidade.',
+                    ],
+                    [
+                      'Não encaminhado',
+                      'Não encaminhar neste momento',
+                      'O termo fica em Controle › Aditivos e no registro do contrato. Pode ser assumido ou encaminhado depois.',
+                    ],
+                  ] as const
+                ).map(([valor, titulo, texto]) => (
+                  <label
+                    key={valor}
+                    className={`flex items-start gap-2 p-3 border rounded-xl cursor-pointer ${
+                      encaminhamento === valor ? 'border-primary bg-primary/5' : 'bg-card border-border hover:border-primary'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="encaminhamento-do-aditivo"
+                      value={valor}
+                      checked={encaminhamento === valor}
+                      onChange={() => setEncaminhamento(valor)}
+                      required
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="block text-xs font-medium text-foreground">{titulo}</span>
+                      <span className="block text-xs text-muted-foreground">{texto}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="flex justify-end gap-2">
               <button
                 type="submit"
                 className="px-4 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
               >
-                Iniciar tramitação do aditivo
+                Registrar termo aditivo
               </button>
             </div>
           </form>

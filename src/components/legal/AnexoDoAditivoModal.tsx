@@ -3,16 +3,17 @@ import { FilePlus2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { Contract, ContractAddendum, TipoDoDocumentoDoAditivo } from '../../types/estos';
 import { formatDateBR, getContractDisplayCode } from '../../utils/formatters';
-import { documentosDoAditivo } from '../../utils/situacoesDoContrato';
+import { documentosDoAditivo, TIPOS_DE_DOCUMENTO_DO_ADITIVO } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
 
-// D-106: anexo do documento do termo aditivo, elaborado (Em elaboração, aba Continuidade e aditivos) ou assinado
-// (Pendente de assinatura, Gestão de Contratos). Arquivo simulado, como os demais anexos do protótipo: entra na aba
-// Arquivos do contrato vinculado ao termo, com versão; as versões anteriores ficam preservadas.
+// D-106: anexo do documento do termo aditivo, elaborado (Em elaboração, aba Continuidade e aditivos), da análise do
+// cliente (D-113, na etapa de mesmo nome) ou assinado (Pendente de assinatura). Arquivo simulado, como os demais anexos
+// do protótipo: entra na aba Arquivos do contrato vinculado ao termo, com versão; as versões anteriores ficam preservadas.
 const nomeSugerido = (aditivo: ContractAddendum, tipo: TipoDoDocumentoDoAditivo, anteriores: number) => {
   const base = aditivo.documentoVinculado.replace(/\.pdf$/i, '');
   if (tipo === 'Assinado') return `${base}_Assinado${anteriores > 0 ? `_V${anteriores + 1}` : ''}.pdf`;
+  if (tipo === 'Análise do cliente') return `${base}_Analise_Cliente${anteriores > 0 ? `_V${anteriores + 1}` : ''}.pdf`;
   return anteriores > 0 ? `${base}_V${anteriores + 1}.pdf` : `${base}.pdf`;
 };
 
@@ -49,7 +50,13 @@ export const AnexoDoAditivoModal: React.FC<{
     <Modal
       open={Boolean(aditivo)}
       onClose={onClose}
-      title={tipo === 'Elaborado' ? 'Anexar documento do termo aditivo' : 'Anexar termo aditivo assinado'}
+      title={
+        tipo === 'Elaborado'
+          ? 'Anexar documento do termo aditivo'
+          : tipo === 'Assinado'
+          ? 'Anexar documento assinado'
+          : 'Anexar documento da análise do cliente'
+      }
       subtitle={`${getContractDisplayCode(contract)} · ${aditivo?.identificacao || ''}`}
       size="md"
       footer={
@@ -68,12 +75,14 @@ export const AnexoDoAditivoModal: React.FC<{
         <p className="text-muted-foreground">
           {tipo === 'Elaborado'
             ? 'O documento fica vinculado a este termo aditivo e aparece também na aba Arquivos do contrato. Uma nova versão não substitui a anterior.'
-            : 'Versão assinada do termo aditivo. Fica vinculada ao termo e aparece na aba Arquivos do contrato, sem substituir o documento elaborado. A assinatura só é efetivada em "Confirmar assinatura".'}
+            : tipo === 'Análise do cliente'
+            ? `${TIPOS_DE_DOCUMENTO_DO_ADITIVO[tipo].nome}: fica vinculado a este termo aditivo e aparece também na aba Arquivos do contrato. Não substitui o documento elaborado nem muda a etapa.`
+            : 'Versão assinada do termo aditivo. Fica vinculada ao termo e aparece na aba Arquivos do contrato, sem substituir o documento elaborado. O termo continua em Pendente de assinatura até "Confirmar assinatura".'}
         </p>
         {anteriores.length > 0 && (
           <div className="p-3 bg-muted/40 border border-border rounded-xl">
             <div className="font-medium text-foreground mb-1">
-              {tipo === 'Elaborado' ? 'Versões anteriores (preservadas)' : 'Já anexado'}
+              {tipo === 'Assinado' ? 'Já anexado' : 'Versões anteriores (preservadas)'}
             </div>
             {anteriores.map((f) => (
               <div key={f.id} className="text-muted-foreground">

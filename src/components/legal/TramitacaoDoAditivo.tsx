@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, FilePlus2, Pencil, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Check, FilePlus2, Pencil, Play, Plus, Send, Snowflake, UserCheck } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
   CategoriaDaPendenciaDoAditivo,
@@ -7,23 +7,35 @@ import {
   ContractAddendum,
   DadosDaPendenciaDoAditivo,
   PendenciaDoAditivo,
+  TipoDoDocumentoDoAditivo,
 } from '../../types/estos';
 import { formatDateBR, formatDateTimeBR } from '../../utils/formatters';
+import { documentoAssinadoDoAditivo } from '../../utils/formalizacaoDoAditivo';
 import {
   aditivoAguardaAssuncao,
+  aditivoFinalizado,
+  aditivoSemResponsavel,
   documentosDoAditivo,
   encaminhamentoDoAditivo,
+  ETAPAS_DO_ADITIVO_EM_PENDENTES,
+  etapaNoFluxoDoAditivo,
+  etapasDoAditivo,
   pendenciasAbertasDoAditivo,
+  podeEncaminharDepois,
   proximaEtapaDoAditivo,
 } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
+import { CaminhoDeEtapas } from '../ui/CaminhoDeEtapas';
 import { Selo } from '../ui/Selo';
+import { AcoesDeAssinaturaDoAditivo } from './AcoesDeAssinaturaDoAditivo';
 import { AnexoDoAditivoModal } from './AnexoDoAditivoModal';
+import { DocumentosDoAditivo } from './DocumentosDoAditivo';
 
-// D-106: condução do termo aditivo na aba Continuidade e aditivos (tramitação jurídica): Em análise (pendências do
-// termo), Em elaboração (documento anexado) e Em análise do cliente (devolução ou avanço). Em Pendente de assinatura
-// o termo passa à Gestão de Contratos e aqui fica só a consulta.
+// D-106: condução do termo aditivo (tramitação jurídica): Em análise (pendências do termo), Em elaboração (documento
+// anexado) e Em análise do cliente (devolução ou avanço). D-115: em Pendente de assinatura, anexar o assinado e confirmar
+// a assinatura também são feitos aqui. D-112: o mesmo componente no registro do contrato e em Controle › Aditivos, com
+// encaminhamento, assunção, interrupções, cancelamento, linha de etapas e histórico.
 
 const CATEGORIAS: CategoriaDaPendenciaDoAditivo[] = [
   'Informações comerciais incompletas',
@@ -33,10 +45,32 @@ const CATEGORIAS: CategoriaDaPendenciaDoAditivo[] = [
   'Informações contratuais inconsistentes',
   'Outros',
 ];
-const ETAPAS_COM_PENDENCIAS = ['Em análise', 'Em elaboração', 'Em análise do cliente'];
 const CAMPO = 'mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card';
 const MENSAGEM_PENDENCIAS =
   'Existem pendências em aberto vinculadas a este termo aditivo. Resolva as pendências antes de avançar ou registre uma justificativa para continuar a tramitação.';
+
+// Ações que pedem justificativa obrigatória
+type AcaoJustificada = 'devolver' | 'congelar' | 'cancelar';
+const TEXTOS_DA_ACAO: Record<AcaoJustificada, { titulo: string; explicacao: string; rotulo: string }> = {
+  devolver: {
+    titulo: 'Retornar para Em elaboração',
+    explicacao:
+      'Use quando o cliente pedir alterações ou correções. O documento enviado fica preservado e uma nova versão pode ser anexada em Em elaboração.',
+    rotulo: 'Justificativa ou observação da devolução (obrigatória)',
+  },
+  congelar: {
+    titulo: 'Congelar termo aditivo',
+    explicacao:
+      'O termo fica parado na etapa em que está, sem avanço nem tratamento de pendências, até ser retomado. O contrato original não é congelado.',
+    rotulo: 'Justificativa do congelamento (obrigatória)',
+  },
+  cancelar: {
+    titulo: 'Cancelar termo aditivo',
+    explicacao:
+      'O cancelamento é definitivo: o termo não pode ser retomado. Ele, os documentos e o histórico continuam disponíveis para consulta, e o contrato original não é alterado pelo termo.',
+    rotulo: 'Justificativa do cancelamento (obrigatória)',
+  },
+};
 
 const Erro: React.FC<{ texto: string }> = ({ texto }) =>
   texto ? (
@@ -57,6 +91,12 @@ export const TramitacaoDoAditivo: React.FC<{
     atualizarPendenciaDoAditivo,
     resolverPendenciaDoAditivo,
     retornarAditivoParaElaboracao,
+    podeOperarContratos,
+    assumirAditivo,
+    congelarAditivo,
+    retomarAditivo,
+    cancelarAditivo,
+    decidirEncaminhamentoDoAditivo,
   } = useEstOS();
   const etapa = aditivo.situacaoFormalizacao;
   const proxima = proximaEtapaDoAditivo(aditivo);
@@ -64,9 +104,17 @@ export const TramitacaoDoAditivo: React.FC<{
   const pendencias = aditivo.pendencias || [];
   const abertas = pendenciasAbertasDoAditivo(aditivo);
   const elaborados = documentosDoAditivo(contract, aditivo.id, 'Elaborado');
-  const assinados = documentosDoAditivo(contract, aditivo.id, 'Assinado');
+  const daAnaliseDoCliente = documentosDoAditivo(contract, aditivo.id, 'Análise do cliente');
   const justificativas = aditivo.justificativas || [];
-  const podeRegistrarPendencia = ETAPAS_COM_PENDENCIAS.includes(etapa);
+  // D-112: sem responsável, só assumir, encaminhar ou cancelar; congelado, só retomar ou cancelar
+  const semResponsavel = aditivoSemResponsavel(aditivo);
+  const conduz = podeOperarContratos && !semResponsavel;
+  const emTratativa = ETAPAS_DO_ADITIVO_EM_PENDENTES.includes(etapa) || etapa === 'Informações pendentes';
+  const podeRegistrarPendencia = conduz && emTratativa;
+  const congelamento = etapa === 'Congelado' ? aditivo.congelamentos?.[0] : undefined;
+  const interrompidoNaAnalise = etapa === 'Informações pendentes' && aditivo.etapaAntesDaPendencia === 'Em análise';
+  const etapas = etapasDoAditivo(aditivo);
+  const idx = etapas.indexOf(etapaNoFluxoDoAditivo(aditivo));
 
   // Pendência: cadastro e edição na mesma janela
   const [pendencia, setPendencia] = useState<{ id?: string; dados: DadosDaPendenciaDoAditivo } | null>(null);
@@ -77,8 +125,10 @@ export const TramitacaoDoAditivo: React.FC<{
   const [bloqueio, setBloqueio] = useState<'aviso' | 'justificativa' | null>(null);
   const [justificativa, setJustificativa] = useState('');
   const [erroJustificativa, setErroJustificativa] = useState('');
-  const [devolvendo, setDevolvendo] = useState(false);
-  const [anexando, setAnexando] = useState(false);
+  const [acao, setAcao] = useState<AcaoJustificada | null>(null);
+  const [encaminhando, setEncaminhando] = useState(false);
+  const [notaDoEncaminhamento, setNotaDoEncaminhamento] = useState('');
+  const [anexando, setAnexando] = useState<TipoDoDocumentoDoAditivo | null>(null);
 
   const abrirPendencia = (p?: PendenciaDoAditivo) => {
     setPendencia({
@@ -132,28 +182,50 @@ export const TramitacaoDoAditivo: React.FC<{
     advanceAddendum(contract.id, aditivo.id, 'Em elaboração', justificativa);
     setBloqueio(null);
   };
-  const confirmarDevolucao = () => {
-    const erro = retornarAditivoParaElaboracao(contract.id, aditivo.id, justificativa);
+  const abrirAcao = (tipo: AcaoJustificada) => {
+    setAcao(tipo);
+    setJustificativa('');
+    setErroJustificativa('');
+  };
+  const confirmarAcao = () => {
+    if (!acao) return;
+    const executar = { devolver: retornarAditivoParaElaboracao, congelar: congelarAditivo, cancelar: cancelarAditivo }[acao];
+    const erro = executar(contract.id, aditivo.id, justificativa);
     if (erro) {
       setErroJustificativa(erro);
       return;
     }
-    setDevolvendo(false);
+    setAcao(null);
+  };
+  const confirmarEncaminhamento = () => {
+    decidirEncaminhamentoDoAditivo(contract.id, aditivo.id, 'Encaminhado', notaDoEncaminhamento);
+    setEncaminhando(false);
+    setNotaDoEncaminhamento('');
   };
 
   // Situação da tramitação, em uma linha, e as ações da etapa
   const aguardaDecisao = encaminhamento === 'Aguardando decisão';
   const situacaoDaTramitacao =
-    etapa === 'Termo aditivo pendente'
-      ? aguardaDecisao
-        ? 'Aguardando a decisão de encaminhamento, na aba Reajustes.'
-        : aditivoAguardaAssuncao(aditivo)
-        ? 'Aguardando ser assumido em Contratos Pendentes para iniciar a análise.'
-        : 'Não encaminhado para Contratos Pendentes: sem assunção; a análise começa aqui.'
+    aguardaDecisao && semResponsavel
+      ? 'Aguardando a decisão de encaminhamento, na aba Reajustes do contrato.'
+      : semResponsavel
+      ? 'Sem responsável: assuma a responsabilidade para liberar a análise e as próximas etapas.'
+      : etapa === 'Cancelado'
+      ? `Cancelado${aditivo.cancelamento ? ` em ${formatDateTimeBR(aditivo.cancelamento.data)} por ${aditivo.cancelamento.usuario} · ${aditivo.cancelamento.justificativa}` : ''}.`
+      : etapa === 'Congelado'
+      ? `Congelado${congelamento ? ` em ${formatDateTimeBR(congelamento.inicio)} por ${congelamento.iniciadoPor} (estava em ${congelamento.etapaAnterior}) · ${congelamento.justificativa}` : ''}`
+      : etapa === 'Informações pendentes'
+      ? `Fluxo interrompido: resolvidas as pendências, o termo volta para ${aditivo.etapaAntesDaPendencia ?? 'Em análise'}.`
+      : etapa === 'Termo aditivo pendente'
+      ? 'Responsabilidade assumida: a análise já pode ser iniciada.'
       : etapa === 'Pendente de assinatura'
-      ? 'Com a Gestão de Contratos: anexar o termo aditivo assinado e confirmar a assinatura, na tela Gestão de Contratos. Aqui, só consulta.'
+      ? documentoAssinadoDoAditivo(contract, aditivo.id)
+        ? 'Documento assinado anexado: falta confirmar a assinatura para o termo passar a Assinado e atualizar o contrato.'
+        : 'Anexe o documento assinado para liberar a confirmação da assinatura.'
       : etapa === 'Assinado'
       ? `Assinatura confirmada${aditivo.confirmadoPor ? ` por ${aditivo.confirmadoPor}` : ''}${
+          aditivo.dataConfirmacao ? ` em ${formatDateTimeBR(aditivo.dataConfirmacao)}` : ''
+        }${
           aditivo.dataAssinatura ? ` · assinado em ${formatDateBR(aditivo.dataAssinatura.slice(0, 10))}` : ''
         }.`
       : etapa === 'Em elaboração' && elaborados.length === 0
@@ -162,26 +234,86 @@ export const TramitacaoDoAditivo: React.FC<{
 
   return (
     <div className="space-y-3">
+      {idx >= 0 && (
+        <CaminhoDeEtapas
+          rotulo={`Tramitação de ${aditivo.identificacao}`}
+          etapas={etapas.map((nome, i) => ({
+            nome,
+            estado:
+              i < idx || etapa === 'Assinado'
+                ? 'feita'
+                : i > idx || (semResponsavel && etapa === 'Termo aditivo pendente')
+                ? 'falta'
+                : etapa === 'Cancelado'
+                ? 'parou'
+                : 'atual',
+          }))}
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-muted-foreground space-y-0.5">
           {aditivo.assumidoPor && (
             <div>
-              Assumido por <strong className="font-medium text-foreground">{aditivo.assumidoPor}</strong>
-              {aditivo.dataAssuncao ? ` em ${formatDateTimeBR(aditivo.dataAssuncao)}` : ''}
+              Responsável pelo termo aditivo: <strong className="font-medium text-foreground">{aditivo.assumidoPor}</strong>
+              {aditivo.dataAssuncao ? ` · assumido em ${formatDateTimeBR(aditivo.dataAssuncao)}` : ''}
             </div>
           )}
           {situacaoDaTramitacao && <div>{situacaoDaTramitacao}</div>}
         </div>
         <div className="flex flex-wrap gap-2">
-          {etapa === 'Termo aditivo pendente' && aguardaDecisao && (
+          {podeOperarContratos && !aditivoFinalizado(aditivo) && (
+            <Botao variante="excluir" tamanho="pequeno" onClick={() => abrirAcao('cancelar')}>
+              <Ban />
+              Cancelar termo
+            </Botao>
+          )}
+          {podeRegistrarPendencia && (
+            <Botao variante="contorno" tamanho="pequeno" onClick={() => abrirAcao('congelar')}>
+              <Snowflake />
+              Congelar
+            </Botao>
+          )}
+          {podeOperarContratos && podeEncaminharDepois(aditivo) && (
+            <Botao variante="contorno" tamanho="pequeno" onClick={() => setEncaminhando(true)}>
+              <Send />
+              Encaminhar para Contratos Pendentes
+            </Botao>
+          )}
+          {podeOperarContratos && aditivoAguardaAssuncao(aditivo) && (
+            <Botao variante="principal" tamanho="pequeno" onClick={() => assumirAditivo(contract.id, aditivo.id)}>
+              <UserCheck />
+              Assumir responsabilidade
+            </Botao>
+          )}
+          {conduz && etapa === 'Congelado' && (
+            <Botao variante="principal" tamanho="pequeno" onClick={() => retomarAditivo(contract.id, aditivo.id)}>
+              <Play />
+              Retomar
+            </Botao>
+          )}
+          {podeOperarContratos && semResponsavel && aguardaDecisao && (
             <Botao variante="contorno" tamanho="pequeno" onClick={onIrParaReajustes}>
               Decidir o encaminhamento na aba Reajustes
               <ArrowRight />
             </Botao>
           )}
-          {etapa === 'Termo aditivo pendente' && !aguardaDecisao && !aditivoAguardaAssuncao(aditivo) && (
+          {conduz && etapa === 'Termo aditivo pendente' && (
             <Botao variante="principal" tamanho="pequeno" onClick={avancar}>
-              Avançar para Em análise
+              Iniciar análise
+              <ArrowRight />
+            </Botao>
+          )}
+          {conduz && interrompidoNaAnalise && (
+            <Botao
+              variante="contorno"
+              tamanho="pequeno"
+              onClick={() => {
+                setBloqueio('aviso');
+                setJustificativa('');
+                setErroJustificativa('');
+              }}
+            >
+              Avançar com justificativa
               <ArrowRight />
             </Botao>
           )}
@@ -191,27 +323,26 @@ export const TramitacaoDoAditivo: React.FC<{
               Registrar pendência
             </Botao>
           )}
-          {etapa === 'Em elaboração' && (
-            <Botao variante={elaborados.length > 0 ? 'contorno' : 'principal'} tamanho="pequeno" onClick={() => setAnexando(true)}>
+          {conduz && etapa === 'Em elaboração' && (
+            <Botao variante={elaborados.length > 0 ? 'contorno' : 'principal'} tamanho="pequeno" onClick={() => setAnexando('Elaborado')}>
               <FilePlus2 />
               {elaborados.length > 0 ? 'Anexar nova versão' : 'Anexar documento'}
             </Botao>
           )}
-          {etapa === 'Em análise do cliente' && (
-            <Botao
-              variante="contorno"
-              tamanho="pequeno"
-              onClick={() => {
-                setDevolvendo(true);
-                setJustificativa('');
-                setErroJustificativa('');
-              }}
-            >
+          {conduz && etapa === 'Em análise do cliente' && (
+            <Botao variante="contorno" tamanho="pequeno" onClick={() => setAnexando('Análise do cliente')}>
+              <FilePlus2 />
+              {daAnaliseDoCliente.length > 0 ? 'Anexar nova versão' : 'Anexar documento'}
+            </Botao>
+          )}
+          {conduz && etapa === 'Em análise do cliente' && (
+            <Botao variante="contorno" tamanho="pequeno" onClick={() => abrirAcao('devolver')}>
               <ArrowLeft />
               Retornar para Em elaboração
             </Botao>
           )}
-          {proxima && ['Em análise', 'Em elaboração', 'Em análise do cliente'].includes(etapa) && (
+          <AcoesDeAssinaturaDoAditivo contract={contract} aditivo={aditivo} />
+          {conduz && proxima && ETAPAS_DO_ADITIVO_EM_PENDENTES.includes(etapa) && (
             <Botao
               variante="principal"
               tamanho="pequeno"
@@ -258,7 +389,7 @@ export const TramitacaoDoAditivo: React.FC<{
                     </div>
                     {p.observacoes && <div className="text-muted-foreground">Observações: {p.observacoes}</div>}
                   </div>
-                  {p.situacao === 'Aberta' && etapa !== 'Assinado' && (
+                  {p.situacao === 'Aberta' && conduz && !aditivoFinalizado(aditivo) && etapa !== 'Congelado' && (
                     <div className="flex gap-2">
                       <Botao variante="contorno" tamanho="pequeno" onClick={() => abrirPendencia(p)}>
                         <Pencil />
@@ -284,27 +415,7 @@ export const TramitacaoDoAditivo: React.FC<{
         </div>
       )}
 
-      {(elaborados.length > 0 || assinados.length > 0) && (
-        <div className="text-xs">
-          <div className="font-medium text-foreground mb-1">Documentos do termo aditivo (também na aba Arquivos do contrato)</div>
-          <div className="divide-y divide-border/60">
-            {[...assinados, ...elaborados].map((f) => (
-              <div key={f.id} className="py-1.5 flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <span className="font-mono text-foreground">{f.nome}</span>
-                  <span className="text-muted-foreground">
-                    {' '}
-                    · {f.tipoDocumentoDoAditivo === 'Assinado' ? 'assinado' : 'elaborado'} · {f.versao}
-                  </span>
-                </div>
-                <span className="text-muted-foreground/70 tabular-nums">
-                  {f.usuario} · {formatDateBR(f.dataUpload)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <DocumentosDoAditivo contract={contract} aditivo={aditivo} />
 
       {justificativas.length > 0 && (
         <div className="text-xs">
@@ -325,6 +436,67 @@ export const TramitacaoDoAditivo: React.FC<{
           </div>
         </div>
       )}
+
+      {etapa === 'Assinado' && (
+        <div className="p-3 bg-bom-suave/60 border border-bom/25 rounded-lg text-xs text-bom-forte">
+          Assinado{aditivo.dataAssinatura ? ` em ${formatDateTimeBR(aditivo.dataAssinatura)}` : ''}. Alterações aplicadas ao
+          contrato: {aditivo.alteracoesAplicadas || 'não registradas'}
+        </div>
+      )}
+
+      {(aditivo.historico || []).length > 0 && (
+        <div className="text-xs">
+          <div className="font-medium text-foreground mb-1">Histórico do termo aditivo</div>
+          <div className="divide-y divide-border/60">
+            {(aditivo.historico || []).map((h) => (
+              <div key={h.id} className="py-1.5 flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <span className="font-medium text-foreground">{h.acao}</span>
+                  {h.detalhe && <span className="text-muted-foreground"> — {h.detalhe}</span>}
+                </div>
+                <span className="text-muted-foreground/70 tabular-nums">
+                  {h.usuario} · {formatDateTimeBR(h.data)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <Modal
+        open={encaminhando}
+        onClose={() => setEncaminhando(false)}
+        title="Encaminhar para Contratos Pendentes"
+        subtitle={aditivo.identificacao}
+        size="md"
+        footer={
+          <>
+            <Botao variante="contorno" onClick={() => setEncaminhando(false)}>
+              Cancelar
+            </Botao>
+            <Botao variante="principal" onClick={confirmarEncaminhamento}>
+              <Send />
+              Encaminhar
+            </Botao>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <p className="text-muted-foreground">
+            O mesmo termo aditivo passa a aparecer também em Contratos Pendentes. Situação, responsável e histórico não mudam;
+            sem responsável, ele continua aguardando assunção.
+          </p>
+          <label className="block">
+            <span className="font-medium text-foreground">Observação (opcional)</span>
+            <textarea
+              value={notaDoEncaminhamento}
+              onChange={(e) => setNotaDoEncaminhamento(e.target.value)}
+              rows={3}
+              className={CAMPO}
+            />
+          </label>
+        </div>
+      </Modal>
 
       <Modal
         open={Boolean(pendencia)}
@@ -494,30 +666,26 @@ export const TramitacaoDoAditivo: React.FC<{
       </Modal>
 
       <Modal
-        open={devolvendo}
-        onClose={() => setDevolvendo(false)}
-        title="Retornar para Em elaboração"
+        open={Boolean(acao)}
+        onClose={() => setAcao(null)}
+        title={acao ? TEXTOS_DA_ACAO[acao].titulo : ''}
         subtitle={aditivo.identificacao}
         size="md"
         footer={
           <>
-            <Botao variante="contorno" onClick={() => setDevolvendo(false)}>
-              Cancelar
+            <Botao variante="contorno" onClick={() => setAcao(null)}>
+              Voltar
             </Botao>
-            <Botao variante="principal" onClick={confirmarDevolucao}>
-              <ArrowLeft />
-              Retornar para Em elaboração
+            <Botao variante={acao === 'cancelar' ? 'excluir' : 'principal'} onClick={confirmarAcao}>
+              {acao ? TEXTOS_DA_ACAO[acao].titulo : ''}
             </Botao>
           </>
         }
       >
         <div className="space-y-3 text-xs">
-          <p className="text-muted-foreground">
-            Use quando o cliente pedir alterações ou correções. O documento enviado fica preservado e uma nova versão pode
-            ser anexada em Em elaboração.
-          </p>
+          <p className="text-muted-foreground">{acao ? TEXTOS_DA_ACAO[acao].explicacao : ''}</p>
           <label className="block">
-            <span className="font-medium text-foreground">Justificativa ou observação da devolução (obrigatória)</span>
+            <span className="font-medium text-foreground">{acao ? TEXTOS_DA_ACAO[acao].rotulo : ''}</span>
             <textarea
               value={justificativa}
               onChange={(e) => {
@@ -535,8 +703,8 @@ export const TramitacaoDoAditivo: React.FC<{
       <AnexoDoAditivoModal
         contract={contract}
         aditivo={anexando ? aditivo : null}
-        tipo="Elaborado"
-        onClose={() => setAnexando(false)}
+        tipo={anexando ?? 'Elaborado'}
+        onClose={() => setAnexando(null)}
       />
     </div>
   );

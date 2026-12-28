@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
   CommercialItem,
@@ -7,11 +7,11 @@ import {
   Contract,
   ContractPartyType,
   ContractStatus,
+  AttachmentFile,
   EtapaDoCronograma,
   GroupCompany,
   ItemCategory,
   LegalRepresentative,
-  Moeda,
   ObligationDepartment,
   ParcelaDoContrato,
   Proposal,
@@ -22,7 +22,6 @@ import {
   calculateProposalItemsTotal,
   EMPRESAS_DO_GRUPO,
   formatarTotaisPorMoeda,
-  formatDateTimeBR,
   formatCurrency,
   getContractDisplayCode,
   GROUP_COMPANIES,
@@ -37,7 +36,7 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
-import { cadastroPendente } from '../../utils/situacoesDoContrato';
+import { cadastroPendente, estaEmPendentes } from '../../utils/situacoesDoContrato';
 import { DEPARTAMENTOS_DO_ESTOS } from '../../utils/pendenciasDoContrato';
 import {
   camposDeOrigem,
@@ -49,16 +48,24 @@ import {
   propostasResolvidas,
   totaisDasPropostas,
 } from '../../utils/propostasVinculadas';
-import { parcelaAjustada, sincronizarComPropostas } from '../../utils/cronogramaDoContrato';
+import { sincronizarComPropostas } from '../../utils/cronogramaDoContrato';
 import {
   condicoesPrincipaisDaProposta,
-  descreverParcela,
-  errosDasParcelas,
-  limparParcela,
-  novaParcela,
+
   resumoComercialDaProposta,
 } from '../../utils/parcelasDePagamento';
-import { TabelaDeParcelas } from '../ui/TabelaDeParcelas';
+import { situacoesOperacionais, textoDasSituacoes } from '../../utils/situacaoOperacional';
+import {
+  entregaDaProposta,
+  errosDosGrupos,
+  garantiaDaProposta,
+  gruposDeParcelas as montarGruposDeParcelas,
+  gruposDoComplementar,
+  limparParcelasDoContrato,
+  vigenciaBloqueada,
+} from '../../utils/cadastroComplementar';
+import { DocumentosDoPreCadastro } from './DocumentosDoPreCadastro';
+import { ParcelasPorOrigem } from './ParcelasPorOrigem';
 import { PropostasVinculadas } from './PropostasVinculadas';
 import {
   assinaturaBloqueadaPorSignatarios,
@@ -80,6 +87,11 @@ const SITUACOES_DO_FORMULARIO: ContractStatus[] = [
   'Encerrado',
 ];
 
+const CAMPO = 'mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card disabled:opacity-70';
+
+// D-119: no contrato de cliente este formulário é o pré-cadastro (primeira etapa). Vigência, renovação, reajuste e gestor
+// são informações preliminares, opcionais; os dados definitivos entram em CadastroComplementarModal, no mesmo registro.
+// O contrato de fornecedor continua com o cadastro único.
 interface ContractFormModalProps {
   open: boolean;
   onClose: () => void;
@@ -100,8 +112,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const {
     clients,
     suppliers,
+    opportunities,
     proposals,
     contracts,
+    adjustments,
     equipments,
     users,
     currentUser,
@@ -110,6 +124,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     saveContract,
     openContract,
   } = useEstOS();
+  // D-116: em negociação, o contrato segue na etapa Vigente; o nome mostrado é o das outras telas
+  const rotuloDeVigente =
+    editingContract?.situacao === 'Vigente'
+      ? textoDasSituacoes(situacoesOperacionais(editingContract, adjustments))
+      : 'Vigente';
 
   const [tipoParte, setTipoParte] = useState<ContractPartyType>(defaultPartyType);
   const [tipoContrato, setTipoContrato] = useState('Fornecimento de Equipamento e Serviços');
@@ -120,9 +139,12 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const [responsavelComercialOrigem, setResponsavelComercialOrigem] = useState('');
   const [prazosEntregaComercial, setPrazosEntregaComercial] = useState('');
   const [garantiasComercial, setGarantiasComercial] = useState('');
+  const [localExecucao, setLocalExecucao] = useState('');
+  const [prazoEstimadoExecucao, setPrazoEstimadoExecucao] = useState('');
+  const [novosArquivos, setNovosArquivos] = useState<AttachmentFile[]>([]);
   const [clienteId, setClienteId] = useState('');
   const [fornecedorId, setFornecedorId] = useState('');
-  const [empresaGrupo, setEmpresaGrupo] = useState<GroupCompany>(EMPRESAS_DO_GRUPO[0]);
+  const [empresaGrupo, setEmpresaGrupo] = useState<GroupCompany | ''>(EMPRESAS_DO_GRUPO[0]);
   const [responsavelJuridico, setResponsavelJuridico] = useState('Renata Moura');
   const [gestorOperacional, setGestorOperacional] = useState('Eng. Marcos Vieira');
   // D-108: departamento responsável pelo contrato de fornecedor (obrigatório)
@@ -187,6 +209,17 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     setPrazoMeses(mesesDeVigencia(inicio, termino));
   };
 
+  // Contrato de cliente: "A definir" enquanto a renovação não foi negociada
+  const alterarRenovacao = (valor: string) => {
+    setRenovacaoPermitida(valor === 'sim');
+    if (tipoParte !== 'Cliente') return;
+    if (valor === 'sim') setModalidadeRenovacao((m) => (m === 'Não renovável' ? 'Não definido' : m));
+    else {
+      setModalidadeRenovacao(valor === 'nao' ? 'Não renovável' : 'Não definido');
+      setPrazoAntecedenciaDias(null);
+    }
+  };
+
   // Propostas vinculadas, já na versão do vínculo
   const propostasSelecionadas = vinculos
     .map((v) => {
@@ -240,9 +273,12 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setTotaisOrigem(undefined);
     }
     setOportunidadeOrigemId(primeira?.oportunidadeId || '');
-    setResponsavelComercialOrigem(primeira?.responsavelComercial || '');
-    setPrazosEntregaComercial(primeira?.prazosEntrega || '');
-    setGarantiasComercial(primeira?.garantias || '');
+    // D-119: visíveis e editáveis no pré-cadastro. Na edição, o que já está preenchido não muda.
+    const unica = props.length === 1 ? primeira : undefined;
+    const manter = (novo: string) => (atual: string) => (editingContract && atual ? atual : novo);
+    setResponsavelComercialOrigem(manter(primeira?.responsavelComercial || ''));
+    setPrazosEntregaComercial(manter(entregaDaProposta(unica)));
+    setGarantiasComercial(manter(garantiaDaProposta(unica)));
     if (primeira) {
       setClienteId(primeira.clienteId);
       setEmpresaGrupo(primeira.empresaFornecedora);
@@ -252,7 +288,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     const cli = primeira ? clients.find((c) => c.id === primeira.clienteId) : undefined;
     setContratanteNome(cli?.razaoSocial || '');
     setContratanteCnpj(cli?.cnpj || '');
-    if (!primeira) setClienteId('');
+    if (!primeira) {
+      setClienteId('');
+      setEmpresaGrupo('');
+    }
     if (props.length === 1) {
       preencherComAProposta(primeira);
       return;
@@ -330,6 +369,9 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     setError('');
     setConferencia(undefined);
     setBuscaProposta('');
+    setNovosArquivos([]);
+    setLocalExecucao(editingContract?.localExecucao || '');
+    setPrazoEstimadoExecucao(editingContract?.prazoEstimadoExecucao || '');
     setCronograma([]);
     setParcelasPagamento([]);
     if (editingContract) {
@@ -346,8 +388,10 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setVinculos(propostasDoContrato(editingContract));
       setOportunidadeOrigemId(editingContract.oportunidadeOrigemId || '');
       setResponsavelComercialOrigem(editingContract.responsavelComercialOrigem || '');
-      setPrazosEntregaComercial(editingContract.prazosEntregaComercial || '');
-      setGarantiasComercial(editingContract.garantiasComercial || '');
+      // D-119: solicitação ainda sem cadastro recupera da proposta o que não veio preenchido
+      const daProposta = cadastroPendente(editingContract) && propsDoContrato.length === 1 ? propsDoContrato[0] : undefined;
+      setPrazosEntregaComercial(editingContract.prazosEntregaComercial || entregaDaProposta(daProposta));
+      setGarantiasComercial(editingContract.garantiasComercial || garantiaDaProposta(daProposta));
       setClienteId(editingContract.clienteId || '');
       setFornecedorId(editingContract.fornecedorId || '');
       setEmpresaGrupo(editingContract.empresaGrupo);
@@ -374,9 +418,11 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setItens(editingContract.itens);
       setDataInicio(editingContract.dataInicio);
       setDataTermino(editingContract.dataTermino);
+      // D-119: no contrato de cliente em Gestão, o prazo é o do cadastro complementar (pode ter ajuste)
       setPrazoMeses(
-        mesesDeVigencia(editingContract.dataInicio, editingContract.dataTermino) ??
-          editingContract.prazoMeses
+        (editingContract.tipoParte === 'Cliente' && !estaEmPendentes(editingContract)
+          ? null
+          : mesesDeVigencia(editingContract.dataInicio, editingContract.dataTermino)) ?? editingContract.prazoMeses
       );
       setDataEficacia(editingContract.dataEficacia);
       setRenovacaoPermitida(editingContract.renovacaoPermitida);
@@ -405,20 +451,35 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
     const pType = originContract ? originContract.tipoParte : defaultPartyType;
     setTipoParte(pType);
-    // Novo contrato decorrente de negociação tem tramitação própria a partir de "Solicitação pendente"
-    setSituacao(originContract ? 'Solicitação pendente' : 'Em elaboração');
+    // D-118: todo cadastro manual começa em "Solicitação pendente" (o campo fica bloqueado)
+    setSituacao('Solicitação pendente');
     setResponsavelJuridico('Renata Moura');
     // Novo contrato decorrente da continuidade mantém o departamento do contrato de origem
     setDepartamentoResponsavel(originContract?.departamentoResponsavel || '');
-    alterarVigencia(REFERENCE_TODAY, '2027-12-08');
-    setDataEficacia(REFERENCE_TODAY);
-    setDataBaseReajuste('2027-12-09');
-    setModalidadeRenovacao('Mediante aditivo expresso');
-    setIndiceReajuste('IPCA');
-    setPeriodicidadeReajuste('Anual');
-    setPrazoAntecedenciaDias(60);
-
     const presetProposal = presetProposalId ? proposals.find((p) => p.id === presetProposalId) : undefined;
+    if (pType === 'Cliente' || presetProposal) {
+      // D-119: no pré-cadastro nada disso é presumido
+      alterarVigencia('', '');
+      setDataEficacia('');
+      setDataBaseReajuste('');
+      setRenovacaoPermitida(false);
+      setModalidadeRenovacao('Não definido');
+      setIndiceReajuste('');
+      setPeriodicidadeReajuste('Não definido');
+      setPrazoAntecedenciaDias(null);
+      setGestorOperacional(originContract?.gestorOperacional || '');
+    } else {
+      alterarVigencia(REFERENCE_TODAY, '2027-12-08');
+      setDataEficacia(REFERENCE_TODAY);
+      setDataBaseReajuste('2027-12-09');
+      setRenovacaoPermitida(true);
+      setModalidadeRenovacao('Mediante aditivo expresso');
+      setIndiceReajuste('IPCA');
+      setPeriodicidadeReajuste('Anual');
+      setPrazoAntecedenciaDias(60);
+      setGestorOperacional('Eng. Marcos Vieira');
+    }
+
     if (presetProposal) {
       setTipoParte('Cliente');
       setTipoContrato('Fornecimento de Equipamento e Serviços');
@@ -440,6 +501,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setResponsavelComercialOrigem(originContract.responsavelComercialOrigem || '');
       setPrazosEntregaComercial(originContract.prazosEntregaComercial || '');
       setGarantiasComercial(originContract.garantiasComercial || '');
+      setLocalExecucao(originContract.localExecucao || '');
       setClienteId(originContract.clienteId || '');
       setFornecedorId(originContract.fornecedorId || '');
       setEmpresaGrupo(originContract.empresaGrupo);
@@ -536,9 +598,30 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   const handleSupplierItemUpdate = (idx: number, patch: Partial<CommercialItem>) => {
     setItens((prev) => {
       const next = prev.map((it, i) => (i === idx ? { ...it, ...patch } : it));
-      setValorTotal(calculateProposalItemsTotal(next, 0));
+      const total = calculateProposalItemsTotal(next, 0);
+      // No contrato de cliente, itens sem valor unitário não apagam o valor total negociado
+      if (tipoParte === 'Fornecedor' || total > 0) setValorTotal(total);
       return next;
     });
+  };
+
+  // D-119: contrato de cliente sem proposta vinculada, o cliente e a empresa contratada são escolhidos aqui
+  const escolherCliente = (id: string) => {
+    setClienteId(id);
+    if (opportunities.find((o) => o.id === oportunidadeOrigemId)?.clienteId !== id) setOportunidadeOrigemId('');
+    const cli = clients.find((c) => c.id === id);
+    if (!cli) return;
+    const contato = cli.contatos.find((c) => c.principal) || cli.contatos[0];
+    setContratanteNome(cli.razaoSocial);
+    setContratanteCnpj(cli.cnpj);
+    setRepContratanteNome(contato?.nome || '');
+    setRepContratanteCargo(contato?.cargo || '');
+  };
+
+  const escolherEmpresaContratada = (empresa: GroupCompany) => {
+    setEmpresaGrupo(empresa);
+    setContratadaNome(GROUP_COMPANIES[empresa].razaoSocial);
+    setContratadaCnpj(GROUP_COMPANIES[empresa].cnpj);
   };
 
   // D-91: parcelas por origem — uma tabela por proposta vinculada; sem proposta (ou no contrato de
@@ -549,38 +632,15 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       ? [{ moeda: 'BRL', total: calculateProposalItemsTotal(itensValidosDoFormulario, 0) }]
       : totaisDoContrato({ valorTotal, totaisPorMoeda: totaisOrigem });
   const propostasDasParcelas = tipoParte === 'Cliente' ? propostasSelecionadas : [];
-  const gruposDeParcelas: Array<{
-    chave: string;
-    titulo: string;
-    propostaId?: string;
-    totais: TotalPorMoeda[];
-    validaSoma: boolean;
-  }> = [
-    ...propostasDasParcelas.map((p) => ({
-      chave: p.id,
-      titulo: `Proposta ${p.numero} (${p.versao})`,
-      propostaId: p.id,
-      totais: totaisPorMoeda(p.itens, p.descontoGeralPercentual),
-      validaSoma: true,
-    })),
-    ...(propostasDasParcelas.length === 0 || parcelasPagamento.some((x) => !x.propostaId)
-      ? [
-          {
-            chave: 'contrato',
-            titulo: propostasDasParcelas.length > 0 ? 'Incluídas pelo Jurídico' : 'Parcelas do contrato',
-            totais: totaisDoCadastro,
-            validaSoma: propostasDasParcelas.length === 0,
-          },
-        ]
-      : []),
-  ];
-  const parcelasDoGrupo = (propostaId?: string) => parcelasPagamento.filter((p) => p.propostaId === propostaId);
-  const moedaDoGrupo = (propostaId?: string): Moeda | undefined => {
-    const g = gruposDeParcelas.find((x) => x.propostaId === propostaId);
-    return g && g.totais.length <= 1 ? g.totais[0]?.moeda ?? 'BRL' : undefined;
-  };
-  const alterarParcelasDoGrupo = (propostaId: string | undefined, novas: ParcelaDoContrato[]) =>
-    setParcelasPagamento((prev) => [...prev.filter((p) => p.propostaId !== propostaId), ...novas]);
+  // Com dados definitivos já registrados, as parcelas são conferidas pelo valor definitivo do contrato (D-119)
+  const gruposDeParcelas =
+    tipoParte === 'Cliente' && editingContract?.referenciaComercial
+      ? gruposDoComplementar({ totaisPorMoeda: totaisOrigem }, { valorTotal, parcelasPagamento }, propostasDasParcelas)
+      : montarGruposDeParcelas(propostasDasParcelas, parcelasPagamento, totaisDoCadastro);
+
+  // D-119: sem proposta vinculada, os itens do contrato de cliente são informados no pré-cadastro
+  const editaItensDoCliente =
+    tipoParte === 'Cliente' && vinculos.length === 0 && (!editingContract || estaEmPendentes(editingContract));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -593,8 +653,16 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setError('Selecione o departamento responsável pelo contrato.');
       return;
     }
+    if (!empresaGrupo) {
+      setError('Selecione a empresa contratada.');
+      return;
+    }
     if (!titulo.trim()) {
       setError('Informe o objeto/título do contrato.');
+      return;
+    }
+    if (editingContract && vigenciaBloqueada(editingContract, situacao)) {
+      setError('O contrato só passa a Vigente depois do cadastro complementar concluído.');
       return;
     }
 
@@ -608,19 +676,25 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setError('Confirme os signatários do contratante (recebidos do CRM) antes da etapa de assinatura.');
       return;
     }
+    // O formulário edita o primeiro representante; os demais já registrados são mantidos (D-119)
+    const representantes = (atuais: LegalRepresentative[] = [], nome: string, cargo: string): LegalRepresentative[] => {
+      const [primeiro, ...demais] = atuais;
+      if (!nome.trim()) return demais;
+      const mesmo = primeiro && primeiro.nome === nome.trim() && primeiro.cargo === cargo.trim();
+      return [
+        mesmo ? primeiro : { nome: nome.trim(), cargo: cargo.trim(), cpfMascarado: '***.000.000-**', tipo: 'Signatário' },
+        ...demais,
+      ];
+    };
     const rep1: LegalRepresentative[] = conferencia
       ? conferencia.situacao === 'Confirmado'
         ? representantesDaConferencia(conferencia)
         : []
-      : repContratanteNome.trim()
-      ? [{ nome: repContratanteNome.trim(), cargo: repContratanteCargo.trim(), cpfMascarado: '***.000.000-**', tipo: 'Signatário' }]
-      : [];
-    const rep2: LegalRepresentative[] = repContratadaNome.trim()
-      ? [{ nome: repContratadaNome.trim(), cargo: repContratadaCargo.trim(), cpfMascarado: '***.000.000-**', tipo: 'Signatário' }]
-      : [];
+      : representantes(editingContract?.representantesContratante, repContratanteNome, repContratanteCargo);
+    const rep2 = representantes(editingContract?.representantesContratada, repContratadaNome, repContratadaCargo);
 
     const validItens = itens.filter((i) => i.descricao.trim() !== '');
-    if (tipoParte === 'Fornecedor' && validItens.some((i) => !(i.quantidade >= 1))) {
+    if ((tipoParte === 'Fornecedor' || editaItensDoCliente) && validItens.some((i) => !(i.quantidade >= 1))) {
       setError('Informe a quantidade (mínimo 1) de todos os itens do contrato.');
       return;
     }
@@ -628,11 +702,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     const erros: string[] = [];
     if (dataInicio && dataTermino && dataTermino < dataInicio)
       erros.push('A data de término da vigência não pode ser anterior à data de início.');
-    gruposDeParcelas.forEach((g) => {
-      errosDasParcelas(parcelasDoGrupo(g.propostaId), g.totais)
-        .filter((m) => g.validaSoma || !/^(Os percentuais|As parcelas somam|Com itens)/.test(m))
-        .forEach((m) => erros.push(gruposDeParcelas.length > 1 ? `${g.titulo}: ${m}` : m));
-    });
+    erros.push(...errosDosGrupos(gruposDeParcelas, parcelasPagamento));
     if (erros.length > 0) {
       setError(Array.from(new Set(erros)).join('\n'));
       return;
@@ -656,6 +726,12 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         tipoParte === 'Cliente' ? oportunidadeOrigemId || undefined : undefined,
       responsavelComercialOrigem:
         tipoParte === 'Cliente' ? responsavelComercialOrigem || undefined : undefined,
+      ...(tipoParte === 'Cliente'
+        ? {
+            localExecucao: localExecucao.trim() || undefined,
+            prazoEstimadoExecucao: prazoEstimadoExecucao.trim() || undefined,
+          }
+        : {}),
       prazosEntregaComercial:
         tipoParte === 'Cliente' ? prazosEntregaComercial || undefined : undefined,
       garantiasComercial:
@@ -667,7 +743,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         editingContract?.contratoOrigemContinuacaoId || presetContinuityOriginId || undefined,
       responsavelJuridico,
       gestorOperacional,
-      departamentoResponsavel: tipoParte === 'Fornecedor' ? departamentoResponsavel || undefined : undefined,
+      departamentoResponsavel: departamentoResponsavel || undefined,
       situacao,
       contratanteNome,
       contratanteCnpj,
@@ -686,13 +762,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       informacoesComerciaisResumo,
       itens: validItens,
       // D-91: só os campos da forma escolhida; parcelas da proposta mantêm a negociada em "original"
-      parcelasPagamento: parcelasPagamento.map((p) => ({
-        ...limparParcela(p, moedaDoGrupo(p.propostaId)),
-        ...(p.propostaId ? { propostaId: p.propostaId } : {}),
-        ...(p.parcelaOrigemId ? { parcelaOrigemId: p.parcelaOrigemId } : {}),
-        ...(p.original ? { original: p.original } : {}),
-        ...(p.alteradaPor ? { alteradaPor: p.alteradaPor, alteradaEm: p.alteradaEm } : {}),
-      })),
+      parcelasPagamento: limparParcelasDoContrato(parcelasPagamento, gruposDeParcelas),
       cronograma: cronograma.map((c) => ({ ...c, etapa: c.etapa.trim(), itemDescricao: c.itemDescricao.trim() })),
       dataInicio,
       dataTermino,
@@ -713,7 +783,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       multasPenalidades,
       condicoesAplicacaoPenalidades,
       pendenciasComercial: editingContract?.pendenciasComercial,
-      arquivos: editingContract?.arquivos || [],
+      arquivos: [...novosArquivos, ...(editingContract?.arquivos || [])],
       processoEncerramento: editingContract?.processoEncerramento,
       // Não existe cadastro parcial: salvar a janela de um registro existente conclui o cadastro.
       // Registros novos (ex.: novo contrato da continuidade, que nasce em Solicitação pendente) ficam
@@ -732,26 +802,220 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   // contrato avança para "Em elaboração", na página do contrato, depois do cadastro).
   const emCadastro = Boolean(editingContract && cadastroPendente(editingContract));
 
+  const cliente = tipoParte === 'Cliente';
+  // D-119: informações preliminares só no pré-cadastro; na Gestão de Contratos valem os dados definitivos
+  const emPreCadastro = cliente && (!editingContract || estaEmPendentes(editingContract));
+  const preliminares = [
+    dataInicio,
+    dataTermino,
+    dataEficacia,
+    dataBaseReajuste,
+    indiceReajuste,
+    gestorOperacional,
+    periodicidadeReajuste !== 'Não definido',
+    renovacaoPermitida || modalidadeRenovacao !== 'Não definido',
+  ].filter(Boolean).length;
+  const oportunidadesDoCliente = opportunities.filter((o) => o.id === oportunidadeOrigemId || o.clienteId === clienteId);
+  const nomesDosUsuarios = Array.from(
+    new Set([...users.map((u) => u.nome), responsavelComercialOrigem].filter(Boolean))
+  );
+
+  const campoValorTotal = (
+    <label className="block">
+      <span className="text-xs font-medium text-foreground">{cliente ? 'Valor total negociado (R$)' : 'Valor total (R$)'}</span>
+      <CampoNumerico
+        formato="moeda"
+        zeroComoVazio
+        placeholder="R$ 0,00"
+        value={valorTotal}
+        onValueChange={(n) => setValorTotal(n ?? 0)}
+        className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
+      />
+      {temMoedaEstrangeira(totaisOrigem) && (
+        <span className="mt-1 block text-xs text-muted-foreground">
+          Soma só dos itens em reais. Itens da proposta em outra moeda, sem conversão:{' '}
+          <span className="font-mono font-medium text-foreground">
+            {formatarTotaisPorMoeda((totaisOrigem || []).filter((t) => t.moeda !== 'BRL'))}
+          </span>
+        </span>
+      )}
+    </label>
+  );
+
+  const camposComerciais = (
+    <>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Principais condições de pagamento</span>
+        <input
+          type="text"
+          value={principaisCondicoesPagamento}
+          onChange={(e) => setPrincipaisCondicoesPagamento(e.target.value)}
+          className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">{cliente ? 'Resumo comercial e demais condições relevantes' : 'Resumo comercial / garantias'}</span>
+        <input
+          type="text"
+          value={informacoesComerciaisResumo}
+          onChange={(e) => setInformacoesComerciaisResumo(e.target.value)}
+          className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+        />
+      </label>
+    </>
+  );
+
+  const campoGestor = (
+    <label className="block">
+      <span className="text-xs font-medium text-foreground">Gestor operacional</span>
+      <input
+        type="text"
+        value={gestorOperacional}
+        onChange={(e) => setGestorOperacional(e.target.value)}
+        placeholder="A definir pelo Jurídico"
+        className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
+      />
+    </label>
+  );
+
+  const camposDeVigencia = (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Data de início</span>
+        <input
+          type="date"
+          value={dataInicio}
+          onChange={(e) => alterarVigencia(e.target.value, dataTermino)}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Data de término</span>
+        <input
+          type="date"
+          value={dataTermino}
+          onChange={(e) => alterarVigencia(dataInicio, e.target.value)}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Prazo (meses)</span>
+        <CampoNumerico
+          min={0}
+          value={prazoMeses}
+          zeroComoVazio={cliente}
+          onValueChange={setPrazoMeses}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Data máxima de execução</span>
+        <input
+          type="date"
+          value={dataEficacia}
+          onChange={(e) => setDataEficacia(e.target.value)}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
+        />
+      </label>
+
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Renovação permitida</span>
+        <select
+          value={renovacaoPermitida ? 'sim' : cliente && modalidadeRenovacao === 'Não definido' ? '' : 'nao'}
+          onChange={(e) => alterarRenovacao(e.target.value)}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
+        >
+          {cliente && <option value="">A definir</option>}
+          <option value="sim">Sim</option>
+          <option value="nao">Não</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Modalidade de renovação</span>
+        <select
+          value={modalidadeRenovacao}
+          onChange={(e) =>
+            setModalidadeRenovacao(e.target.value as Contract['modalidadeRenovacao'])
+          }
+          disabled={cliente && !renovacaoPermitida}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card disabled:opacity-60"
+        >
+          <option value="Não definido">Não definido</option>
+          <option value="Mediante aditivo expresso">Mediante aditivo expresso</option>
+          <option value="Automática">Automática</option>
+          {(!cliente || !renovacaoPermitida) && <option value="Não renovável">Não renovável</option>}
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Antecedência (dias)</span>
+        <CampoNumerico
+          min={0}
+          value={prazoAntecedenciaDias}
+          zeroComoVazio={cliente}
+          disabled={cliente && !renovacaoPermitida}
+          onValueChange={setPrazoAntecedenciaDias}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Índice de reajuste</span>
+        <select
+          value={indiceReajuste}
+          onChange={(e) => setIndiceReajuste(e.target.value)}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
+        >
+          <option value="">Não definido</option>
+          <option value="IPCA">IPCA</option>
+          <option value="IGP-M">IGP-M</option>
+          <option value="INPC">INPC</option>
+          <option value="Sem reajuste">Sem reajuste</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Periodicidade reajuste</span>
+        <select
+          value={periodicidadeReajuste}
+          onChange={(e) =>
+            setPeriodicidadeReajuste(e.target.value as Contract['periodicidadeReajuste'])
+          }
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
+        >
+          <option value="Não definido">Não definido</option>
+          <option value="Anual">Anual</option>
+          <option value="Semestral">Semestral</option>
+          <option value="Sem reajuste">Sem reajuste</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-foreground">Data-base reajuste</span>
+        <input
+          type="date"
+          value={dataBaseReajuste}
+          onChange={(e) => setDataBaseReajuste(e.target.value)}
+          className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
+        />
+      </label>
+    </div>
+  );
+
   const displayIdentifier = editingContract
     ? getContractDisplayCode(editingContract)
-    : tipoParte === 'Cliente'
-    ? 'Gerado automaticamente (CT-2026-XXXX)'
-    : 'Gerado automaticamente (CF-2026-XXXX)';
+    : 'Gerado automaticamente (SOL-2026-XXXX)';
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={
-        editingContract
+        cliente
+          ? `Pré-cadastro do contrato de cliente${editingContract ? ` · ${getContractDisplayCode(editingContract)}` : ''}`
+          : editingContract
           ? `Complementar / Editar ${getContractDisplayCode(editingContract)}`
-          : tipoParte === 'Cliente'
-          ? 'Novo Contrato de Cliente (Origem Comercial)'
           : 'Novo Contrato de Fornecedor (Cadastro Manual)'
       }
       subtitle={
         tipoParte === 'Cliente'
-          ? 'Recupera automaticamente dados comerciais relevantes de proposta aprovada sem duplicar a proposta'
+          ? 'Etapa 1 de 2 · Dados iniciais, recuperados da proposta aprovada. Os dados definitivos entram no cadastro complementar, em Pendente de assinatura.'
           : 'Cadastro manual direto pelo Jurídico com associação opcional a equipamentos do EstOS'
       }
       size="2xl"
@@ -775,7 +1039,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             form="contract-form"
             className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
           >
-            {editingContract ? 'Salvar alterações' : 'Formalizar cadastro'}
+            {cliente ? 'Salvar pré-cadastro' : editingContract ? 'Salvar alterações' : 'Formalizar cadastro'}
           </button>
         </>
       }
@@ -846,8 +1110,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               <>
                 {!editingContract && propostasSelecionadas.length > 1 && (
                   <p className="text-xs text-muted-foreground">
-                    Com mais de uma proposta, título, descrição, escopo, condições de pagamento, resumo comercial e
-                    signatários ficam para o Jurídico preencher. Os dados de cada proposta estão nos blocos abaixo.
+                    Com mais de uma proposta, título, descrição, escopo, condições de pagamento, entrega, garantias, resumo
+                    comercial e signatários ficam para o Jurídico preencher. Os dados de cada proposta estão nos blocos abaixo.
                   </p>
                 )}
                 <PropostasVinculadas
@@ -872,16 +1136,16 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div className="block">
               <span className="text-xs font-medium text-foreground">
-                {editingContract && !editingContract.numero
+                {!editingContract?.numero
                   ? 'Identificador da solicitação'
                   : 'Número do contrato (automático)'}
               </span>
               <div className="mt-1 px-3 py-2 text-xs font-mono bg-muted/50 border border-border rounded-lg text-foreground">
                 {displayIdentifier}
               </div>
-              {editingContract && !editingContract.numero && (
+              {!editingContract?.numero && (
                 <div className="text-xs text-muted-foreground mt-1">
-                  O nº definitivo (CT-2026-XXXX) será gerado automaticamente ao avançar para &quot;Em elaboração&quot;.
+                  O nº definitivo ({tipoParte === 'Cliente' ? 'CT' : 'CF'}-2026-XXXX) será gerado automaticamente ao avançar para &quot;Em elaboração&quot;.
                 </div>
               )}
               {editingContract?.numero && editingContract?.numeroSolicitacao && (
@@ -900,37 +1164,118 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
               />
             </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Situação formal</span>
-              <select
-                value={situacao}
-                onChange={(e) => setSituacao(e.target.value as ContractStatus)}
-                disabled={(Boolean(presetContinuityOriginId) && !editingContract) || emCadastro}
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card disabled:opacity-70"
-              >
-                {presetContinuityOriginId && !editingContract && (
-                  <option value="Solicitação pendente">Solicitação pendente</option>
-                )}
-                {/* Interrupções e status de continuidade mudam por ações próprias; aqui só são mantidos */}
-                {editingContract && !SITUACOES_DO_FORMULARIO.includes(editingContract.situacao) && (
-                  <option value={editingContract.situacao}>{editingContract.situacao}</option>
-                )}
-                {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.numeroSolicitacao) && (
-                  <option value="Solicitação pendente" disabled={editingContract.situacao !== 'Solicitação pendente'}>
-                    Solicitação pendente
+            {!editingContract ? (
+              <div className="block">
+                <span className="text-xs font-medium text-foreground">Situação formal</span>
+                <div className="mt-1 px-3 py-2 text-xs bg-muted/50 border border-border rounded-lg text-foreground">
+                  {situacao}
+                </div>
+              </div>
+            ) : (
+              <label className="block">
+                <span className="text-xs font-medium text-foreground">Situação formal</span>
+                <select
+                  value={situacao}
+                  onChange={(e) => setSituacao(e.target.value as ContractStatus)}
+                  disabled={emCadastro}
+                  className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card disabled:opacity-70"
+                >
+                  {/* Interrupções e status de continuidade mudam por ações próprias; aqui só são mantidos */}
+                  {editingContract && !SITUACOES_DO_FORMULARIO.includes(editingContract.situacao) && (
+                    <option value={editingContract.situacao}>{editingContract.situacao}</option>
+                  )}
+                  {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.numeroSolicitacao) && (
+                    <option value="Solicitação pendente" disabled={editingContract.situacao !== 'Solicitação pendente'}>
+                      Solicitação pendente
+                    </option>
+                  )}
+                  {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.situacao === 'Em análise' || editingContract.numeroSolicitacao) && (
+                    <option value="Em análise">Em análise</option>
+                  )}
+                  <option value="Em elaboração">Em elaboração</option>
+                  <option value="Em análise do cliente">Em análise do cliente</option>
+                  <option value="Pendente de assinatura">Pendente de assinatura</option>
+                  <option value="Vigente" disabled={vigenciaBloqueada(editingContract, 'Vigente')}>
+                    {rotuloDeVigente}
+                    {vigenciaBloqueada(editingContract, 'Vigente') ? ' (exige o cadastro complementar)' : ''}
                   </option>
-                )}
-                {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.situacao === 'Em análise' || editingContract.numeroSolicitacao) && (
-                  <option value="Em análise">Em análise</option>
-                )}
-                <option value="Em elaboração">Em elaboração</option>
-                <option value="Em análise do cliente">Em análise do cliente</option>
-                <option value="Pendente de assinatura">Pendente de assinatura</option>
-                <option value="Vigente">Vigente</option>
-                <option value="Em encerramento">Em encerramento</option>
-                <option value="Encerrado">Encerrado</option>
-              </select>
-            </label>
+                  <option value="Em encerramento">Em encerramento</option>
+                  <option value="Encerrado">Encerrado</option>
+                </select>
+              </label>
+            )}
+
+            {cliente && (
+              <>
+                <label className="block md:col-span-2">
+                  <span className="text-xs font-medium text-foreground">Cliente / contratante</span>
+                  <select
+                    value={clienteId}
+                    onChange={(e) => escolherCliente(e.target.value)}
+                    disabled={vinculos.length > 0}
+                    title={vinculos.length > 0 ? 'Definido pela proposta vinculada' : undefined}
+                    className={CAMPO}
+                  >
+                    <option value="">Selecione um cliente do CRM</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.razaoSocial} ({c.cnpj})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Empresa contratada *</span>
+                  <select
+                    value={empresaGrupo}
+                    onChange={(e) => escolherEmpresaContratada(e.target.value as GroupCompany)}
+                    className={CAMPO}
+                    required
+                  >
+                    <option value="" disabled>
+                      Selecione
+                    </option>
+                    {opcoesDeEmpresa(empresaGrupo).map((c) => (
+                      <option key={c} value={c}>
+                        {rotuloDaEmpresa(c)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block md:col-span-2">
+                  <span className="text-xs font-medium text-foreground">Oportunidade comercial de origem</span>
+                  <select
+                    value={oportunidadeOrigemId}
+                    onChange={(e) => setOportunidadeOrigemId(e.target.value)}
+                    disabled={vinculos.length > 0}
+                    title={vinculos.length > 0 ? 'Definida pela proposta vinculada' : undefined}
+                    className={CAMPO}
+                  >
+                    <option value="">{clienteId ? 'Nenhuma' : 'Selecione antes o cliente'}</option>
+                    {oportunidadesDoCliente.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.codigo} — {o.titulo}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Responsável comercial</span>
+                  <select
+                    value={responsavelComercialOrigem}
+                    onChange={(e) => setResponsavelComercialOrigem(e.target.value)}
+                    className={CAMPO}
+                  >
+                    <option value="">A definir</option>
+                    {nomesDosUsuarios.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
 
             {tipoParte === 'Fornecedor' && (
               <>
@@ -998,35 +1343,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 ))}
               </select>
             </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Gestor operacional</span>
-              <input
-                type="text"
-                value={gestorOperacional}
-                onChange={(e) => setGestorOperacional(e.target.value)}
-                placeholder="A definir pelo Jurídico"
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Valor total (R$)</span>
-              <CampoNumerico
-                formato="moeda"
-                zeroComoVazio
-                placeholder="R$ 0,00"
-                value={valorTotal}
-                onValueChange={(n) => setValorTotal(n ?? 0)}
-                className="mt-1 w-full px-3 h-10 py-2 text-sm font-mono border border-input rounded-xl"
-              />
-              {temMoedaEstrangeira(totaisOrigem) && (
-                <span className="mt-1 block text-xs text-muted-foreground">
-                  Soma só dos itens em reais. Itens da proposta em outra moeda, sem conversão:{' '}
-                  <span className="font-mono font-medium text-foreground">
-                    {formatarTotaisPorMoeda((totaisOrigem || []).filter((t) => t.moeda !== 'BRL'))}
-                  </span>
-                </span>
-              )}
-            </label>
+            {!cliente && campoGestor}
+            {!cliente && campoValorTotal}
           </div>
         </section>
 
@@ -1124,7 +1442,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         {/* Objeto & Condições comerciais resumidas */}
         <section className="space-y-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
-            Objeto Contratual e Condições Principais
+            {cliente ? 'Objeto e escopo' : 'Objeto Contratual e Condições Principais'}
           </h3>
           <label className="block">
             <span className="text-xs font-medium text-foreground">Título / Objeto resumido *</span>
@@ -1155,33 +1473,30 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
               />
             </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Principais condições de pagamento</span>
-              <input
-                type="text"
-                value={principaisCondicoesPagamento}
-                onChange={(e) => setPrincipaisCondicoesPagamento(e.target.value)}
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Resumo comercial / garantias</span>
-              <input
-                type="text"
-                value={informacoesComerciaisResumo}
-                onChange={(e) => setInformacoesComerciaisResumo(e.target.value)}
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
-              />
-            </label>
+            {cliente ? (
+              <label className="block md:col-span-2">
+                <span className="text-xs font-medium text-foreground">
+                  Local de execução ou prestação do serviço (quando conhecido)
+                </span>
+                <input
+                  type="text"
+                  value={localExecucao}
+                  onChange={(e) => setLocalExecucao(e.target.value)}
+                  className={CAMPO}
+                />
+              </label>
+            ) : (
+              camposComerciais
+            )}
           </div>
         </section>
 
         {/* Itens para Fornecedor + Associação opcional a Equipamentos EstOS */}
-        {tipoParte === 'Fornecedor' && (
+        {(tipoParte === 'Fornecedor' || editaItensDoCliente) && (
           <section className="space-y-3">
             <div className="flex items-center justify-between border-b border-border pb-1.5">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Produtos, Serviços e Equipamentos (Associação opcional ao EstOS)
+                Produtos, Serviços e Equipamentos ({cliente ? 'quando aplicável' : 'Associação opcional ao EstOS'})
               </h3>
               <button
                 type="button"
@@ -1269,7 +1584,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                       </option>
                     ))}
                   </select>
-                  {itens.length > 1 && (
+                  {(cliente || itens.length > 1) && (
                     <button
                       type="button"
                       onClick={() => setItens((prev) => prev.filter((_, i) => i !== idx))}
@@ -1288,154 +1603,96 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             ajuste guarda autor e data. Contrato de fornecedor ou sem proposta: preenchidas pelo Jurídico. */}
         <section className="space-y-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
-            Condições de pagamento
+            {cliente ? 'Condições comerciais negociadas' : 'Condições de pagamento'}
           </h3>
-          {gruposDeParcelas.map((g) => (
-            <div key={g.chave} className="space-y-1.5">
-              {gruposDeParcelas.length > 1 || g.propostaId ? (
-                <div className="text-xs font-semibold text-foreground">{g.titulo}</div>
-              ) : null}
-              <TabelaDeParcelas<ParcelaDoContrato>
-                parcelas={parcelasDoGrupo(g.propostaId)}
-                onChange={(novas) => alterarParcelasDoGrupo(g.propostaId, novas)}
-                totais={g.totais}
-                criar={() => ({ ...novaParcela(), ...(g.propostaId ? { propostaId: g.propostaId } : {}) })}
-                textoVazio={
-                  g.propostaId ? 'A proposta não tem parcelas estruturadas.' : 'Nenhuma parcela informada.'
-                }
-                nota={(p) =>
-                  p.original && parcelaAjustada(p) ? (
-                    <p className="text-[11px] text-atencao-forte">
-                      Negociada na proposta: {descreverParcela(p.original, parcelasDoGrupo(g.propostaId).indexOf(p))}
-                      {p.alteradaPor ? ` · Ajustada por ${p.alteradaPor} em ${formatDateTimeBR(p.alteradaEm)}` : ' · Ajuste a registrar ao salvar'}
-                    </p>
-                  ) : g.propostaId && !p.original ? (
-                    <p className="text-[11px] text-muted-foreground">Incluída pelo Jurídico (não consta da proposta).</p>
-                  ) : null
-                }
-              />
-            </div>
-          ))}
+          {cliente && (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {campoValorTotal}
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Prazo estimado de execução ou fornecimento</span>
+                  <input
+                    type="text"
+                    value={prazoEstimadoExecucao}
+                    onChange={(e) => setPrazoEstimadoExecucao(e.target.value)}
+                    placeholder="Estimativa comercial, ex.: 90 dias"
+                    className={CAMPO}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Condições de entrega</span>
+                  <textarea
+                    rows={2}
+                    value={prazosEntregaComercial}
+                    onChange={(e) => setPrazosEntregaComercial(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-foreground">Garantias comerciais negociadas</span>
+                  <textarea
+                    rows={2}
+                    value={garantiasComercial}
+                    onChange={(e) => setGarantiasComercial(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl"
+                  />
+                </label>
+                {camposComerciais}
+              </div>
+              <div className="text-xs font-medium text-foreground">
+                Parcelas ({parcelasPagamento.length === 0 ? 'nenhuma informada' : parcelasPagamento.length})
+              </div>
+            </>
+          )}
+          <ParcelasPorOrigem grupos={gruposDeParcelas} parcelas={parcelasPagamento} onChange={setParcelasPagamento} />
         </section>
+
+        {cliente && (
+          <DocumentosDoPreCadastro
+            vinculados={editingContract?.arquivos || []}
+            novos={novosArquivos}
+            onChange={setNovosArquivos}
+            usuario={currentUser.nome}
+          />
+        )}
+
+        {/* D-119: preliminares do contrato de cliente; o que for preenchido aparece no cadastro complementar */}
+        {emPreCadastro && (
+          <details className="group border border-dashed border-border rounded-xl">
+            <summary className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 py-3 text-sm cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+              <ChevronDown className="size-4 text-muted-foreground transition-transform -rotate-90 group-open:rotate-0" />
+              <span className="font-medium text-foreground">Informações preliminares (opcional)</span>
+              <span className="text-xs text-muted-foreground">
+                Vigência, renovação, reajuste e gestor ·{' '}
+                {preliminares === 0 ? 'nenhuma informada' : `${preliminares} já informada${preliminares === 1 ? '' : 's'}`}
+              </span>
+            </summary>
+            <div className="px-3.5 pb-3.5 space-y-3">
+              <p className="text-xs text-muted-foreground">
+                Preencha só o que já for conhecido. Nada aqui é exigido agora; os dados definitivos são informados no cadastro
+                complementar, onde estes valores já aparecem.
+              </p>
+              {camposDeVigencia}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">{campoGestor}</div>
+            </div>
+          </details>
+        )}
+        {cliente && !emPreCadastro && (
+          <p className="text-xs text-muted-foreground">
+            Vigência, renovação, reajuste e gestão operacional são atualizados no cadastro complementar, no registro do
+            contrato.
+          </p>
+        )}
 
         {/* Vigência, Renovação e Reajuste */}
-        <section className="space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
-            Vigência, Renovação e Reajuste
-          </h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Data de início</span>
-              <input
-                type="date"
-                value={dataInicio}
-                onChange={(e) => alterarVigencia(e.target.value, dataTermino)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Data de término</span>
-              <input
-                type="date"
-                value={dataTermino}
-                onChange={(e) => alterarVigencia(dataInicio, e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Prazo (meses)</span>
-              <CampoNumerico
-                min={0}
-                value={prazoMeses}
-                onValueChange={setPrazoMeses}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Data máxima de execução</span>
-              <input
-                type="date"
-                value={dataEficacia}
-                onChange={(e) => setDataEficacia(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
-              />
-            </label>
-
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Renovação permitida</span>
-              <select
-                value={renovacaoPermitida ? 'sim' : 'nao'}
-                onChange={(e) => setRenovacaoPermitida(e.target.value === 'sim')}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
-              >
-                <option value="sim">Sim</option>
-                <option value="nao">Não</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Modalidade de renovação</span>
-              <select
-                value={modalidadeRenovacao}
-                onChange={(e) =>
-                  setModalidadeRenovacao(e.target.value as Contract['modalidadeRenovacao'])
-                }
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
-              >
-                <option value="Não definido">Não definido</option>
-                <option value="Mediante aditivo expresso">Mediante aditivo expresso</option>
-                <option value="Automática">Automática</option>
-                <option value="Não renovável">Não renovável</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Antecedência (dias)</span>
-              <CampoNumerico
-                min={0}
-                value={prazoAntecedenciaDias}
-                onValueChange={setPrazoAntecedenciaDias}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono border border-input rounded-xl"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Índice de reajuste</span>
-              <select
-                value={indiceReajuste}
-                onChange={(e) => setIndiceReajuste(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
-              >
-                <option value="">Não definido</option>
-                <option value="IPCA">IPCA</option>
-                <option value="IGP-M">IGP-M</option>
-                <option value="INPC">INPC</option>
-                <option value="Sem reajuste">Sem reajuste</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Periodicidade reajuste</span>
-              <select
-                value={periodicidadeReajuste}
-                onChange={(e) =>
-                  setPeriodicidadeReajuste(e.target.value as Contract['periodicidadeReajuste'])
-                }
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card"
-              >
-                <option value="Não definido">Não definido</option>
-                <option value="Anual">Anual</option>
-                <option value="Semestral">Semestral</option>
-                <option value="Sem reajuste">Sem reajuste</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Data-base reajuste</span>
-              <input
-                type="date"
-                value={dataBaseReajuste}
-                onChange={(e) => setDataBaseReajuste(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl"
-              />
-            </label>
-          </div>
-        </section>
+        {!cliente && (
+          <section className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
+              Vigência, Renovação e Reajuste
+            </h3>
+            {camposDeVigencia}
+          </section>
+        )}
 
         {/* D-99: o bloco "Cronograma de execução" foi retirado do cadastro a pedido; o cronograma vindo das propostas continua salvo */}
       </form>

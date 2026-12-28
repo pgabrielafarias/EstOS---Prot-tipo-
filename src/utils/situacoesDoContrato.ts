@@ -29,7 +29,7 @@ export const SITUACOES_GESTAO: ContractStatus[] = [
   'Pendente de assinatura',
   'Vigente',
   'Análise de continuidade',
-  'Negociação do aditivo',
+  'Reajuste em negociação',
   'Aditivo em negociação',
   'Ofício em negociação',
   'Solicitar encerramento',
@@ -53,22 +53,9 @@ export const FLUXO_PRINCIPAL: ContractStatus[] = [
 // Interrupções do fluxo, que só se iniciam e terminam por ações próprias.
 export const SITUACOES_DE_INTERRUPCAO: ContractStatus[] = ['Informações pendentes', 'Congelado'];
 
-// Status do contrato original enquanto a continuidade é tratada na Gestão de Contratos.
-export const SITUACOES_DE_CONTINUIDADE: ContractStatus[] = [
-  'Análise de continuidade',
-  'Negociação do aditivo',
-  'Aditivo em negociação',
-  'Ofício em negociação',
-  'Solicitar encerramento',
-];
-
-// Situações do contrato original com algum termo aditivo em tramitação (continuidade ou reajuste).
-// D-101: o reajuste usa "Aditivo em negociação", encaminhado ou não para Pendentes.
-export const SITUACOES_COM_ADITIVO: ContractStatus[] = [
-  'Negociação do aditivo',
-  'Aditivo em negociação',
-  'Ofício em negociação',
-];
+// Etapas do contrato enquanto a continuidade é tratada na Gestão de Contratos. D-116: as negociações de reajuste e de
+// aditivo não são etapas gravadas; vêm dos processos ativos (utils/situacaoOperacional).
+export const SITUACOES_DE_CONTINUIDADE: ContractStatus[] = ['Análise de continuidade', 'Solicitar encerramento'];
 
 // Etapas de todo termo aditivo. D-106: todos começam em "Termo aditivo pendente" (continuidade e reajuste);
 // de "Termo aditivo pendente" a "Em análise do cliente" aparecem em Pendentes como demanda do contrato original.
@@ -95,26 +82,62 @@ export const proximaEtapaDoAditivo = (
   return idx >= 0 ? etapas[idx + 1] : undefined;
 };
 
-// Encaminhamento do aditivo do reajuste; aditivos da D-100 (sem a decisão) já estavam em Pendentes.
-export const encaminhamentoDoAditivo = (
-  a: Pick<ContractAddendum, 'reajusteId' | 'encaminhamento'>
-): EncaminhamentoDoAditivo | undefined => (a.reajusteId ? a.encaminhamento ?? 'Encaminhado' : undefined);
+// Encaminhamento do termo aditivo; os registros sem a decisão gravada já estavam em Pendentes.
+// D-112: a mesma regra vale para todos os termos aditivos (continuidade e reajuste).
+export const encaminhamentoDoAditivo = (a: Pick<ContractAddendum, 'encaminhamento'>): EncaminhamentoDoAditivo =>
+  a.encaminhamento ?? 'Encaminhado';
 
-// Em Pendentes (D-106): de "Termo aditivo pendente" até "Em análise do cliente"; o do reajuste só se encaminhado.
-export const aditivoEmPendentes = (
-  a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'reajusteId' | 'encaminhamento'>
-): boolean =>
-  (!a.reajusteId || encaminhamentoDoAditivo(a) === 'Encaminhado') &&
-  (a.situacaoFormalizacao === 'Termo aditivo pendente' || ETAPAS_DO_ADITIVO_EM_PENDENTES.includes(a.situacaoFormalizacao));
+// Situações finais do termo aditivo: continuam no histórico, sem ações.
+export const aditivoFinalizado = (a: Pick<ContractAddendum, 'situacaoFormalizacao'>): boolean =>
+  a.situacaoFormalizacao === 'Assinado' || a.situacaoFormalizacao === 'Cancelado';
 
-// D-106: o termo aditivo que vai a Pendentes (continuidade ou reajuste encaminhado) precisa ser assumido lá antes
-// da análise; o do reajuste não encaminhado não passa por Pendentes nem é assumido.
-export const aditivoPassaPorPendentes = (a: Pick<ContractAddendum, 'reajusteId' | 'encaminhamento'>): boolean =>
-  !a.reajusteId || encaminhamentoDoAditivo(a) === 'Encaminhado';
+// Antes da assinatura: de "Termo aditivo pendente" até "Em análise do cliente", com as interrupções.
+const aditivoAntesDaAssinatura = (a: Pick<ContractAddendum, 'situacaoFormalizacao'>): boolean =>
+  !aditivoFinalizado(a) && a.situacaoFormalizacao !== 'Pendente de assinatura';
 
+// Em Contratos Pendentes: só o encaminhado, até "Em análise do cliente".
+export const aditivoEmPendentes = (a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'encaminhamento'>): boolean =>
+  encaminhamentoDoAditivo(a) === 'Encaminhado' && aditivoAntesDaAssinatura(a);
+
+// D-112: o não encaminhado pode ser encaminhado depois, sem reiniciar etapa, responsável nem histórico.
+export const podeEncaminharDepois = (a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'encaminhamento'>): boolean =>
+  encaminhamentoDoAditivo(a) === 'Não encaminhado' && aditivoAntesDaAssinatura(a);
+
+// D-112: sem responsável, nada avança, encaminhado ou não. A assunção vem depois da decisão de encaminhamento.
+export const aditivoSemResponsavel = (a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'assumidoPor'>): boolean =>
+  !a.assumidoPor && aditivoAntesDaAssinatura(a);
 export const aditivoAguardaAssuncao = (
-  a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'reajusteId' | 'encaminhamento'>
-): boolean => a.situacaoFormalizacao === 'Termo aditivo pendente' && aditivoPassaPorPendentes(a);
+  a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'assumidoPor' | 'encaminhamento'>
+): boolean => aditivoSemResponsavel(a) && encaminhamentoDoAditivo(a) !== 'Aguardando decisão';
+
+// D-112: etapa do fluxo principal em que o termo está ou parou (interrupções e cancelamento guardam a etapa anterior).
+export const etapaNoFluxoDoAditivo = (
+  a: Pick<ContractAddendum, 'situacaoFormalizacao' | 'etapaAntesDaPendencia' | 'congelamentos' | 'cancelamento'>
+): AddendumStatus => {
+  let etapa = a.situacaoFormalizacao;
+  if (etapa === 'Cancelado') etapa = a.cancelamento?.etapaAnterior ?? 'Termo aditivo pendente';
+  if (etapa === 'Congelado') etapa = a.congelamentos?.[0]?.etapaAnterior ?? 'Em análise';
+  if (etapa === 'Informações pendentes') etapa = a.etapaAntesDaPendencia ?? 'Em análise';
+  return etapa;
+};
+
+// D-112: estado de responsabilidade, separado da situação do termo.
+export type ResponsabilidadeDoAditivo =
+  | 'Aguardando decisão de encaminhamento'
+  | 'Não encaminhado'
+  | 'Aguardando assunção'
+  | 'Com responsável';
+export const responsabilidadeDoAditivo = (
+  a: Pick<ContractAddendum, 'assumidoPor' | 'encaminhamento'>
+): ResponsabilidadeDoAditivo => {
+  if (a.assumidoPor) return 'Com responsável';
+  const encaminhamento = encaminhamentoDoAditivo(a);
+  return encaminhamento === 'Aguardando decisão'
+    ? 'Aguardando decisão de encaminhamento'
+    : encaminhamento === 'Não encaminhado'
+    ? 'Não encaminhado'
+    : 'Aguardando assunção';
+};
 
 export const pendenciasAbertasDoAditivo = (a: Pick<ContractAddendum, 'pendencias'>) =>
   (a.pendencias || []).filter((p) => p.situacao === 'Aberta');
@@ -128,22 +151,27 @@ export const documentosDoAditivo = (
 ): AttachmentFile[] =>
   c.arquivos.filter((f) => f.aditivoId === aditivoId && (!tipo || f.tipoDocumentoDoAditivo === tipo));
 
-// Situação do contrato original de acordo com os aditivos em tramitação. Aditivo da continuidade
-// mantém as situações de antes; só aditivos de reajuste usam as situações do reajuste.
-export const situacaoPelosAditivos = (
-  c: Pick<Contract, 'tipoParte'>,
-  aditivos: ContractAddendum[]
-): ContractStatus => {
-  const emTramitacao = aditivos.filter((a) => a.situacaoFormalizacao !== 'Assinado');
-  if (emTramitacao.length === 0) return 'Vigente';
-  const daContinuidade = emTramitacao.find((a) => !a.reajusteId);
-  if (daContinuidade) {
-    if (c.tipoParte === 'Fornecedor')
-      return daContinuidade.tipoDocumento === 'Ofício' ? 'Ofício em negociação' : 'Aditivo em negociação';
-    return 'Negociação do aditivo';
-  }
-  return 'Aditivo em negociação';
+// D-113: cada tipo de documento é anexado numa única etapa; o tipo gravado no arquivo diz a etapa do anexo.
+export const TIPOS_DE_DOCUMENTO_DO_ADITIVO: Record<TipoDoDocumentoDoAditivo, { nome: string; etapa: AddendumStatus }> = {
+  Elaborado: { nome: 'Documento elaborado', etapa: 'Em elaboração' },
+  'Análise do cliente': { nome: 'Documento da análise do cliente', etapa: 'Em análise do cliente' },
+  Assinado: { nome: 'Documento assinado', etapa: 'Pendente de assinatura' },
 };
+
+// D-111: decisão de continuidade por termo aditivo em andamento. Só os aditivos da continuidade contam: o gerado
+// por reajuste não é decisão de continuidade.
+export const aditivoDaContinuidadeEmAndamento = (aditivos: ContractAddendum[]): boolean =>
+  aditivos.some((a) => !a.reajusteId && !aditivoFinalizado(a));
+
+// D-111: fila do Controle › Continuidade em que o contrato é acompanhado. Uma só por contrato, pela decisão
+// registrada: sem decisão, "Por vencimento"; a aba Aditivos também consulta todo contrato com termo aditivo gerado.
+export type FilaDaContinuidade = 'vencimento' | 'aditivos' | 'encerramentos';
+export const filaDaContinuidade = (c: Pick<Contract, 'situacao' | 'decisaoContinuidade'>): FilaDaContinuidade =>
+  c.situacao === 'Em encerramento' || c.situacao === 'Encerrado'
+    ? 'encerramentos'
+    : c.decisaoContinuidade === 'Termo aditivo'
+    ? 'aditivos'
+    : 'vencimento';
 
 export const estaEmPendentes = (c: Pick<Contract, 'situacao'>): boolean =>
   SITUACOES_PENDENTES.includes(c.situacao);

@@ -29,6 +29,7 @@ import {
 } from '../../utils/formatters';
 import { naturezaDoCliente, situacaoExibidaDaProposta } from '../../utils/situacoesDoContrato';
 import { Modal } from '../ui/Modal';
+import { SituacaoDoContrato } from '../legal/SituacaoDoContrato';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
 import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
@@ -681,7 +682,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                     >
                       {getContractDisplayCode(ct)}
                     </LinkDoContrato>
-                    <StatusBadge status={ct.situacao} />
+                    <SituacaoDoContrato contrato={ct} />
                   </div>
 
                   <LinkDoContrato
@@ -999,7 +1000,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
                       : 'Vigência a definir'}
                   </td>
                   <td className="py-2.5 px-3">
-                    <StatusBadge status={ct.situacao} />
+                    <SituacaoDoContrato contrato={ct} />
                   </td>
                   <td className="py-2.5 px-3 text-right">
                     <LinkDoContrato

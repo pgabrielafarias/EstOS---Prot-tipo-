@@ -19,12 +19,14 @@ import {
   rotuloDaEmpresa,
   totaisDoContrato,
 } from '../../utils/formatters';
-import { StatusBadge } from '../ui/StatusBadge';
+import { SituacaoDoContrato } from './SituacaoDoContrato';
+import { situacoesOperacionais } from '../../utils/situacaoOperacional';
 import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { Selo } from '../ui/Selo';
 import { EstadoVazio } from '../ui/EstadoVazio';
+import { CadastroComplementarModal } from './CadastroComplementarModal';
 import { ContractFormModal } from './ContractFormModal';
-import { TermosAditivosAguardandoAssinatura } from './TermosAditivosAguardandoAssinatura';
+import { SituacaoDoAditivo } from './SituacaoDoAditivo';
 import { empresasVinculadasDoContrato, propostasDoContrato } from '../../utils/propostasVinculadas';
 import {
   aditivoAguardaAssuncao,
@@ -33,6 +35,7 @@ import {
   SITUACOES_GESTAO,
   SITUACOES_PENDENTES,
 } from '../../utils/situacoesDoContrato';
+import { complementarPendente, progressoDoComplementar } from '../../utils/cadastroComplementar';
 import { dataPrevistaDoReajuste, reajusteNaoIniciado } from '../../utils/reajustes';
 import {
   alertasDeControle,
@@ -41,6 +44,24 @@ import {
 } from '../../utils/prazosDeControle';
 import { Botao } from '../ui/Botao';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
+
+// D-119: andamento do cadastro complementar na linha da Gestão de Contratos
+const CadastroComplementarDaLinha: React.FC<{ contrato: Contract; onAbrir: () => void }> = ({ contrato, onAbrir }) => {
+  if (!complementarPendente(contrato)) {
+    return <div className="mt-1 text-xs text-bom-forte">Cadastro complementar concluído</div>;
+  }
+  const { feitos, total } = progressoDoComplementar(contrato);
+  return (
+    <div className="mt-1 text-xs">
+      <button type="button" onClick={onAbrir} className="text-left font-medium text-primary hover:underline">
+        Realizar cadastro complementar
+      </button>
+      <div className="text-muted-foreground tabular-nums">
+        {feitos} de {total} obrigatórios
+      </div>
+    </div>
+  );
+};
 
 function matchesExpiryBucket(
   dataTermino: string,
@@ -80,7 +101,7 @@ const EXPIRY_LABELS: Record<ContractExpiryFilter, string> = {
 // Coluna "Alertas de controle" da Gestão de Contratos: um selo por prazo vencido (vermelho) ou
 // próximo (laranja); "Nenhum alerta" em verde quando os prazos definidos estão em dia e cinza quando
 // nenhum prazo está definido ou o contrato está encerrado. Não substitui a coluna Situação.
-// Reajuste (pedido de 18/12/2026): o alerta de reajuste mostra a data prevista. D-101: o processo não começa
+// Reajuste (pedido de 18/12/2026): o alerta de reajuste próximo mostra a data prevista (D-117: o vencido, não). D-101: o processo não começa
 // pela lista (só no registro do contrato e no Controle). D-102: o alerta vem só do reajuste ainda não
 // iniciado; o reajuste em negociação deixa de ser alerta de início (o "Acompanhar" da D-101 saiu daqui).
 const AlertasDeControleDaLinha: React.FC<{
@@ -93,10 +114,11 @@ const AlertasDeControleDaLinha: React.FC<{
     .sort((a, b) => dataPrevistaDoReajuste(a).localeCompare(dataPrevistaDoReajuste(b)))[0];
   const dataDoReajuste = previsto ? dataPrevistaDoReajuste(previsto) : undefined;
   const alertas = alertasDeControle(contrato, adjustments);
-  // D-106: termo aditivo em Pendente de assinatura, com a Gestão de Contratos (seção abaixo da lista)
+  // D-115: só aviso, enquanto houver termo aditivo em Pendente de assinatura; a assinatura é concluída em Controle ›
+  // Aditivos ou no registro do contrato
   const aguardandoAssinatura = contrato.aditivos.filter((a) => a.situacaoFormalizacao === 'Pendente de assinatura');
   const seloDeAssinatura = aguardandoAssinatura.length > 0 && (
-    <Selo tom="atencao" title={`Termo aditivo aguardando assinatura: ${aguardandoAssinatura.map((a) => a.identificacao).join(', ')}`}>
+    <Selo tom="atencao" title={`Termo aditivo aguardando assinatura: ${aguardandoAssinatura.map((a) => a.identificacao).join(', ')}. Concluir em Controle › Aditivos ou na aba Continuidade e aditivos do contrato.`}>
       Aditivo a assinar
     </Selo>
   );
@@ -115,7 +137,10 @@ const AlertasDeControleDaLinha: React.FC<{
         a.tipo === 'reajuste' && dataDoReajuste ? (
           <div key={a.tipo} className="flex flex-col items-start gap-0.5">
             <Selo tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>{a.rotulo}</Selo>
-            <span className="text-[11px] text-muted-foreground tabular-nums">{formatDateBR(dataDoReajuste)}</span>
+            {/* D-117: "Reajuste vencido" aparece sem a data */}
+            {a.situacao !== 'vencido' && (
+              <span className="text-[11px] text-muted-foreground tabular-nums">{formatDateBR(dataDoReajuste)}</span>
+            )}
           </div>
         ) : (
           <Selo key={a.tipo} tom={TOM_DA_SITUACAO_DO_PRAZO[a.situacao]}>
@@ -179,11 +204,12 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
   } = useEstOS();
 
   const pendentes = modo === 'pendentes';
-  // Os status de aditivo dependem da parte: cliente usa "Negociação do aditivo"; fornecedor, aditivo ou ofício.
-  // D-101: "Aditivo em negociação" também vale para cliente com termo aditivo de reajuste.
-  const situacoesDaTela = (pendentes ? SITUACOES_PENDENTES : SITUACOES_GESTAO).filter((s) =>
-    nav.contractsTab === 'Cliente' ? s !== 'Ofício em negociação' : s !== 'Negociação do aditivo'
+  // "Ofício em negociação" só existe para fornecedor.
+  const situacoesDaTela = (pendentes ? SITUACOES_PENDENTES : SITUACOES_GESTAO).filter(
+    (s) => nav.contractsTab !== 'Cliente' || s !== 'Ofício em negociação'
   );
+  // D-116: com dois processos ativos, o contrato aparece nas duas situações
+  const temSituacao = (c: Contract, s: ContractStatus) => situacoesOperacionais(c, adjustments).includes(s);
   const doRecorte = (c: (typeof contracts)[number]) => situacoesDaTela.includes(c.situacao);
   const activeTab: ContractPartyType = nav.contractsTab;
   const [search, setSearch] = useState('');
@@ -236,6 +262,10 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
   const rotuloDeAbrir = (ct: Contract) =>
     cadastroPendente(ct) ? 'Abrir cadastro' : ct.situacao === 'Em análise' ? 'Abrir registro do contrato' : 'Abrir';
 
+  // D-119: cadastro complementar aberto pela linha do contrato em "Pendente de assinatura"
+  const [complementarId, setComplementarId] = useState<string | null>(null);
+  const contratoDoComplementar = contracts.find((c) => c.id === complementarId);
+
   const handleCloseModal = () => {
     setModalOpen(false);
     if (nav.pendingProposalIdForContract) {
@@ -245,7 +275,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
 
   const baseMatches = (c: (typeof contracts)[number]) => {
     const q = search.trim().toLowerCase();
-    const matchesStatus = statusFilter === 'Todos' || c.situacao === statusFilter;
+    const matchesStatus = statusFilter === 'Todos' || temSituacao(c, statusFilter);
     const matchesCompany = companyFilter === 'Todas' || c.empresaGrupo === companyFilter;
     const matchesType = typeFilter === 'Todos' || c.tipoContrato === typeFilter;
     const matchesExpiry = matchesExpiryBucket(c.dataTermino, c.situacao, expiryFilter);
@@ -283,10 +313,10 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
 
   const filtered = useMemo(
     () => contracts.filter((c) => c.tipoParte === activeTab && baseMatches(c)),
-    [contracts, modo, activeTab, search, statusFilter, companyFilter, typeFilter, expiryFilter]
+    [contracts, adjustments, modo, activeTab, search, statusFilter, companyFilter, typeFilter, expiryFilter]
   );
 
-  // Demandas de termo aditivo da aba atual (contratos da Gestão com aditivo nas três primeiras etapas)
+  // Termos aditivos encaminhados da aba atual (D-112: os não encaminhados ficam em Controle › Aditivos)
   const demandasDeAditivo = pendentes
     ? contracts
         .filter((c) => c.tipoParte === activeTab)
@@ -391,7 +421,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
           {(['Todos', ...situacoesDaTela] as const).map((st) => {
             const daTela = contracts.filter((c) => c.tipoParte === activeTab && doRecorte(c));
-            const count = st === 'Todos' ? daTela.length : daTela.filter((c) => c.situacao === st).length;
+            const count = st === 'Todos' ? daTela.length : daTela.filter((c) => temSituacao(c, st)).length;
             const active = statusFilter === st;
             const isPendingAlert =
               (st === 'Solicitação pendente' || st === 'Informações pendentes') && count > 0;
@@ -533,7 +563,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                         )}
                         {isRequestOnly ? (
                           <div className={`font-sans text-xs mt-0.5 ${corDaIdentificacao}`}>
-                            {ct.contratoOrigemContinuacaoId ? 'Novo contrato' : 'Solicitação CRM'} · Aguardando nº
+                            {ct.contratoOrigemContinuacaoId ? 'Novo contrato' : ct.dataEncaminhamento ? 'Solicitação CRM' : 'Cadastro manual'} · Aguardando nº
                           </div>
                         ) : ct.numeroSolicitacao ? (
                           <div className="font-sans text-xs text-muted-foreground/70 mt-0.5">
@@ -645,7 +675,10 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <StatusBadge status={ct.situacao} />
+                        <SituacaoDoContrato contrato={ct} />
+                        {!pendentes && ct.situacao === 'Pendente de assinatura' && ct.tipoParte === 'Cliente' && (
+                          <CadastroComplementarDaLinha contrato={ct} onAbrir={() => setComplementarId(ct.id)} />
+                        )}
                       </td>
                       {!pendentes && (
                         <td className="py-3 px-4">
@@ -696,9 +729,9 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           <div className="px-5 py-3.5 border-b border-border">
             <h2 className="text-sm font-semibold text-foreground">Termos aditivos em tramitação</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Demandas vinculadas ao contrato original, até a análise do cliente. Como nos contratos novos, é preciso
-              assumir a demanda antes da análise; depois, "Abrir" leva à aba Continuidade e aditivos do contrato, onde as
-              etapas avançam. Em Pendente de assinatura, o termo aditivo passa à Gestão de Contratos.
+              Termos aditivos encaminhados para análise jurídica, até a análise do cliente. É preciso assumir a
+              responsabilidade antes da análise; depois, "Abrir" leva ao termo, na aba Continuidade e aditivos do contrato.
+              Em Pendente de assinatura, o termo aditivo é concluído em Controle › Aditivos ou no registro do contrato.
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -709,7 +742,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                   <th className="py-3 px-4">{activeTab === 'Cliente' ? 'Cliente' : 'Fornecedor'}</th>
                   <th className="py-3 px-4">Termo aditivo</th>
                   <th className="py-3 px-4">Documento de origem</th>
-                  <th className="py-3 px-4">Etapa</th>
+                  <th className="py-3 px-4">Situação do aditivo</th>
                   <th className="py-3 px-4">Entrada</th>
                   <th className="py-3 px-4">Responsável</th>
                   <th className="py-3 px-4 text-right">Ação</th>
@@ -724,9 +757,8 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                   <tr key={ad.id}>
                     <td className="py-3 px-4 text-xs">
                       <div className="font-mono font-medium text-foreground">{getContractDisplayCode(ct)}</div>
-                      <div className="text-muted-foreground">
-                        <StatusBadge status={ct.situacao} />
-                      </div>
+                      <div className="mt-1 text-[11px] text-muted-foreground">Situação do contrato</div>
+                      <SituacaoDoContrato contrato={ct} />
                     </td>
                     <td className="py-3 px-4 text-xs text-foreground">
                       {ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome}
@@ -742,7 +774,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                       )}
                     </td>
                     <td className="py-3 px-4">
-                      <StatusBadge status={ad.situacaoFormalizacao} />
+                      <SituacaoDoAditivo aditivo={ad} />
                     </td>
                     <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">{formatDateBR(ad.dataRegistro)}</td>
                     <td className="py-3 px-4 text-xs text-foreground">
@@ -754,7 +786,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                           )}
                         </>
                       ) : (
-                        <span className="text-muted-foreground/70 italic">Aguardando assunção</span>
+                        <span className="text-muted-foreground/70 italic">Sem responsável</span>
                       )}
                     </td>
                     <td className="py-3 px-4 text-right">
@@ -762,13 +794,13 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                         {aguardaAssuncao ? (
                           <Botao variante="principal" tamanho="pequeno" onClick={() => assumirAditivo(ct.id, ad.id)}>
                             <UserCheck />
-                            Assumir
+                            Assumir responsabilidade
                           </Botao>
                         ) : (
                           <Botao
                             variante="contorno"
                             tamanho="pequeno"
-                            onClick={() => openContract(ct.id, 'continuidade')}
+                            onClick={() => openContract(ct.id, 'continuidade', ad.id)}
                           >
                             <Eye />
                             Abrir
@@ -785,17 +817,16 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
         </div>
       )}
 
-      {/* D-106: termos aditivos em Pendente de assinatura, com a Gestão de Contratos */}
-      {!pendentes && (
-        <TermosAditivosAguardandoAssinatura contratos={contracts.filter((c) => c.tipoParte === activeTab)} />
-      )}
-
       <ContractFormModal
         open={modalOpen}
         onClose={handleCloseModal}
         defaultPartyType={activeTab}
         presetProposalId={nav.pendingProposalIdForContract}
       />
+
+      {contratoDoComplementar && (
+        <CadastroComplementarModal open onClose={() => setComplementarId(null)} contract={contratoDoComplementar} />
+      )}
 
       {/* Cadastro da solicitação pendente: mesma janela usada para complementar os dados contratuais */}
       <ContractFormModal

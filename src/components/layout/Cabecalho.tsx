@@ -121,7 +121,7 @@ export const Cabecalho: React.FC<CabecalhoProps> = ({
               >
                 {titulo}
               </h1>
-              {aoLadoDoTitulo && <span className="flex shrink-0 items-center">{aoLadoDoTitulo}</span>}
+              {aoLadoDoTitulo && <span className="flex max-w-full shrink-0 items-center">{aoLadoDoTitulo}</span>}
             </div>
             {descricao && (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground md:[contain:inline-size]">
