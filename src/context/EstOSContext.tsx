@@ -15,8 +15,11 @@ import {
   ContractStatus,
   ContractTratativa,
   ControlledDocument,
+  DadosDaDemanda,
   DadosDaPendenciaDoAditivo,
   DadosDaPendenciaDoContrato,
+  DemandaJuridica,
+  TipoDeAcompanhamento,
   DadosDoComplementar,
   EventoDaPendenciaDoContrato,
   JustificativaDoAditivo,
@@ -166,6 +169,22 @@ import {
   usaCadastroComplementar,
   vigenciaBloqueada,
 } from '../utils/cadastroComplementar';
+import {
+  agoraLocal,
+  anexar,
+  concluir,
+  demandaEncerrada,
+  editarDados,
+  errosDaDemanda,
+  mudarSituacao,
+  novaDemanda,
+  podePassarPara,
+  registrarAcompanhamento,
+  trocarResponsavel,
+  type ArquivoDaDemanda,
+  type DadosDaConclusao,
+} from '../utils/demandasJuridicas';
+import { atualizarDemandasSalvas, SEED_DEMANDAS } from '../data/demandasDeExemplo';
 
 interface ToastMessage {
   id: string;
@@ -186,6 +205,7 @@ interface EstOSState {
   checklistTemplate: ClosureChecklistTemplateItem[];
   equipments: EstOSEquipment[];
   atividades: CommercialActivity[];
+  demandas: DemandaJuridica[]; // D-120
 }
 
 export type ContractExpiryFilter =
@@ -203,6 +223,7 @@ interface NavigationState {
   selectedSupplierId: string | null;
   selectedProposalId: string | null;
   selectedContractId: string | null;
+  selectedDemandaId?: string | null; // D-120
   contractsTab: 'Cliente' | 'Fornecedor';
   controlPartyTab: 'Cliente' | 'Fornecedor';
   controlSubTab: 'reajustes' | 'continuidade' | 'aditivos' | 'documentos' | 'obrigacoes';
@@ -230,6 +251,8 @@ interface EstOSContextValue extends EstOSState {
   currentUser: UserProfile;
   // Cadastro, complementação, edição e página do contrato são do Jurídico; o Comercial só acompanha pela proposta
   podeOperarContratos: boolean;
+  // D-120: Demandas Jurídicas (consulta, cadastro e tratamento) só para o departamento Jurídico
+  podeOperarDemandas: boolean;
   avisarAcessoRestrito: () => void;
   users: UserProfile[];
   setCurrentUser: (userId: string) => void;
@@ -239,6 +262,7 @@ interface EstOSContextValue extends EstOSState {
   openSupplier: (supplierId: string) => void;
   openProposal: (proposalId: string) => void;
   openContract: (contractId: string, aba?: string, aditivoId?: string) => void;
+  openDemanda: (demandaId: string) => void;
   startContractFromProposal: (proposalId: string) => void;
   clearPendingProposalForContract: () => void;
   limparCadastroDaSolicitacao: () => void;
@@ -444,6 +468,18 @@ interface EstOSContextValue extends EstOSState {
   toggleClosureDocBaixa: (contractId: string, docId: string) => void;
   finalizeClosureProcess: (contractId: string, decisaoRegistrada: string) => { ok: boolean; reason?: string };
 
+  // D-120: Demandas Jurídicas. Nenhuma destas ações altera o contrato relacionado.
+  cadastrarDemanda: (dados: DadosDaDemanda, arquivos: ArquivoDaDemanda[]) => string | null; // id da nova demanda
+  editarDemanda: (demandaId: string, dados: DadosDaDemanda) => boolean;
+  // D-121: fluxo sequencial, uma ação por etapa; nenhuma recebe a situação de destino
+  iniciarTratativaDaDemanda: (demandaId: string) => void; // Pendente → Em análise
+  avancarDemandaParaTratativa: (demandaId: string, observacao: string) => void; // Em análise → Em tratativa
+  atribuirDemanda: (demandaId: string, responsavel: string, motivo: string) => void;
+  registrarNaDemanda: (demandaId: string, tipo: TipoDeAcompanhamento, texto: string) => void;
+  anexarNaDemanda: (demandaId: string, arquivo: ArquivoDaDemanda) => void;
+  concluirDemanda: (demandaId: string, dados: DadosDaConclusao) => void; // Em tratativa → Concluída
+  cancelarDemanda: (demandaId: string, motivo: string) => void;
+
   // Parameterized Checklist Template
   saveChecklistTemplateItem: (item: Omit<ClosureChecklistTemplateItem, 'id'> & { id?: string }) => void;
   deleteChecklistTemplateItem: (id: string) => void;
@@ -463,6 +499,7 @@ const initialState: EstOSState = {
   checklistTemplate: SEED_CHECKLIST_TEMPLATE,
   equipments: SEED_EQUIPMENTS,
   atividades: [],
+  demandas: SEED_DEMANDAS,
 };
 
 // Converte a situação antiga de formalização do aditivo para a tramitação atual, sem perder registros.
@@ -495,6 +532,11 @@ function migrarEstadoSalvo(saved: EstOSState): EstOSState {
   return completarCondicoesEstruturadas({
     ...saved,
     atividades: saved.atividades ?? [],
+    // D-120: dados salvos antes das Demandas Jurídicas recebem as demandas de demonstração. D-121: as já gravadas
+    // passam ao fluxo sequencial
+    demandas: saved.demandas
+      ? atualizarDemandasSalvas(saved.demandas, { usuario: 'Sistema', data: agoraLocal(), novoId: uid })
+      : SEED_DEMANDAS,
     adjustments,
     // "Pendente de negociação" passou a se chamar "Necessário reavaliação" (devolução do Jurídico)
     proposals: saved.proposals.map((p) => {
@@ -618,6 +660,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [currentUserId, setCurrentUserId] = useState<string>(SEED_USERS[0].id);
   const currentUser = SEED_USERS.find((u) => u.id === currentUserId) || SEED_USERS[0];
   const podeOperarContratos = currentUser.area !== 'Comercial';
+  const podeOperarDemandas = currentUser.area === 'Jurídico';
 
   const [nav, setNav] = useState<NavigationState>({
     section: 'juridico-visao-geral',
@@ -733,6 +776,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       selectedSupplierId: options?.selectedSupplierId !== undefined ? options.selectedSupplierId : null,
       selectedProposalId: options?.selectedProposalId !== undefined ? options.selectedProposalId : null,
       selectedContractId: options?.selectedContractId !== undefined ? options.selectedContractId : null,
+      selectedDemandaId: options?.selectedDemandaId ?? null,
       ...(options?.contractsTab ? { contractsTab: options.contractsTab } : {}),
       ...(options?.controlPartyTab ? { controlPartyTab: options.controlPartyTab } : {}),
       ...(options?.controlSubTab ? { controlSubTab: options.controlSubTab } : {}),
@@ -860,6 +904,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       selectedProposalId: null,
     }));
   };
+
+  const openDemanda = (demandaId: string) => navigateTo('juridico-demandas', { selectedDemandaId: demandaId });
 
   const startContractFromProposal = (proposalId: string) => {
     const prop = state.proposals.find((p) => p.id === proposalId);
@@ -4583,12 +4629,135 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify({ type: 'info', title: 'Item removido do checklist padrão' });
   };
 
+  // ---------- D-120: Demandas Jurídicas ----------
+
+  const autorDaDemanda = () => ({ usuario: currentUser.nome, data: agoraLocal(), novoId: uid });
+
+  const avisarDemandaRestrita = () =>
+    notify({
+      type: 'warning',
+      title: 'Acesso restrito ao Jurídico',
+      description: 'As demandas jurídicas são cadastradas e acompanhadas só pelo departamento Jurídico.',
+    });
+
+  // Caminho único das movimentações: confere a permissão e a demanda, aplica a mudança (que sempre acrescenta um
+  // evento ao histórico) e grava só a própria demanda.
+  const movimentarDemanda = (
+    demandaId: string,
+    mudar: (d: DemandaJuridica) => DemandaJuridica,
+    aviso: string,
+    permitido: (d: DemandaJuridica) => boolean = (d) => !demandaEncerrada(d)
+  ): boolean => {
+    if (!podeOperarDemandas) {
+      avisarDemandaRestrita();
+      return false;
+    }
+    const atual = state.demandas.find((d) => d.id === demandaId);
+    if (!atual) return false;
+    if (!permitido(atual)) {
+      notify({
+        type: 'warning',
+        title: 'Movimentação não permitida',
+        description: `${atual.codigo} está na situação "${atual.situacao}".`,
+      });
+      return false;
+    }
+    const nova = mudar(atual);
+    if (nova === atual) {
+      notify({ type: 'info', title: 'Nenhuma alteração', description: `Os dados de ${atual.codigo} continuam os mesmos.` });
+      return true;
+    }
+    setState((prev) => ({ ...prev, demandas: prev.demandas.map((d) => (d.id === demandaId ? nova : d)) }));
+    notify({ type: 'success', title: aviso, description: `${nova.codigo} · ${nova.assunto}` });
+    return true;
+  };
+
+  const cadastrarDemanda: EstOSContextValue['cadastrarDemanda'] = (dados, arquivos) => {
+    if (!podeOperarDemandas) {
+      avisarDemandaRestrita();
+      return null;
+    }
+    const autor = autorDaDemanda();
+    if (Object.keys(errosDaDemanda(dados, autor.data)).length > 0) return null;
+    const codigo = generateUniqueSequenceCode(
+      `DJ-${autor.data.slice(0, 4)}`,
+      state.demandas.map((d) => d.codigo),
+      4
+    );
+    const demanda = novaDemanda(dados, arquivos, codigo, state.contracts, autor);
+    setState((prev) => ({ ...prev, demandas: [demanda, ...prev.demandas] }));
+    notify({ type: 'success', title: 'Demanda cadastrada', description: `${codigo} · ${demanda.assunto}` });
+    return demanda.id;
+  };
+
+  const editarDemanda: EstOSContextValue['editarDemanda'] = (demandaId, dados) => {
+    const autor = autorDaDemanda();
+    if (Object.keys(errosDaDemanda(dados, autor.data)).length > 0) return false;
+    return movimentarDemanda(demandaId, (d) => editarDados(d, dados, state.contracts, autor), 'Demanda atualizada');
+  };
+
+  const iniciarTratativaDaDemanda: EstOSContextValue['iniciarTratativaDaDemanda'] = (demandaId) => {
+    movimentarDemanda(
+      demandaId,
+      (d) => mudarSituacao(d, 'Em análise', '', autorDaDemanda()),
+      'Tratativa iniciada',
+      (d) => podePassarPara(d, 'Em análise')
+    );
+  };
+
+  const avancarDemandaParaTratativa: EstOSContextValue['avancarDemandaParaTratativa'] = (demandaId, observacao) => {
+    movimentarDemanda(
+      demandaId,
+      (d) => mudarSituacao(d, 'Em tratativa', observacao, autorDaDemanda()),
+      'Demanda em tratativa',
+      (d) => podePassarPara(d, 'Em tratativa')
+    );
+  };
+
+  const atribuirDemanda: EstOSContextValue['atribuirDemanda'] = (demandaId, responsavel, motivo) => {
+    movimentarDemanda(
+      demandaId,
+      (d) => trocarResponsavel(d, responsavel, motivo, autorDaDemanda()),
+      `Demanda atribuída a ${responsavel}`,
+      (d) =>
+        !demandaEncerrada(d) &&
+        d.responsavel !== responsavel &&
+        SEED_USERS.some((u) => u.nome === responsavel && u.area === 'Jurídico')
+    );
+  };
+
+  const registrarNaDemanda: EstOSContextValue['registrarNaDemanda'] = (demandaId, tipo, texto) => {
+    if (!texto.trim()) return;
+    movimentarDemanda(demandaId, (d) => registrarAcompanhamento(d, tipo, texto, autorDaDemanda()), 'Registro incluído no histórico');
+  };
+
+  const anexarNaDemanda: EstOSContextValue['anexarNaDemanda'] = (demandaId, arquivo) => {
+    if (!arquivo.nome.trim()) return;
+    movimentarDemanda(demandaId, (d) => anexar(d, arquivo, autorDaDemanda()), 'Documento anexado (simulado)');
+  };
+
+  const concluirDemanda: EstOSContextValue['concluirDemanda'] = (demandaId, dados) => {
+    if (!dados.solucao.trim()) return;
+    movimentarDemanda(
+      demandaId,
+      (d) => concluir(d, dados, autorDaDemanda()),
+      'Demanda concluída',
+      (d) => podePassarPara(d, 'Concluída')
+    );
+  };
+
+  const cancelarDemanda: EstOSContextValue['cancelarDemanda'] = (demandaId, motivo) => {
+    if (!motivo.trim()) return;
+    movimentarDemanda(demandaId, (d) => mudarSituacao(d, 'Cancelada', motivo, autorDaDemanda()), 'Demanda cancelada');
+  };
+
   return (
     <EstOSContext.Provider
       value={{
         ...state,
         currentUser,
         podeOperarContratos,
+        podeOperarDemandas,
         avisarAcessoRestrito,
         users: SEED_USERS,
         setCurrentUser: setCurrentUserId,
@@ -4598,6 +4767,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         openSupplier,
         openProposal,
         openContract,
+        openDemanda,
         startContractFromProposal,
         clearPendingProposalForContract,
         limparCadastroDaSolicitacao,
@@ -4657,6 +4827,15 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateClosureItem,
         toggleClosureDocBaixa,
         finalizeClosureProcess,
+        cadastrarDemanda,
+        editarDemanda,
+        iniciarTratativaDaDemanda,
+        avancarDemandaParaTratativa,
+        atribuirDemanda,
+        registrarNaDemanda,
+        anexarNaDemanda,
+        concluirDemanda,
+        cancelarDemanda,
         saveChecklistTemplateItem,
         deleteChecklistTemplateItem,
       }}
