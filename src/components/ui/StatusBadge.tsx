@@ -34,6 +34,7 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   'Ofício em negociação': 'atencao',
   'Termo aditivo pendente': 'atencao', // D-101: etapa inicial do termo aditivo do reajuste
   'Solicitar encerramento': 'atencao',
+  'Planejamento de encerramento': 'atencao', // D-132
   'Em encerramento': 'atencao',
   Encerrado: 'neutro',
 
@@ -48,11 +49,15 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   Elaboração: 'marca',
   Análise: 'marca',
 
-  // Atividades do Comercial: aberta em amarelo, concluída em verde
+  // Pendência do termo aditivo. A atividade do Comercial, antes também "Aberta", usa Pendente (D-135)
   Aberta: 'atencao',
 
   // Demandas Jurídicas (D-120, D-121): também usam Pendente, Em análise, Concluída e Cancelada
   'Em tratativa': 'marca',
+  Congelada: 'neutro', // D-124: rodada encerrada pela reprovação da minuta
+
+  // Contrato de Suprimentos (D-124): também usa Pendente de análise e Em negociação
+  'Aguardando aprovação': 'marca',
 
   // Reajustes, obrigações e documentos controlados. D-102: reajuste Programado, Próximo do vencimento, Vencido,
   // Reajuste em negociação, Aprovado ou Recusado.
@@ -62,11 +67,17 @@ const TOM_DA_SITUACAO: Record<string, TomDoSelo> = {
   Aprovado: 'bom',
   Recusado: 'urgente',
   'Em análise': 'marca',
+  // Formalização do reajuste (D-130): também usa Concluído
+  'Aguardando formalização': 'atencao',
+  'Aguardando informações': 'atencao', // D-138
+  'Aguardando apostilamento': 'atencao',
+  'Atualização pendente': 'marca',
   Concluído: 'bom',
   Concluída: 'bom',
   Pendente: 'atencao',
   'Em andamento': 'marca',
   Atrasada: 'urgente',
+  Resolvida: 'bom', // pendência do termo aditivo
   'Próximo do vencimento': 'atencao',
   Vencido: 'urgente',
   'Pendente de atualização': 'atencao',

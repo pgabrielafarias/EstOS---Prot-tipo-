@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Send,
   Snowflake,
   Undo2,
   UserCheck,
@@ -25,6 +26,8 @@ import {
   ContractObligation,
   ContractStatus,
   ControlledDocument,
+  DemandaJuridica,
+  FormaDeFormalizacao,
   ObligationDepartment,
 } from '../../types/estos';
 import {
@@ -70,13 +73,17 @@ import { ConferenciaDeSignatarios } from './ConferenciaDeSignatarios';
 import { ContractFormModal } from './ContractFormModal';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
+import { ExecucaoDaAtividade, OpcoesDeResponsavel, ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
+import { chave } from '../../utils/minhasAtividades';
+import { rotuloDoResponsavel } from '../../utils/responsavelIndividual';
 import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 import { TratativasDoContrato } from './TratativasDoContrato';
 import { PendenciasDoContrato } from './PendenciasDoContrato';
+import { useRegistroEmFoco } from '../layout/useRegistroEmFoco';
 import { DemandasDoContrato } from './DemandasDoContrato';
 import { demandasDoContrato } from '../../utils/demandasJuridicas';
-import { departamentoDaPendencia } from '../../utils/pendenciasDoContrato';
+import { anexosDoEvento, departamentoDaPendencia, departamentosDaPendencia } from '../../utils/pendenciasDoContrato';
 import { empresasVinculadasDoContrato, propostasDoContrato, propostasResolvidas } from '../../utils/propostasVinculadas';
 import { PropostasVinculadas } from './PropostasVinculadas';
 import { parcelaAjustada } from '../../utils/cronogramaDoContrato';
@@ -104,16 +111,48 @@ import { ProgressoDoComplementar } from './ProgressoDoComplementar';
 import {
   cadastroPendente,
   contratoFinalizado,
+  emEncerramento,
   estaEmPendentes,
   FLUXO_PRINCIPAL,
+  fluxoDeSuprimentos,
+  mudancaManualBloqueada,
+  planejamentoAtivo,
   secaoDoContrato,
+  semPlanejamento,
   SITUACOES_DE_CONTINUIDADE,
 } from '../../utils/situacoesDoContrato';
-import { dataPrevistaDoReajuste, motivoParaNaoIniciar, nomeDaVersao, situacaoDoReajuste } from '../../utils/reajustes';
+import {
+  aguardaFormalizacao,
+  dataPrevistaDoReajuste,
+  motivoParaNaoIniciar,
+  nomeDaVersao,
+  situacaoDoReajuste,
+} from '../../utils/reajustes';
+import { podeEncaminharApostilamento } from '../../utils/apostilamento';
+import { aditivoSemEncaminhamento } from '../../utils/encaminhamentoAosDepartamentos';
+import { EncaminhamentosDoContrato } from './EncaminhamentosDoContrato';
+import { FormalizacaoDoReajusteModal } from './FormalizacaoDoReajusteModal';
+import { AcessoRestrito } from '../ui/AcessoRestrito';
 import { ReajustesDoContrato } from './ReajustesDoContrato';
 import { SituacaoDoAditivo, textoDoEncaminhamento } from './SituacaoDoAditivo';
 import { TramitacaoDoAditivo } from './TramitacaoDoAditivo';
 import { ReajusteModal } from './ReajusteModal';
+import {
+  CATEGORIAS_DO_CADASTRO,
+  contratoDeSuprimentos,
+  demandaDaObrigacao,
+  departamentoGestor,
+  ehMinuta,
+  minutasParaEncaminhar,
+  nomeDaMinuta,
+  podeEncaminhar,
+  proximaVersaoDaMinuta,
+  validacaoDoArquivo,
+  validacoesDoContrato,
+} from '../../utils/validacaoDeMinuta';
+import { AcoesDoDocumento, LinksDosDocumentos } from './DocumentoSimulado';
+import { EncaminharMinutaModal } from './EncaminharMinutaModal';
+import { HistoricoDaObrigacao, SeloDaValidacao } from './ValidacaoDeMinuta';
 
 type ContractTab =
   | 'resumo'
@@ -138,6 +177,7 @@ const CONTRACT_FULL_STEPS: ContractStatus[] = FLUXO_PRINCIPAL;
 const ETAPAS_SEM_AVANCO_PELO_CABECALHO: ContractStatus[] = [
   'Solicitação pendente',
   'Vigente',
+  'Planejamento de encerramento',
   'Em encerramento',
   'Encerrado',
 ];
@@ -193,7 +233,12 @@ const MOTIVOS_DE_RENEGOCIACAO = [
   'Outro motivo comercial/contratual',
 ];
 
-export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractId }) => {
+// D-123: com `demandaDeOrigem`, o Jurídico consulta o contrato que Suprimentos encaminhou: dados, itens e arquivos, sem
+// nenhuma ação sobre o contrato.
+export const ContractDetailView: React.FC<{ contractId: string; demandaDeOrigem?: DemandaJuridica }> = ({
+  contractId,
+  demandaDeOrigem,
+}) => {
   const {
     contracts,
     proposals,
@@ -202,30 +247,50 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     obligations,
     adjustments,
     equipments,
-    users,
     nav,
     navigateTo,
     podeOperarContratos,
     podeOperarDemandas,
+    podeOperarSuprimentos,
     demandas,
+    contratoDaDemanda,
+    openDemanda,
     openProposal,
     openClient,
     openSupplier,
     openContract,
+    abrirPlanejamento,
     assumeContractRequest,
     sendContractToRenegotiation,
     advanceAddendum,
     updateContractStatus,
     addContractAttachment,
     addObligation,
+    abrirEncaminhamentoAosDepartamentos,
+    notify,
   } = useEstOS();
 
-  const contract = contracts.find((c) => c.id === contractId);
+  const consulta = Boolean(demandaDeOrigem);
+  const contract = demandaDeOrigem ? contratoDaDemanda(demandaDeOrigem) : contracts.find((c) => c.id === contractId);
+  const deSuprimentos = contratoDeSuprimentos(contract);
+  const aDefinir = deSuprimentos ? 'A definir' : 'A definir pelo Jurídico';
 
   // Aba inicial: a pedida na abertura (ex.: Reajustes, a partir de um alerta ou de Pendentes)
-  const [activeTab, setActiveTab] = useState<ContractTab>((nav.abaDoContrato as ContractTab) || 'resumo');
+  // D-128: 'analises' leva à obrigação de validação, em Obrigações, com o histórico de análises aberto
+  // D-137: 'checklist' leva à aba Continuidade, com o Checklist de Encerramento aberto
+  const pedeHistorico = nav.abaDoContrato === 'analises';
+  const pedeChecklist = nav.abaDoContrato === 'checklist';
+  const abaPedida = (pedeHistorico ? 'obrigacoes' : pedeChecklist ? 'continuidade' : nav.abaDoContrato) as ContractTab | null | undefined;
+  const obrigacaoDeValidacaoId = validacoesDoContrato(demandas, contractId)[0]?.validacao.obrigacaoId ?? null;
+  const [activeTab, setActiveTab] = useState<ContractTab>(abaPedida || (consulta ? 'dados' : 'resumo'));
+  const [historicoAberto, setHistoricoAberto] = useState(pedeHistorico ? obrigacaoDeValidacaoId : null);
+  const verHistoricoDeAnalises = () => {
+    setHistoricoAberto(obrigacaoDeValidacaoId);
+    setActiveTab('obrigacoes');
+  };
   useEffect(() => {
-    if (nav.abaDoContrato) setActiveTab(nav.abaDoContrato as ContractTab);
+    if (pedeHistorico) verHistoricoDeAnalises();
+    else if (abaPedida) setActiveTab(abaPedida);
   }, [contractId, nav.abaDoContrato]);
   // D-111: aberto por um termo aditivo (Controle › Aditivos), o registro vai direto a ele
   const aditivoSelecionado = nav.aditivoDoContrato || null;
@@ -233,6 +298,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     if (aditivoSelecionado && activeTab === 'continuidade')
       document.getElementById(`aditivo-${aditivoSelecionado}`)?.scrollIntoView({ block: 'start' });
   }, [contractId, aditivoSelecionado, activeTab]);
+  useRegistroEmFoco(activeTab);
   const [renegociacaoAberta, setRenegociacaoAberta] = useState(false);
   const [justificativaRenegociacao, setJustificativaRenegociacao] = useState('');
   const [motivoRenegociacao, setMotivoRenegociacao] = useState('');
@@ -244,31 +310,35 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   const [editOpen, setEditOpen] = useState(false);
   const [continuityOpen, setContinuityOpen] = useState(false);
   const [complementarAberto, setComplementarAberto] = useState(false);
-  const [closureOpen, setClosureOpen] = useState(false);
+  const [closureOpen, setClosureOpen] = useState(pedeChecklist);
   const [selectedObligation, setSelectedObligation] = useState<ContractObligation | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<ControlledDocument | null>(null);
 
   // Attachment form
   const [attachName, setAttachName] = useState('');
-  const [attachCat, setAttachCat] = useState('Minuta elaborada pelo Jurídico');
-  const [attachVer, setAttachVer] = useState('v2.0');
+  const [attachCat, setAttachCat] = useState(deSuprimentos ? CATEGORIAS_DO_CADASTRO[0] : 'Minuta elaborada pelo Jurídico');
+  const [attachVer, setAttachVer] = useState(deSuprimentos ? 'v1.0' : 'v2.0');
 
   // New obligation modal
   const [newObrModal, setNewObrModal] = useState(false);
   const [obrDesc, setObrDesc] = useState('');
-  const [obrDept, setObrDept] = useState<ObligationDepartment>('Jurídico');
-  const [obrResp, setObrResp] = useState('Renata Moura');
+  const [obrDept, setObrDept] = useState<ObligationDepartment>(contract ? departamentoGestor(contract) : 'Jurídico');
+  const [obrResp, setObrResp] = useState(''); // D-134: opcional; vazio, fica para o departamento assumir
   const [obrPrazo, setObrPrazo] = useState('2026-12-30');
   const [obrPer, setObrPer] = useState<ContractObligation['periodicidade']>('Única');
   const [obrExigeDoc, setObrExigeDoc] = useState(false);
   const [obrTipoDoc, setObrTipoDoc] = useState('Apólice de Seguro');
 
+  // D-124: confirmação do encaminhamento da minuta ao Jurídico
+  const [encaminhando, setEncaminhando] = useState(false);
+
   // Reajuste iniciado pelo alerta do card Pendências (abre direto a escolha do modelo)
   const [reajusteAIniciar, setReajusteAIniciar] = useState<ContractAdjustment | null>(null);
+  const [reajusteAFormalizar, setReajusteAFormalizar] = useState<ContractAdjustment | null>(null); // D-130
 
   // A tela segue o status: ao chegar em "Pendente de assinatura" o contrato passa para a Gestão de
   // Contratos (e volta para Pendentes se retornar a uma etapa anterior), sem fechar o detalhe aberto.
-  const secaoDoStatus = contract ? secaoDoContrato(contract) : null;
+  const secaoDoStatus = contract && !consulta ? secaoDoContrato(contract) : null;
   useEffect(() => {
     if (contract && secaoDoStatus && nav.section !== secaoDoStatus) {
       navigateTo(secaoDoStatus, { selectedContractId: contract.id, contractsTab: contract.tipoParte });
@@ -285,19 +355,13 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   // Permissão: o perfil Comercial não acessa a página do contrato (acompanha pela proposta, no CRM)
   if (!podeOperarContratos) {
     return (
-      <div className="bg-card border border-border rounded-3xl shadow-cartao p-8 text-center">
-        <p className="text-sm font-medium text-foreground">Acesso restrito ao Jurídico</p>
-        <p className="text-sm text-muted-foreground mt-1">
-          O Comercial acompanha a situação do contrato pela proposta. Cadastro, complementação e edição são feitos pelo Jurídico.
-        </p>
-        <button
-          type="button"
-          onClick={() => navigateTo('crm-propostas')}
-          className="mt-3 text-sm font-medium text-primary hover:underline"
-        >
-          Voltar para Propostas
-        </button>
-      </div>
+      // D-130: com o cabeçalho, para o sino das notificações aparecer também aqui
+      <AcessoRestrito
+        tela="Gestão de Contratos"
+        area="Jurídico"
+        descricao="O Comercial acompanha a situação do contrato pela proposta. Cadastro, complementação e edição são feitos pelo Jurídico."
+        acao={<Botao onClick={() => navigateTo('crm-propostas')}>Voltar para Propostas</Botao>}
+      />
     );
   }
 
@@ -384,6 +448,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     (c) => c.contratoOrigemContinuacaoId === contract.id
   );
 
+  // D-124: rodadas de validação da minuta pelo Jurídico, da mais recente para a mais antiga (só nos contratos de Suprimentos)
+  const analises = deSuprimentos ? validacoesDoContrato(demandas, contract.id) : [];
+  const ultimaAnalise = analises[0];
+  // A versão das minutas de Suprimentos segue a sequência, porque identifica cada rodada
+  const versaoAutomatica = deSuprimentos && ehMinuta({ categoria: attachCat }) ? proximaVersaoDaMinuta(contract.arquivos) : undefined;
+
   const contractDocs = controlledDocs.filter((d) => d.contratoId === contract.id);
   const contractObligations = obligations.filter((o) => o.contratoId === contract.id);
   const contractAdjustments = adjustments.filter((a) => a.contratoId === contract.id);
@@ -402,14 +472,59 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     ['Próximo do vencimento', 'Vencido', 'Reajuste em negociação'].includes(situacaoDoReajuste(a))
   );
   const motivoParaNaoIniciarReajuste = motivoParaNaoIniciar(contract, adjustments);
+  // D-130: reajuste aprovado sem a formalização concluída e instrumento sem o encaminhamento aos departamentos
+  const encaminharInstrumento = (forma: FormaDeFormalizacao, id: string) =>
+    abrirEncaminhamentoAosDepartamentos({ contratoId: contract.id, forma, id });
+  const pendenciasDaFormalizacao: Array<{ id: string; titulo: string; detalhe: string; rotulo: string; acao: () => void }> = [
+    ...contractAdjustments.filter(aguardaFormalizacao).map((a) => ({
+      id: a.id,
+      titulo: `${nomeDaVersao(a)} aprovado`,
+      detalhe: 'Falta escolher entre termo aditivo e apostilamento',
+      rotulo: 'Escolher formalização',
+      acao: () => setReajusteAFormalizar(a),
+    })),
+    ...(contract.apostilamentos || [])
+      .filter((a) => a.situacao !== 'Concluído')
+      .map((a) => ({
+        id: a.id,
+        titulo: `${a.identificacao}: ${a.situacao}`,
+        detalhe: podeEncaminharApostilamento(a)
+          ? 'Falta o encaminhamento aos departamentos'
+          : a.situacao === 'Aguardando apostilamento'
+          ? 'Falta receber o documento do cliente'
+          : 'Falta cadastrar as alterações formalizadas',
+        ...(podeEncaminharApostilamento(a)
+          ? { rotulo: 'Encaminhar', acao: () => encaminharInstrumento('Apostilamento', a.id) }
+          : { rotulo: 'Acompanhar', acao: () => setActiveTab('reajustes') }),
+      })),
+    ...contract.aditivos.filter(aditivoSemEncaminhamento).map((a) => ({
+      id: a.id,
+      titulo: `${a.identificacao} assinado`,
+      detalhe: 'Falta o encaminhamento aos departamentos',
+      rotulo: 'Encaminhar',
+      acao: () => encaminharInstrumento('Termo aditivo', a.id),
+    })),
+  ];
   const pendenciasCount =
-    pendingObls.length + alertDocs.length + pendingAdjs.length + openCommercialPendings.length;
+    pendingObls.length +
+    alertDocs.length +
+    pendingAdjs.length +
+    pendenciasDaFormalizacao.length +
+    openCommercialPendings.length;
 
   const isFromCrmIntake =
     Boolean(contract.numeroSolicitacao) ||
     contract.situacao === 'Solicitação pendente' ||
     contract.situacao === 'Em análise';
-  const activeSteps = isFromCrmIntake ? CONTRACT_FULL_STEPS : CONTRACT_STEPS;
+  const etapasDoFluxo = deSuprimentos
+    ? fluxoDeSuprimentos(contract.situacao === 'Em negociação' || analises.some((d) => d.validacao.resultado === 'Reprovada'))
+    : isFromCrmIntake
+    ? CONTRACT_FULL_STEPS
+    : CONTRACT_STEPS;
+  const activeSteps = semPlanejamento(contract)
+    ? etapasDoFluxo.filter((s) => s !== 'Planejamento de encerramento')
+    : etapasDoFluxo;
+  const planejamento = planejamentoAtivo(contract);
   // Interrupções e continuidade não fazem parte da sequência: o caminho mostra a etapa de referência
   const etapaDeReferencia: ContractStatus =
     contract.situacao === 'Informações pendentes'
@@ -435,15 +550,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     contract.situacao === 'Solicitação pendente' || contract.situacao === 'Em análise';
   const emPendentes = estaEmPendentes(contract);
   // D-119: contrato de cliente em duas etapas (pré-cadastro e cadastro complementar), no mesmo registro
-  const emDuasEtapas = usaCadastroComplementar(contract);
-  const rotuloDoCadastro = emDuasEtapas
+  const deCliente = contract.tipoParte === 'Cliente';
+  // D-128: o contrato de Suprimentos também tem o cadastro complementar, com vigência, renovação e reajuste
+  const comComplementar = usaCadastroComplementar(contract);
+  const rotuloDoCadastro = deCliente
     ? isPreContractStage
       ? 'Pré-cadastro'
       : 'Editar pré-cadastro'
     : isPreContractStage
     ? 'Complementar dados'
     : 'Editar';
-  const aguardaAssinatura = emDuasEtapas && contract.situacao === 'Pendente de assinatura';
+  const aguardaAssinatura = comComplementar && !consulta && contract.situacao === 'Pendente de assinatura';
   const faltaComplementar = aguardaAssinatura && complementarPendente(contract);
   const documentoAssinado = contract.arquivos.find((a) => a.id === contract.documentoAssinadoId);
   const reajustePrevisto =
@@ -453,16 +570,19 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
   // Avançar e voltar só valem dentro do fluxo principal; interrupções (Informações pendentes,
   // Congelado), continuidade e reajustes ou aditivos em andamento mudam por ações próprias.
   const posicaoNoFluxo = reajusteAtivo || aditivoAtivo ? -1 : activeSteps.indexOf(contract.situacao);
+  // D-124: no contrato de Suprimentos, até a assinatura, só o encaminhamento e a decisão do Jurídico mudam a situação
+  const mudancaManual = (etapa: ContractStatus | undefined) =>
+    etapa && !mudancaManualBloqueada(contract, etapa) ? etapa : undefined;
   const proximaEtapa: ContractStatus | undefined =
     posicaoNoFluxo >= 0 && !ETAPAS_SEM_AVANCO_PELO_CABECALHO.includes(contract.situacao)
-      ? activeSteps[posicaoNoFluxo + 1]
+      ? mudancaManual(activeSteps[posicaoNoFluxo + 1])
       : undefined;
   const etapaAnterior: ContractStatus | undefined =
     posicaoNoFluxo > 0 &&
-    contract.situacao !== 'Em encerramento' &&
+    !emEncerramento(contract) &&
     contract.situacao !== 'Encerrado' &&
     activeSteps[posicaoNoFluxo - 1] !== 'Solicitação pendente'
-      ? activeSteps[posicaoNoFluxo - 1]
+      ? mudancaManual(activeSteps[posicaoNoFluxo - 1])
       : undefined;
   const podeRenegociar =
     temPropostas &&
@@ -470,11 +590,14 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     contract.situacao !== 'Solicitação pendente' &&
     contract.situacao !== 'Congelado';
   // Pendências do contrato (D-107: qualquer departamento): mesmas etapas em que o registro já era oferecido
+  // D-128: em Suprimentos, em qualquer situação; a análise da minuta continua pedida pelo encaminhamento
   const podeRegistrarPendencia =
-    emPendentes && contract.situacao !== 'Solicitação pendente' && contract.situacao !== 'Congelado';
+    deSuprimentos || (emPendentes && contract.situacao !== 'Solicitação pendente' && contract.situacao !== 'Congelado');
   const congelamentoAtual = contract.situacao === 'Congelado' ? contract.congelamentos?.[0] : undefined;
 
-  const tabs: Array<{ id: ContractTab; label: string; count?: number }> = [
+  const ABAS_DA_CONSULTA: ContractTab[] = ['dados', 'itens', 'arquivos'];
+  const tabs = (
+    [
     { id: 'resumo', label: 'Resumo' },
     { id: 'dados', label: 'Dados contratuais' },
     { id: 'itens', label: 'Produtos, serviços e equipamentos', count: contract.itens.length },
@@ -487,12 +610,54 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
     ...(podeOperarDemandas
       ? [{ id: 'demandas' as const, label: 'Demandas Jurídicas', count: demandasDoContrato(demandas, contract.id).length }]
       : []),
-  ];
+    ] as Array<{ id: ContractTab; label: string; count?: number }>
+  ).filter((t) => !consulta || ABAS_DA_CONSULTA.includes(t.id));
 
   const avancarEtapa = () => {
     if (!proximaEtapa) return;
+    // D-128 e D-143: avançar para Vigente abre o cadastro complementar, que faz a mudança ao ser concluído
+    if (vigenciaBloqueada(contract, proximaEtapa)) {
+      setComplementarAberto(true);
+      return;
+    }
     updateContractStatus(contract.id, proximaEtapa, NOTA_DO_AVANCO[proximaEtapa]);
   };
+
+  // D-124: sem minuta nova anexada não há o que encaminhar; a pessoa vai direto para onde se anexa
+  const encaminharAoJuridico = () => {
+    if (minutasParaEncaminhar(contract, demandas).length > 0) {
+      setEncaminhando(true);
+      return;
+    }
+    setAttachCat(CATEGORIAS_DO_CADASTRO[0]);
+    setActiveTab('arquivos');
+    notify({
+      type: 'warning',
+      title: ultimaAnalise ? 'Anexe a nova versão da minuta' : 'Anexe a minuta do contrato',
+      description: ultimaAnalise
+        ? `A ${nomeDaMinuta(ultimaAnalise.validacao, contract)} já foi analisada. O encaminhamento usa a versão nova.`
+        : 'O encaminhamento ao Jurídico precisa de uma minuta em Arquivos do contrato.',
+    });
+  };
+
+  // D-124: o que falta no contrato de Suprimentos até a assinatura
+  const recadoDaValidacao: { titulo: string; texto: string } | undefined =
+    contract.situacao === 'Pendente de análise'
+      ? {
+          titulo: 'Contrato cadastrado, ainda não encaminhado ao Jurídico.',
+          texto: 'Com a minuta em Arquivos do contrato, use "Encaminhar ao Jurídico".',
+        }
+      : contract.situacao === 'Aguardando aprovação' && ultimaAnalise
+      ? {
+          titulo: `${nomeDaMinuta(ultimaAnalise.validacao, contract)} em validação no Jurídico.`,
+          texto: `Demanda ${ultimaAnalise.codigo}, ${ultimaAnalise.situacao}. A situação do contrato muda com a decisão do Jurídico.`,
+        }
+      : contract.situacao === 'Em negociação' && ultimaAnalise
+      ? {
+          titulo: `${nomeDaMinuta(ultimaAnalise.validacao, contract)} reprovada pelo Jurídico.`,
+          texto: 'Negocie os ajustes com o fornecedor, anexe a nova versão em Arquivos do contrato e encaminhe novamente.',
+        }
+      : undefined;
 
   const abrirRetorno = () => {
     setMotivoRetorno('');
@@ -531,6 +696,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       tipoDocumentoExigido: obrExigeDoc ? obrTipoDoc : undefined,
     });
     setObrDesc('');
+    setObrResp('');
     setNewObrModal(false);
   };
 
@@ -539,7 +705,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
       <Cabecalho
         icone={FileText}
         voltar={
-          emPendentes
+          demandaDeOrigem
+            ? { rotulo: `Demanda ${demandaDeOrigem.codigo}`, aoVoltar: () => openDemanda(demandaDeOrigem.id) }
+            : deSuprimentos
+            ? { rotulo: 'Contratos de Fornecedores', aoVoltar: () => navigateTo('suprimentos-contratos') }
+            : emPendentes
             ? {
                 rotulo: 'Pendentes',
                 aoVoltar: () => navigateTo('juridico-pendentes', { contractsTab: contract.tipoParte }),
@@ -580,9 +750,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             )}
             <span aria-hidden="true">·</span>
             <span>
-              Responsável jurídico:{' '}
+              {deSuprimentos ? 'Gestor' : 'Responsável jurídico'}:{' '}
               <strong className="font-medium text-foreground">
-                {contract.responsavelJuridico || 'A definir pelo Jurídico'}
+                {(deSuprimentos ? contract.gestorOperacional : contract.responsavelJuridico) || aDefinir}
               </strong>
             </span>
           </div>
@@ -593,6 +763,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
           </Aba>
         ))}
         acoes={
+          consulta ? (
+            <Selo tom="marca">Contrato de Suprimentos · somente consulta</Selo>
+          ) : (
           <>
             {contract.situacao === 'Solicitação pendente' && (
               <Botao variante="laranja" tamanho="grande" onClick={() => assumeContractRequest(contract.id)}>
@@ -633,12 +806,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               </Botao>
             )}
             {proximaEtapa && (
-              // D-119: "Vigente" só é liberado com o cadastro complementar concluído (o cartão abaixo diz o que falta)
-              <Botao
-                variante="principal"
-                onClick={avancarEtapa}
-                disabled={vigenciaBloqueada(contract, proximaEtapa)}
-              >
+              <Botao variante="principal" onClick={avancarEtapa}>
                 <span>
                   Avançar para {proximaEtapa}
                   {proximaEtapa === 'Em elaboração' && !contract.numero ? ' (gerar nº)' : ''}
@@ -647,20 +815,35 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <ArrowRight />
               </Botao>
             )}
+            {podeEncaminhar(contract) && podeOperarSuprimentos && (
+              <Botao variante="laranja" tamanho="grande" onClick={encaminharAoJuridico}>
+                <Send />
+                <span>Encaminhar ao Jurídico</span>
+              </Botao>
+            )}
             {!finalizado && !emPendentes && (
               <Botao
                 variante="laranja" tamanho="grande"
                 onClick={() =>
-                  contract.processoEncerramento ? setClosureOpen(true) : setContinuityOpen(true)
+                  contract.processoEncerramento
+                    ? setClosureOpen(true)
+                    : planejamento
+                    ? abrirPlanejamento(contract.id)
+                    : setContinuityOpen(true)
                 }
               >
                 <ClipboardCheck />
                 <span>
-                  {contract.processoEncerramento ? 'Checklist de encerramento' : 'Continuidade'}
+                  {contract.processoEncerramento
+                    ? 'Checklist de encerramento'
+                    : planejamento
+                    ? 'Planejamento de encerramento'
+                    : 'Continuidade'}
                 </span>
               </Botao>
             )}
           </>
+          )
         }
       />
 
@@ -674,7 +857,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <button
               type="button"
               onClick={() => openClient(contract.clienteId!)}
-              className="text-sm font-medium text-primary hover:underline mt-0.5 text-left block truncate"
+              className="text-sm font-medium text-primary hover:underline mt-0.5 text-left block max-w-full truncate"
             >
               {contract.contratanteNome}
             </button>
@@ -682,7 +865,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <button
               type="button"
               onClick={() => openSupplier(contract.fornecedorId!)}
-              className="text-sm font-medium text-primary hover:underline mt-0.5 text-left block truncate"
+              className="text-sm font-medium text-primary hover:underline mt-0.5 text-left block max-w-full truncate"
             >
               {contract.contratadaNome}
             </button>
@@ -716,7 +899,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
           <div className="text-sm font-medium text-foreground mt-0.5 tabular-nums">
             {hasValidityDates
               ? `${formatDateBR(contract.dataInicio)} a ${formatDateBR(contract.dataTermino)}`
-              : 'A definir pelo Jurídico'}
+              : aDefinir}
           </div>
           <div className="text-xs text-muted-foreground">
             {hasValidityDates ? (
@@ -729,7 +912,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   : `${daysToEnd}d restantes`}
               </>
             ) : (
-              'Pendente de definição jurídica'
+              deSuprimentos ? 'Pendente de definição' : 'Pendente de definição jurídica'
             )}
           </div>
         </div>
@@ -739,10 +922,12 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             Responsáveis
           </div>
           <div className="text-sm font-medium text-foreground mt-0.5">
-            {contract.responsavelJuridico || 'A definir'}
+            {(deSuprimentos ? contract.gestorOperacional : contract.responsavelJuridico) || 'A definir'}
           </div>
           <div className="text-xs text-muted-foreground">
-            {contract.gestorOperacional
+            {deSuprimentos
+              ? 'Gestor do contrato'
+              : contract.gestorOperacional
               ? `Gestor: ${contract.gestorOperacional}`
               : contract.responsavelComercialOrigem
               ? `Comercial: ${contract.responsavelComercialOrigem}`
@@ -780,7 +965,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             </div>
             <div className="text-sm font-medium text-foreground mt-0.5">{contract.empresaGrupo}</div>
             <div className="text-xs text-muted-foreground truncate">
-              {contract.tipoParte === 'Fornecedor' ? 'Cadastro direto Jurídico' : 'Contrato direto'}
+              {deSuprimentos ? 'Cadastro de Suprimentos' : contract.tipoParte === 'Fornecedor' ? 'Cadastro direto Jurídico' : 'Contrato direto'}
             </div>
           </div>
         )}
@@ -826,7 +1011,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <Info className="w-4 h-4 text-muted-foreground/70 shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-foreground">
-                    {contract.situacao === 'Solicitação pendente'
+                    {recadoDaValidacao
+                      ? recadoDaValidacao.titulo
+                      : contract.situacao === 'Solicitação pendente'
                       ? 'Solicitação encaminhada pelo Comercial aguardando assunção.'
                       : contract.situacao === 'Em análise'
                       ? 'Em análise jurídica antes da geração do número definitivo.'
@@ -837,7 +1024,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       : contract.situacao === 'Em análise do cliente'
                       ? 'Minuta em análise do cliente.'
                       : contract.situacao === 'Pendente de assinatura'
-                      ? 'Contrato na Gestão de Contratos aguardando assinatura.'
+                      ? deSuprimentos
+                        ? 'Contrato aguardando assinatura.'
+                        : 'Contrato na Gestão de Contratos aguardando assinatura.'
                       : reajusteAtivo && aditivoAtivo
                       ? 'Reajuste e termo aditivo em andamento; o contrato segue em execução.'
                       : reajusteAtivo
@@ -852,17 +1041,30 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       ? 'Contrato arquivado.'
                       : contract.situacao === 'Cancelado'
                       ? 'Contrato cancelado junto com a proposta comercial; não segue para formalização.'
+                      : contract.situacao === 'Planejamento de encerramento'
+                      ? 'Encerramento em planejamento: os departamentos executam as obrigações antes do checklist.'
                       : contract.situacao === 'Em encerramento'
                       ? 'Encerramento em andamento.'
                       : contract.situacao === 'Vigente'
                       ? 'Contrato em execução regular.'
                       : 'Contrato em fase de formalização.'}
                   </strong>{' '}
-                  {contract.situacao === 'Cancelado'
+                  {recadoDaValidacao
+                    ? recadoDaValidacao.texto
+                    : contract.situacao === 'Cancelado'
                     ? 'O cancelamento não passa pelo checklist de encerramento; o motivo está no histórico.'
                     : isPreContractStage
                     ? 'A numeração definitiva do contrato (CT-2026-XXXX) é gerada automaticamente ao avançar para Em elaboração.'
                     : 'O vencimento da data não encerra o contrato automaticamente; o encerramento exige fluxo formal com checklist.'}
+
+                  {contract.situacao === 'Em negociação' && ultimaAnalise && (
+                    <div className="mt-1.5 space-y-1">
+                      <p className="break-words whitespace-pre-line text-foreground">{ultimaAnalise.validacao.justificativa}</p>
+                      <button type="button" onClick={verHistoricoDeAnalises} className="font-medium text-primary hover:underline">
+                        Ver histórico de análises
+                      </button>
+                    </div>
+                  )}
 
                   {/* Avisos que ficavam no antigo bloco de análise: pendências em aberto e congelamento */}
                   {contract.situacao === 'Informações pendentes' && (
@@ -905,7 +1107,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <div>
                   <div className="text-muted-foreground">Tipo contratual</div>
                   <div className="font-medium text-foreground mt-0.5">
-                    {contract.tipoContrato || 'A definir pelo Jurídico'}
+                    {contract.tipoContrato || aDefinir}
                   </div>
                 </div>
                 <div>
@@ -914,7 +1116,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                     {temPropostas ? (
                       linksDasPropostas('text-primary hover:underline inline-flex items-center gap-1')
                     ) : (
-                      'Cadastro manual Jurídico'
+                      deSuprimentos ? 'Cadastro de Suprimentos' : 'Cadastro manual Jurídico'
                     )}
                   </div>
                 </div>
@@ -938,8 +1140,17 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 </span>
               </div>
 
-              {/* D-107: pendências direcionadas ao departamento que deve atendê-las (clientes e fornecedores) */}
+              {/* D-107: pendências direcionadas ao departamento que deve atendê-las (clientes e fornecedores).
+                  D-128: em Suprimentos, separadas do que vem das obrigações, como a validação do Jurídico */}
+              {deSuprimentos && (
+                <h3 className="mb-2 text-xs font-semibold text-foreground">Registradas por Suprimentos</h3>
+              )}
               <PendenciasDoContrato contract={contract} podeRegistrar={podeRegistrarPendencia} />
+              {deSuprimentos && pendenciasCount > openCommercialPendings.length && (
+                <h3 className="mb-2 border-t border-border/60 pt-3 text-xs font-semibold text-foreground">
+                  Obrigações e alertas do contrato
+                </h3>
+              )}
 
               {pendenciasCount === 0 && (contract.pendenciasComercial || []).length === 0 ? (
                 <div className="py-6 text-center text-xs text-muted-foreground space-y-1.5">
@@ -1042,6 +1253,20 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                       </div>
                     );
                   })}
+                  {pendenciasDaFormalizacao.map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-2.5 bg-atencao-suave border border-atencao/30 rounded-md flex items-start justify-between gap-2 text-atencao-forte"
+                    >
+                      <div>
+                        <div className="font-medium">{p.titulo}</div>
+                        <div className="mt-0.5">{p.detalhe}</div>
+                      </div>
+                      <button type="button" onClick={p.acao} className="font-medium underline shrink-0">
+                        {p.rotulo}
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1212,7 +1437,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <dd className="font-medium text-foreground tabular-nums mt-0.5">
                   {hasValidityDates
                     ? `${formatDateBR(contract.dataInicio)} a ${formatDateBR(contract.dataTermino)}`
-                    : 'A definir pelo Jurídico'}
+                    : aDefinir}
                 </dd>
               </div>
               <div>
@@ -1235,7 +1460,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 <dd className="font-medium text-foreground mt-0.5">
                   {contract.prazoAntecedenciaDias > 0
                     ? `${contract.prazoAntecedenciaDias} dias`
-                    : emDuasEtapas && contract.modalidadeRenovacao === 'Não renovável'
+                    : comComplementar && contract.modalidadeRenovacao === 'Não renovável'
                     ? 'Não aplicável'
                     : 'A definir'}
                 </dd>
@@ -1254,7 +1479,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                     : 'Não definida'}
                 </dd>
               </div>
-              {emDuasEtapas && (
+              {comComplementar && (
                 <>
                   <div>
                     <dt className="text-muted-foreground">Prazo para manifestação</dt>
@@ -1283,7 +1508,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
           </div>
 
           {/* D-119: contrato de cliente — o negociado no pré-cadastro e o que o cadastro complementar define */}
-          {emDuasEtapas && (
+          {deCliente && (
             <>
               <CartaoDeDados
                 titulo="Condições negociadas"
@@ -1400,26 +1625,26 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               <h3 className="text-sm font-semibold text-foreground">Rescisão</h3>
               <p>
                 <strong className="text-foreground">Condições:</strong>{' '}
-                {contract.condicoesRescisao || 'A definir pelo Jurídico'}
+                {contract.condicoesRescisao || aDefinir}
               </p>
               <p>
                 <strong className="text-foreground">Motivos:</strong>{' '}
-                {contract.motivosRescisao || 'A definir pelo Jurídico'}
+                {contract.motivosRescisao || aDefinir}
               </p>
               <p>
                 <strong className="text-foreground">Procedimentos:</strong>{' '}
-                {contract.procedimentosRescisao || 'A definir pelo Jurídico'}
+                {contract.procedimentosRescisao || aDefinir}
               </p>
             </div>
             <div className="space-y-1.5">
               <h3 className="text-sm font-semibold text-foreground">Penalidades e Condições Comerciais</h3>
               <p>
                 <strong className="text-foreground">Multas:</strong>{' '}
-                {contract.multasPenalidades || 'A definir pelo Jurídico'}
+                {contract.multasPenalidades || aDefinir}
               </p>
               <p>
                 <strong className="text-foreground">Aplicação:</strong>{' '}
-                {contract.condicoesAplicacaoPenalidades || 'A definir pelo Jurídico'}
+                {contract.condicoesAplicacaoPenalidades || aDefinir}
               </p>
               <p>
                 <strong className="text-foreground">Resumo comercial:</strong>{' '}
@@ -1443,7 +1668,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   ? `Escopo herdado das propostas ${propostasDoVinculo.map((p) => p.numero).join(', ')}, cada item com a sua proposta (sem duplicação integral das propostas).`
                   : originProposal
                   ? `Escopo resumido herdado da proposta ${originProposal.numero} (sem duplicação integral da proposta).`
-                  : 'Itens contratados diretamente pelo Jurídico com associação opcional a equipamentos do EstOS.'}
+                  : `Itens contratados ${deSuprimentos ? 'por Suprimentos' : 'diretamente pelo Jurídico'} com associação opcional a equipamentos do EstOS.`}
               </p>
             </div>
             {propostasDoVinculo.length > 1 ? (
@@ -1537,11 +1762,14 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               Documentos Vinculados ao Contrato (Versionamento Preservado)
             </h2>
             <p className="text-xs text-muted-foreground">
-              Proposta comercial aprovada, minutas do cliente e do Jurídico, contrato assinado, aditivos e anexos complementares. Anexos são simulados localmente sem sobrescrever versões anteriores.
+              {deSuprimentos
+                ? 'Minutas do fornecedor, contrato assinado, aditivos e anexos complementares.'
+                : 'Proposta comercial aprovada, minutas do cliente e do Jurídico, contrato assinado, aditivos e anexos complementares.'}{' '}
+              Anexos são simulados localmente sem sobrescrever versões anteriores.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end p-3 bg-muted/50 border border-border rounded-lg">
+          <div hidden={consulta} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end p-3 bg-muted/50 border border-border rounded-lg">
             <label className="md:col-span-5 block">
               <span className="text-xs font-medium text-foreground">Nome do arquivo (simulado)</span>
               <input
@@ -1571,9 +1799,11 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               <span className="text-xs font-medium text-foreground">Versão</span>
               <input
                 type="text"
-                value={attachVer}
+                value={versaoAutomatica ?? attachVer}
                 onChange={(e) => setAttachVer(e.target.value)}
-                className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-card border border-input rounded-lg"
+                readOnly={Boolean(versaoAutomatica)}
+                title={versaoAutomatica && 'A versão da minuta segue a sequência'}
+                className="mt-1 w-full px-2.5 py-1.5 text-sm font-mono bg-card border border-input rounded-lg read-only:bg-muted/50"
               />
             </label>
             <button
@@ -1583,7 +1813,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 addContractAttachment(contract.id, {
                   nome: attachName.trim(),
                   categoria: attachCat,
-                  versao: attachVer.trim() || 'v1.0',
+                  versao: versaoAutomatica ?? (attachVer.trim() || 'v1.0'),
                   tamanho: '950 KB',
                 });
                 setAttachName('');
@@ -1595,51 +1825,67 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             </button>
           </div>
 
-          <table className="tabela w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
-                <th className="py-2 px-3">Arquivo</th>
-                <th className="py-2 px-3">Categoria</th>
-                <th className="py-2 px-3">Versão</th>
-                <th className="py-2 px-3">Data</th>
-                <th className="py-2 px-3">Usuário</th>
-                <th className="py-2 px-3 text-right">Tamanho</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {contract.arquivos.map((arq) => (
-                <tr key={arq.id}>
-                  <td className="py-2.5 px-3 font-medium text-foreground">
-                    {arq.nome}
-                    <span className="ml-2 text-xs font-normal text-muted-foreground/70">
-                      (simulado local)
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-xs text-muted-foreground">
-                    {/* Anexos herdados da proposta no encaminhamento: identificados como proposta comercial aprovada */}
-                    {arq.observacao?.startsWith('Anexo herdado da proposta') ? (
-                      <>
-                        <span className="text-foreground">Proposta comercial aprovada</span>
-                        <span className="block">
-                          {arq.categoria} · {arq.observacao.replace('Anexo herdado da proposta ', 'proposta ')}
-                        </span>
-                      </>
-                    ) : (
-                      arq.categoria
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 font-mono text-xs text-foreground">{arq.versao}</td>
-                  <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">
-                    {formatDateBR(arq.dataUpload)}
-                  </td>
-                  <td className="py-2.5 px-3 text-xs text-muted-foreground">{arq.usuario}</td>
-                  <td className="py-2.5 px-3 text-right text-xs text-muted-foreground tabular-nums">
-                    {arq.tamanho}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="tabela w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
+                  <th className="py-2 px-3">Arquivo</th>
+                  <th className="py-2 px-3">Categoria</th>
+                  <th className="py-2 px-3">Versão</th>
+                  <th className="py-2 px-3">Data</th>
+                  <th className="py-2 px-3">Usuário</th>
+                  <th className="py-2 px-3 text-right">Tamanho</th>
+                  {deSuprimentos && <th className="py-2 px-3">Documento</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {contract.arquivos.map((arq) => {
+                  const validacao = deSuprimentos ? validacaoDoArquivo(arq.id, contract.id, demandas) : undefined;
+                  return (
+                  <tr key={arq.id}>
+                    <td className="py-2.5 px-3 font-medium text-foreground">
+                      {arq.nome}
+                      <span className="ml-2 text-xs font-normal text-muted-foreground/70">
+                        (simulado local)
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-xs text-muted-foreground">
+                      {/* Anexos herdados da proposta no encaminhamento: identificados como proposta comercial aprovada */}
+                      {arq.observacao?.startsWith('Anexo herdado da proposta') ? (
+                        <>
+                          <span className="text-foreground">Proposta comercial aprovada</span>
+                          <span className="block">
+                            {arq.categoria} · {arq.observacao.replace('Anexo herdado da proposta ', 'proposta ')}
+                          </span>
+                        </>
+                      ) : (
+                        arq.categoria
+                      )}
+                      {validacao && (
+                        <span className="mt-1 block">
+                          <Selo tom={validacao.tom}>{validacao.rotulo}</Selo>
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-xs text-foreground">{arq.versao}</td>
+                    <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">
+                      {formatDateBR(arq.dataUpload)}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs text-muted-foreground">{arq.usuario}</td>
+                    <td className="py-2.5 px-3 text-right text-xs text-muted-foreground tabular-nums">
+                      {arq.tamanho}
+                    </td>
+                    {deSuprimentos && (
+                      <td className="py-2.5 px-3">
+                        <AcoesDoDocumento arquivo={arq} subtitulo={displayCode} />
+                      </td>
+                    )}
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
           {/* D-91: anexos das propostas vinculadas que não estão no contrato, lidos do CRM (sem cópia) */}
           {anexosDasPropostas.length > 0 && (
@@ -1650,30 +1896,32 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   Lidos da proposta, na versão vinculada; não são copiados para o contrato.
                 </p>
               </div>
-              <table className="tabela w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
-                    <th className="py-2 px-3">Arquivo</th>
-                    <th className="py-2 px-3">Categoria no CRM</th>
-                    <th className="py-2 px-3">Proposta</th>
-                    <th className="py-2 px-3">Data</th>
-                    <th className="py-2 px-3">Usuário</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {anexosDasPropostas.map(({ arquivo, proposta }) => (
-                    <tr key={`${proposta}-${arquivo.id}`}>
-                      <td className="py-2.5 px-3 font-medium text-foreground">{arquivo.nome}</td>
-                      <td className="py-2.5 px-3 text-xs text-muted-foreground">{arquivo.categoria}</td>
-                      <td className="py-2.5 px-3 font-mono text-xs text-foreground">{proposta}</td>
-                      <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">
-                        {formatDateBR(arquivo.dataUpload)}
-                      </td>
-                      <td className="py-2.5 px-3 text-xs text-muted-foreground">{arquivo.usuario}</td>
+              <div className="overflow-x-auto">
+                <table className="tabela w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
+                      <th className="py-2 px-3">Arquivo</th>
+                      <th className="py-2 px-3">Categoria no CRM</th>
+                      <th className="py-2 px-3">Proposta</th>
+                      <th className="py-2 px-3">Data</th>
+                      <th className="py-2 px-3">Usuário</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {anexosDasPropostas.map(({ arquivo, proposta }) => (
+                      <tr key={`${proposta}-${arquivo.id}`}>
+                        <td className="py-2.5 px-3 font-medium text-foreground">{arquivo.nome}</td>
+                        <td className="py-2.5 px-3 text-xs text-muted-foreground">{arquivo.categoria}</td>
+                        <td className="py-2.5 px-3 font-mono text-xs text-foreground">{proposta}</td>
+                        <td className="py-2.5 px-3 text-xs text-muted-foreground tabular-nums">
+                          {formatDateBR(arquivo.dataUpload)}
+                        </td>
+                        <td className="py-2.5 px-3 text-xs text-muted-foreground">{arquivo.usuario}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -1711,7 +1959,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               </thead>
               <tbody className="divide-y divide-border">
                 {contractDocs.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-muted/50">
+                  <tr key={doc.id} data-registro={doc.id} className="hover:bg-muted/50">
                     <td className="py-2.5 px-4 font-medium text-foreground">
                       {doc.documento}
                       {doc.obrigacaoOrigemId && (
@@ -1767,17 +2015,21 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             <div>
               <h2 className="text-sm font-semibold text-foreground">Obrigações Contratuais</h2>
               <p className="text-xs text-muted-foreground">
-                Obrigações do Jurídico aparecem também em Controle &gt; Obrigações; tarefas operacionais de outros departamentos ficam apenas neste contrato.
+                {deSuprimentos
+                  ? 'Obrigações do contrato. A de validação da minuta é do Jurídico: criada no encaminhamento, reúne o histórico de análises e termina com a aprovação.'
+                  : 'Obrigações do Jurídico aparecem também em Controle > Obrigações; tarefas operacionais de outros departamentos ficam apenas neste contrato.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setNewObrModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Nova obrigação</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setNewObrModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nova obrigação</span>
+              </button>
+            </div>
           </div>
 
           <div className="bg-card border border-border rounded-3xl shadow-cartao overflow-hidden">
@@ -1786,77 +2038,117 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                 Nenhuma obrigação registrada neste contrato.
               </div>
             ) : (
-              <table className="tabela w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
-                    <th className="py-2.5 px-4">Obrigação</th>
-                    <th className="py-2.5 px-4">Departamento</th>
-                    <th className="py-2.5 px-4">Responsável</th>
-                    <th className="py-2.5 px-4">Prazo</th>
-                    <th className="py-2.5 px-4">Periodicidade</th>
-                    <th className="py-2.5 px-4">Situação</th>
-                    <th className="py-2.5 px-4 text-right">Ação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {contractObligations.map((obr) => {
-                    const genDoc = obr.documentoGeradoId
-                      ? controlledDocs.find((d) => d.id === obr.documentoGeradoId)
-                      : null;
-                    return (
-                      <tr key={obr.id}>
-                        <td className="py-3 px-4">
-                          <div className="font-medium text-foreground">{obr.descricao}</div>
-                          {obr.exigeDocumento && (
-                            <div className="text-xs text-primary mt-0.5">
-                              Exige documento: {obr.tipoDocumentoExigido}
-                              {genDoc && ` → Gerado: ${genDoc.numero}`}
-                            </div>
+              <div className="@container overflow-x-auto">
+                <table className="tabela w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
+                      <th className="py-2.5 px-4">Obrigação</th>
+                      <th className="py-2.5 px-4">Departamento</th>
+                      <th className="py-2.5 px-4">Responsável</th>
+                      <th className="py-2.5 px-4">Prazo</th>
+                      <th className="py-2.5 px-4">Periodicidade</th>
+                      <th className="py-2.5 px-4">Situação</th>
+                      <th className="py-2.5 px-4 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {contractObligations.map((obr) => {
+                      const genDoc = obr.documentoGeradoId
+                        ? controlledDocs.find((d) => d.id === obr.documentoGeradoId)
+                        : null;
+                      // D-123: a obrigação de validação mostra o responsável e o resultado da demanda
+                      const demanda = demandaDaObrigacao(obr, demandas);
+                      return (
+                        <React.Fragment key={obr.id}>
+                          <tr data-registro={obr.id}>
+                            <td className="py-3 px-4">
+                              <div className="font-medium text-foreground">{obr.descricao}</div>
+                              {obr.exigeDocumento && (
+                                <div className="text-xs text-primary mt-0.5">
+                                  Exige documento: {obr.tipoDocumentoExigido}
+                                  {genDoc && ` → Gerado: ${genDoc.numero}`}
+                                </div>
+                              )}
+                              {demanda && <div className="mt-0.5 text-xs text-muted-foreground">Demanda {demanda.codigo}</div>}
+                            </td>
+                            <td className="py-3 px-4 text-xs font-medium text-foreground">{obr.departamento}</td>
+                            <td className="py-3 px-4 text-xs text-foreground">
+                              {demanda ? (
+                                rotuloDoResponsavel(demanda.responsavel)
+                              ) : (
+                                <ResponsavelDaAtividade chave={chave('obrigacoes', obr.id)} nome={obr.responsavel} />
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
+                              {formatDateBR(obr.prazo)}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-muted-foreground">{obr.periodicidade}</td>
+                            <td className="py-3 px-4">
+                              <SituacaoDaObrigacao obrigacao={obr} />
+                              {demanda && (
+                                <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  Resultado: <SeloDaValidacao demanda={demanda} />
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              {demanda ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setHistoricoAberto(historicoAberto === obr.id ? null : obr.id)}
+                                  aria-expanded={historicoAberto === obr.id}
+                                  className="text-xs font-medium text-primary hover:underline"
+                                >
+                                  {historicoAberto === obr.id ? 'Recolher histórico de análises' : 'Visualizar histórico de análises'}
+                                </button>
+                              ) : obr.situacao !== 'Concluída' ? (
+                                <ExecucaoDaAtividade
+                                  chave={chave('obrigacoes', obr.id)}
+                                  senao={<span className="text-xs text-muted-foreground/70">—</span>}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedObligation(obr)}
+                                    className="px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
+                                  >
+                                    Executar / Concluir
+                                  </button>
+                                </ExecucaoDaAtividade>
+                              ) : genDoc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedDoc(genDoc)}
+                                  className="text-xs font-medium text-primary hover:underline"
+                                >
+                                  Abrir doc. gerado
+                                </button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground/70">
+                                  Concluída em {formatDateBR(obr.dataConclusao)}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                          {/* D-128: o histórico de análises faz parte da obrigação de validação */}
+                          {demanda && historicoAberto === obr.id && (
+                            <tr>
+                              <td colSpan={7} className="px-4 py-4">
+                                {/* Na tela estreita a tabela rola de lado, e o histórico fica na largura visível */}
+                                <div className="sticky left-4 w-[calc(100cqw-2rem)]">
+                                  <HistoricoDaObrigacao contrato={contract} obrigacaoId={obr.id} />
+                                </div>
+                              </td>
+                            </tr>
                           )}
-                        </td>
-                        <td className="py-3 px-4 text-xs font-medium text-foreground">{obr.departamento}</td>
-                        <td className="py-3 px-4 text-xs text-foreground">{obr.responsavel}</td>
-                        <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
-                          {formatDateBR(obr.prazo)}
-                        </td>
-                        <td className="py-3 px-4 text-xs text-muted-foreground">{obr.periodicidade}</td>
-                        <td className="py-3 px-4">
-                          <SituacaoDaObrigacao obrigacao={obr} />
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {obr.situacao !== 'Concluída' ? (
-                            obr.departamento === 'Jurídico' ? (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedObligation(obr)}
-                                className="px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
-                              >
-                                Executar / Concluir
-                              </button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground/70">—</span>
-                            )
-                          ) : genDoc ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedDoc(genDoc)}
-                              className="text-xs font-medium text-primary hover:underline"
-                            >
-                              Abrir doc. gerado
-                            </button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground/70">
-                              Concluída em {formatDateBR(obr.dataConclusao)}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
+
         </div>
       )}
 
@@ -1915,7 +2207,16 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {planejamento && (
+                <button
+                  type="button"
+                  onClick={() => abrirPlanejamento(contract.id)}
+                  className="px-3.5 py-2 text-xs font-medium text-foreground bg-card border border-border rounded-xl hover:bg-muted/50"
+                >
+                  Abrir Planejamento de Encerramento
+                </button>
+              )}
               {contract.processoEncerramento && (
                 <button
                   type="button"
@@ -2072,6 +2373,9 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
             </div>
           )}
 
+          {/* D-130: comunicações enviadas aos departamentos, com o reajuste e o instrumento de origem */}
+          <EncaminhamentosDoContrato contract={contract} />
+
           {/* Histórico completo do contrato */}
           <div className="bg-card border border-border rounded-3xl shadow-cartao p-5">
             <h2 className="text-sm font-semibold text-foreground mb-3">Histórico do Contrato</h2>
@@ -2081,6 +2385,7 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
                   <div>
                     <span className="font-medium text-foreground">{h.acao}</span>
                     {h.detalhe && <span className="text-muted-foreground"> — {h.detalhe}</span>}
+                    <LinksDosDocumentos arquivos={anexosDoEvento(contract, h)} subtitulo={`${displayCode} · ${h.acao}`} />
                   </div>
                   <span className="text-muted-foreground/70 tabular-nums">
                     {h.usuario} · {formatDateTimeBR(h.data)}
@@ -2335,30 +2640,28 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
               <span className="text-xs font-medium text-foreground">Departamento responsável</span>
               <select
                 value={obrDept}
-                onChange={(e) => setObrDept(e.target.value as ObligationDepartment)}
+                onChange={(e) => {
+                  setObrDept(e.target.value as ObligationDepartment);
+                  setObrResp('');
+                }}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
-                <option value="Jurídico">Jurídico</option>
-                <option value="Engenharia">Engenharia</option>
-                <option value="Operações">Operações</option>
-                <option value="Financeiro">Financeiro</option>
-                <option value="Comercial">Comercial</option>
-                <option value="Suprimentos">Suprimentos</option>
-                <option value="Controladoria">Controladoria</option>
+                {/* D-123: em Suprimentos, a obrigação do Jurídico é só a validação da minuta, que tem ação própria */}
+                {departamentosDaPendencia(contract).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-foreground">Responsável</span>
+              <span className="text-xs font-medium text-foreground">Responsável (opcional)</span>
               <select
                 value={obrResp}
                 onChange={(e) => setObrResp(e.target.value)}
                 className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
               >
-                {users.map((u) => (
-                  <option key={u.id} value={u.nome}>
-                    {u.nome}
-                  </option>
-                ))}
+                <OpcoesDeResponsavel departamento={obrDept} />
               </select>
             </label>
             <label className="block">
@@ -2413,6 +2716,10 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         </form>
       </Modal>
 
+      {encaminhando && (
+        <EncaminharMinutaModal contrato={contract} onClose={() => setEncaminhando(false)} />
+      )}
+
       {/* Reajuste iniciado pelo card Pendências */}
       <ReajusteModal
         open={Boolean(reajusteAIniciar)}
@@ -2420,6 +2727,13 @@ export const ContractDetailView: React.FC<{ contractId: string }> = ({ contractI
         contrato={contract}
         reajuste={reajusteAIniciar}
       />
+      {reajusteAFormalizar && (
+        <FormalizacaoDoReajusteModal
+          contract={contract}
+          processo={reajusteAFormalizar}
+          onClose={() => setReajusteAFormalizar(null)}
+        />
+      )}
 
     </div>
   );

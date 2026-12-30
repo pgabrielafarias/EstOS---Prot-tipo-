@@ -7,6 +7,7 @@ import {
   ContractAddendum,
   ContractStatus,
   EncaminhamentoDoAditivo,
+  PlanejamentoDeEncerramento,
   Proposal,
   ProposalStatus,
   TipoDoDocumentoDoAditivo,
@@ -33,10 +34,41 @@ export const SITUACOES_GESTAO: ContractStatus[] = [
   'Aditivo em negociação',
   'Ofício em negociação',
   'Solicitar encerramento',
+  'Planejamento de encerramento',
   'Em encerramento',
   'Encerrado',
   'Cancelado',
 ];
+
+// D-124: contrato de Suprimentos até a aprovação da minuta, no lugar das etapas de elaboração do Jurídico.
+export const SITUACOES_DA_VALIDACAO: ContractStatus[] = ['Pendente de análise', 'Aguardando aprovação', 'Em negociação'];
+
+// D-123: Suprimentos › Contratos de Fornecedores mostra todas as etapas numa tela só.
+export const SITUACOES_DE_SUPRIMENTOS: ContractStatus[] = [
+  ...SITUACOES_DA_VALIDACAO,
+  ...SITUACOES_GESTAO.filter((s) => s !== 'Cancelado'),
+];
+
+/** D-124: sequência do contrato de Suprimentos. "Em negociação" só aparece depois de uma reprovação. */
+export const fluxoDeSuprimentos = (teveReprovacao: boolean): ContractStatus[] => [
+  'Pendente de análise',
+  ...(teveReprovacao ? (['Em negociação'] as const) : []),
+  'Aguardando aprovação',
+  'Pendente de assinatura',
+  'Vigente',
+  'Planejamento de encerramento',
+  'Em encerramento',
+  'Encerrado',
+];
+
+/**
+ * D-124: até a assinatura, a situação do contrato de Suprimentos muda só pelo encaminhamento e pela decisão do Jurídico; daí
+ * em diante, não volta para lá.
+ */
+export const mudancaManualBloqueada = (c: Pick<Contract, 'situacao' | 'gestao'>, destino: ContractStatus): boolean =>
+  c.gestao === 'Suprimentos' &&
+  destino !== c.situacao &&
+  (SITUACOES_DA_VALIDACAO.includes(c.situacao) || !SITUACOES_GESTAO.includes(destino));
 
 // Fluxo principal de um contrato novo (as interrupções ficam fora da sequência). D-98: sem "Assinado".
 export const FLUXO_PRINCIPAL: ContractStatus[] = [
@@ -46,9 +78,34 @@ export const FLUXO_PRINCIPAL: ContractStatus[] = [
   'Em análise do cliente',
   'Pendente de assinatura',
   'Vigente',
+  'Planejamento de encerramento',
   'Em encerramento',
   'Encerrado',
 ];
+
+// D-132: encerramento decidido e ainda não concluído, primeiro com o planejamento e depois com o checklist.
+export const emEncerramento = (c: Pick<Contract, 'situacao'>): boolean =>
+  c.situacao === 'Planejamento de encerramento' || c.situacao === 'Em encerramento';
+
+/**
+ * D-132: planejamento em uso. Se o contrato deixar o encerramento pelo cadastro, as obrigações saem das telas e voltam
+ * quando o encerramento for retomado.
+ */
+export const planejamentoAtivo = (c: Pick<Contract, 'situacao' | 'planejamentoEncerramento'>): PlanejamentoDeEncerramento | undefined =>
+  emEncerramento(c) || c.situacao === 'Encerrado' ? c.planejamentoEncerramento : undefined;
+
+/**
+ * D-132: no cadastro do contrato ninguém escolhe as situações do encerramento, que só mudam pelo planejamento e pelo
+ * checklist. A situação em que o contrato já está pode ser mantida, e o contrato novo pode ser registrado já encerrado.
+ */
+export const encerramentoManualBloqueado = (c: Pick<Contract, 'situacao'> | null | undefined, destino: ContractStatus): boolean =>
+  Boolean(c) && destino !== c?.situacao && (emEncerramento({ situacao: destino }) || destino === 'Encerrado');
+
+/** D-132: o contrato que foi para o checklist antes do planejamento existir não mostra a etapa no caminho. */
+export const semPlanejamento = (
+  c: Pick<Contract, 'situacao' | 'planejamentoEncerramento' | 'processoEncerramento'>
+): boolean =>
+  !c.planejamentoEncerramento && (Boolean(c.processoEncerramento) || c.situacao === 'Em encerramento' || c.situacao === 'Encerrado');
 
 // Interrupções do fluxo, que só se iniciam e terminam por ações próprias.
 export const SITUACOES_DE_INTERRUPCAO: ContractStatus[] = ['Informações pendentes', 'Congelado'];
@@ -152,7 +209,9 @@ export const documentosDoAditivo = (
   c.arquivos.filter((f) => f.aditivoId === aditivoId && (!tipo || f.tipoDocumentoDoAditivo === tipo));
 
 // D-113: cada tipo de documento é anexado numa única etapa; o tipo gravado no arquivo diz a etapa do anexo.
-export const TIPOS_DE_DOCUMENTO_DO_ADITIVO: Record<TipoDoDocumentoDoAditivo, { nome: string; etapa: AddendumStatus }> = {
+// D-126: o do registro entra com o próprio termo (createAddendum) e não conta como elaborado, da análise nem assinado.
+export const TIPOS_DE_DOCUMENTO_DO_ADITIVO: Record<TipoDoDocumentoDoAditivo, { nome: string; etapa: AddendumStatus | 'Registro' }> = {
+  Registro: { nome: 'Documento anexo', etapa: 'Registro' },
   Elaborado: { nome: 'Documento elaborado', etapa: 'Em elaboração' },
   'Análise do cliente': { nome: 'Documento da análise do cliente', etapa: 'Em análise do cliente' },
   Assinado: { nome: 'Documento assinado', etapa: 'Pendente de assinatura' },
@@ -167,19 +226,21 @@ export const aditivoDaContinuidadeEmAndamento = (aditivos: ContractAddendum[]): 
 // registrada: sem decisão, "Por vencimento"; a aba Aditivos também consulta todo contrato com termo aditivo gerado.
 export type FilaDaContinuidade = 'vencimento' | 'aditivos' | 'encerramentos';
 export const filaDaContinuidade = (c: Pick<Contract, 'situacao' | 'decisaoContinuidade'>): FilaDaContinuidade =>
-  c.situacao === 'Em encerramento' || c.situacao === 'Encerrado'
+  emEncerramento(c) || c.situacao === 'Encerrado'
     ? 'encerramentos'
     : c.decisaoContinuidade === 'Termo aditivo'
     ? 'aditivos'
     : 'vencimento';
 
+/** Antes da assinatura: em Contratos Pendentes ou, no contrato de Suprimentos, até a aprovação da minuta (D-124). */
 export const estaEmPendentes = (c: Pick<Contract, 'situacao'>): boolean =>
-  SITUACOES_PENDENTES.includes(c.situacao);
+  SITUACOES_PENDENTES.includes(c.situacao) || SITUACOES_DA_VALIDACAO.includes(c.situacao);
 
+// D-123: o contrato gerido por Suprimentos fica sempre na tela de Suprimentos
 export const secaoDoContrato = (
-  c: Pick<Contract, 'situacao'>
-): 'juridico-pendentes' | 'juridico-contratos' =>
-  estaEmPendentes(c) ? 'juridico-pendentes' : 'juridico-contratos';
+  c: Pick<Contract, 'situacao' | 'gestao'>
+): 'juridico-pendentes' | 'juridico-contratos' | 'suprimentos-contratos' =>
+  c.gestao === 'Suprimentos' ? 'suprimentos-contratos' : estaEmPendentes(c) ? 'juridico-pendentes' : 'juridico-contratos';
 
 export const secaoDaSituacao = (s: ContractStatus): 'juridico-pendentes' | 'juridico-contratos' =>
   SITUACOES_PENDENTES.includes(s) ? 'juridico-pendentes' : 'juridico-contratos';
@@ -209,6 +270,7 @@ export type SituacaoDoContratoNoCrm =
 const VIGENTE_NO_CRM: ContractStatus[] = [
   'Vigente',
   ...SITUACOES_DE_CONTINUIDADE,
+  'Planejamento de encerramento',
   'Em encerramento',
 ];
 

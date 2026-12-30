@@ -1,8 +1,11 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AddendumStatus,
   AdjustmentStatus,
+  AnexoSelecionado,
+  Apostilamento,
   AttachmentFile,
+  AvisoDeAtividade,
   Client,
   ClosureChecklistTemplateItem,
   ContactPerson,
@@ -11,17 +14,23 @@ import {
   ContractAddendum,
   ContractAdjustment,
   ContractClosureChecklistItem,
+  ContractComplementaryPending,
   ContractObligation,
   ContractStatus,
   ContractTratativa,
   ControlledDocument,
   DadosDaDemanda,
+  DadosDaObrigacaoDeEncerramento,
   DadosDaPendenciaDoAditivo,
   DadosDaPendenciaDoContrato,
+  DadosDoApostilamento,
   DemandaJuridica,
-  TipoDeAcompanhamento,
   DadosDoComplementar,
+  EncaminhamentoAosDepartamentos,
   EventoDaPendenciaDoContrato,
+  Solicitacao,
+  TemplateDeSolicitacao,
+  FormaDeFormalizacao,
   JustificativaDoAditivo,
   PendenciaDoAditivo,
   TipoDoDocumentoDoAditivo,
@@ -32,11 +41,16 @@ import {
   LinhaDoReajuste,
   ModeloDoReajuste,
   NavSection,
+  NotificacaoDoDepartamento,
+  ObligationDepartment,
   ObligationStatus,
+  ObrigacaoDeEncerramento,
   Opportunity,
+  PlanejamentoDeEncerramento,
   Proposal,
   ProposalStatus,
   ProposalVersionData,
+  RegistroDeAtribuicao,
   Supplier,
   UserProfile,
 } from '../types/estos';
@@ -69,7 +83,11 @@ import {
 } from '../utils/formatters';
 import {
   cadastroPendente,
+  contratoFinalizado,
+  encerramentoManualBloqueado,
   estaEmPendentes,
+  planejamentoAtivo,
+  mudancaManualBloqueada,
   secaoDoContrato,
   aditivoAguardaAssuncao,
   aditivoDaContinuidadeEmAndamento,
@@ -95,8 +113,57 @@ import {
   problemaNoDocumentoAssinado,
   valorMensalComNovoValor,
 } from '../utils/formalizacaoDoAditivo';
-import { departamentoDaPendencia } from '../utils/pendenciasDoContrato';
+import { departamentoDaPendencia, departamentosDaPendencia } from '../utils/pendenciasDoContrato';
 import {
+  editarObrigacao,
+  encaminharObrigacao,
+  errosDaObrigacao,
+  movimentarObrigacao,
+  novaObrigacao,
+  obrigacaoResolvida,
+  obrigacoesAEncaminhar,
+  obrigacoesQueImpedem,
+  type AcaoNaObrigacao,
+  type ErrosDaObrigacao,
+  type RegistroDoEncerramento,
+} from '../utils/planejamentoDeEncerramento';
+import {
+  Atividade,
+  atividadeEmAberto,
+  atividadeExecutavel,
+  atividadesDosRegistros,
+  chave,
+  chaveDaPendencia,
+  daPessoa,
+  operaModulos,
+} from '../utils/minhasAtividades';
+import { atividadesDosProcessos, chaveDoPedido } from '../utils/processosComResponsavel';
+import { movimentacoesDe, type Movimentacao } from '../utils/movimentacoesDasAtividades';
+import {
+  departamentosPossiveis,
+  erroAoAssumir,
+  erroAoAtribuir,
+  erroAoExecutar,
+  erroDoResponsavelInicial,
+  gerenciaDepartamento,
+  gravarAtribuicao,
+  historicoDaAtividade,
+  registrarAtribuicoes,
+  type DestinoDaAtribuicao,
+  type LinhaDeAtribuicao,
+} from '../utils/atribuicaoDeAtividades';
+import { rotuloDoResponsavel } from '../utils/responsavelIndividual';
+import { aplicarApostilamento, faltasDoApostilamento, identificacaoDoProximoApostilamento, podeCadastrarAlteracoes } from '../utils/apostilamento';
+import {
+  DadosDaComunicacao,
+  ErrosDaComunicacao,
+  errosDaComunicacao,
+  identificacaoDoContrato,
+  InstrumentoDoContrato,
+  instrumentoParaEncaminhar,
+} from '../utils/encaminhamentoAosDepartamentos';
+import {
+  aguardaFormalizacao,
   aplicarReajusteNoContrato,
   CAMPOS_DA_VERSAO,
   ETAPAS_DO_REAJUSTE,
@@ -160,9 +227,9 @@ import {
   alteracoesDoCadastro,
   aplicarComplementar,
   complementarNaMudanca,
-  complementarPendente,
   entregaDaProposta,
   errosDoComplementar,
+  exigeObrigatorios,
   garantiaDaProposta,
   progressoDoComplementar,
   rascunhoDosDados,
@@ -174,17 +241,61 @@ import {
   anexar,
   concluir,
   demandaEncerrada,
+  dadosEditaveis,
+  decidirMinuta,
+  documentoAnexado,
   editarDados,
   errosDaDemanda,
+  errosDaEdicao,
   mudarSituacao,
   novaDemanda,
+  novaDemandaDeValidacao,
   podePassarPara,
-  registrarAcompanhamento,
-  trocarResponsavel,
+  registrarTratativa,
+  PRIORIDADES_DO_ENCAMINHAMENTO,
+  UNIDADES_OPERACIONAIS,
   type ArquivoDaDemanda,
   type DadosDaConclusao,
 } from '../utils/demandasJuridicas';
+import {
+  contratoDeSuprimentos,
+  departamentoGestor,
+  detalheDaDecisao,
+  detalheDoEncaminhamento,
+  EFEITO_DA_DECISAO,
+  ehMinuta,
+  erroDoPrazo,
+  linhaDoHistorico,
+  minutasParaEncaminhar,
+  mudancaDeSituacao,
+  nomeDaMinuta,
+  OBRIGACAO_DE_VALIDACAO,
+  podeDecidir,
+  podeEncaminhar,
+  RESPONSAVEL_A_DEFINIR,
+  validacoesDoContrato,
+  type DadosDaDecisao,
+  type DadosDoEncaminhamento,
+} from '../utils/validacaoDeMinuta';
 import { atualizarDemandasSalvas, SEED_DEMANDAS } from '../data/demandasDeExemplo';
+import { separarRodadasSalvas } from '../utils/rodadasSalvas';
+import { incluirExemplosDeSuprimentos } from '../data/suprimentosDeExemplo';
+import { incluirExemplosDeSolicitacoes, SEED_TEMPLATES } from '../data/solicitacoesDeExemplo';
+import { errosDaSolicitacao, escreverNaSolicitacao, novaSolicitacao, type DadosDaSolicitacao } from '../utils/solicitacoes';
+import {
+  acompanhar,
+  cancelarPeloSolicitante,
+  registrarNoDepartamento,
+  solicitacaoEncerrada,
+  type SolicitacaoAcompanhada,
+} from '../utils/controleDasSolicitacoes';
+import {
+  criarTemplate,
+  departamentosConfiguraveis,
+  editarTemplate,
+  errosDoTemplate,
+  type DadosDoTemplate,
+} from '../utils/templatesDeSolicitacao';
 
 interface ToastMessage {
   id: string;
@@ -206,6 +317,32 @@ interface EstOSState {
   equipments: EstOSEquipment[];
   atividades: CommercialActivity[];
   demandas: DemandaJuridica[]; // D-120
+  // D-130: comunicações das alterações formalizadas e uma notificação por departamento destinatário
+  encaminhamentos: EncaminhamentoAosDepartamentos[];
+  notificacoes: NotificacaoDoDepartamento[];
+  avisosDeAtividade: AvisoDeAtividade[]; // D-133
+  atribuicoes: RegistroDeAtribuicao[]; // D-134: histórico central, o mais recente primeiro
+  solicitacoes: Solicitacao[]; // D-138
+  templates: TemplateDeSolicitacao[];
+}
+
+/** D-134: o que a pessoa em uso pode fazer com o responsável de uma atividade, e o histórico dela. */
+export interface AtribuicaoDaAtividade {
+  atividade: Atividade;
+  podeAssumir: boolean;
+  podeAtribuir: boolean; // definir ou alterar o responsável
+  podeExecutar: boolean;
+  departamentos: ObligationDepartment[]; // destinos possíveis; mais de um só para o Administrador
+  historico: LinhaDeAtribuicao[];
+}
+
+/** D-133: registro original de uma atividade da pessoa, para abrir a execução dele. */
+export interface RegistroDaAtividade {
+  atividade: Atividade;
+  contrato?: Contract;
+  obrigacao?: ContractObligation;
+  pendencia?: ContractComplementaryPending;
+  encerramento?: ObrigacaoDeEncerramento;
 }
 
 export type ContractExpiryFilter =
@@ -224,6 +361,9 @@ interface NavigationState {
   selectedProposalId: string | null;
   selectedContractId: string | null;
   selectedDemandaId?: string | null; // D-120
+  selectedSolicitacaoId?: string | null; // D-138
+  planejamentoAberto?: boolean; // D-132: Planejamento de Encerramento do contrato selecionado
+  selectedAtividadeId?: string | null; // D-133: em Minhas Atividades, a chave; em CRM › Atividades, o id
   contractsTab: 'Cliente' | 'Fornecedor';
   controlPartyTab: 'Cliente' | 'Fornecedor';
   controlSubTab: 'reajustes' | 'continuidade' | 'aditivos' | 'documentos' | 'obrigacoes';
@@ -232,6 +372,8 @@ interface NavigationState {
   abaDoContrato?: string | null;
   // D-111: termo aditivo a destacar na aba Continuidade e aditivos
   aditivoDoContrato?: string | null;
+  // D-137: item a destacar na tela aberta (obrigação, pendência, reajuste, documento, oportunidade), pelo id do registro
+  registroEmFoco?: string | null;
   // Solicitação pendente cujo cadastro deve abrir em janela sobre Pendentes (sem página de detalhes)
   cadastroDaSolicitacaoId?: string | null;
   // Analytical deep-link filters from Visão Geral
@@ -248,21 +390,31 @@ interface NavigationState {
 }
 
 interface EstOSContextValue extends EstOSState {
+  // D-138: só as solicitações da pessoa em uso, com o andamento lido do registro do departamento
+  solicitacoes: SolicitacaoAcompanhada[];
   currentUser: UserProfile;
   // Cadastro, complementação, edição e página do contrato são do Jurídico; o Comercial só acompanha pela proposta
   podeOperarContratos: boolean;
+  // D-123: cada área opera só os contratos que gere (Suprimentos, os seus; o Jurídico, todos os outros)
+  podeOperarContrato: (contractId: string) => boolean;
+  podeOperarSuprimentos: boolean;
   // D-120: Demandas Jurídicas (consulta, cadastro e tratamento) só para o departamento Jurídico
   podeOperarDemandas: boolean;
   avisarAcessoRestrito: () => void;
+  // Quem opera os módulos: as listas de responsáveis que já existiam. D-132: `pessoas` tem também os outros departamentos
   users: UserProfile[];
+  pessoas: UserProfile[];
+  soMinhasAtividades: boolean; // D-133: departamento sem módulo próprio
   setCurrentUser: (userId: string) => void;
   nav: NavigationState;
   navigateTo: (section: NavSection, options?: Partial<NavigationState>) => void;
   openClient: (clientId: string) => void;
   openSupplier: (supplierId: string) => void;
   openProposal: (proposalId: string) => void;
-  openContract: (contractId: string, aba?: string, aditivoId?: string) => void;
+  openContract: (contractId: string, aba?: string, aditivoId?: string, registroId?: string) => void;
   openDemanda: (demandaId: string) => void;
+  contratoDaDemanda: (d: Pick<DemandaJuridica, 'contratoId' | 'validacao'>) => Contract | undefined;
+  consultarContratoDaDemanda: (demandaId: string) => void;
   startContractFromProposal: (proposalId: string) => void;
   clearPendingProposalForContract: () => void;
   limparCadastroDaSolicitacao: () => void;
@@ -306,11 +458,17 @@ interface EstOSContextValue extends EstOSState {
   atualizarPendenciaDoContrato: (
     contractId: string,
     pendingId: string,
-    dados: { responsavel?: string; prazoResposta: string }
+    dados: { prazoResposta: string }
   ) => string | undefined;
-  concluirPendenciaDoContrato: (contractId: string, pendingId: string, resposta: string) => string | undefined;
+  // D-135: a resposta aceita documentos, sempre opcionais
+  concluirPendenciaDoContrato: (
+    contractId: string,
+    pendingId: string,
+    resposta: string,
+    anexos?: AnexoSelecionado[]
+  ) => string | undefined;
   addContractTratativa: (contractId: string, descricao: string) => void;
-  concludeCommercialActivity: (atividadeId: string, resposta: string) => void;
+  concludeCommercialActivity: (atividadeId: string, resposta: string, anexos?: AnexoSelecionado[]) => string | undefined;
   sendContractToRenegotiation: (contractId: string, motivo: string, justificativa: string, propostaId?: string) => void;
 
   // Contract CRUD & Lifecycle
@@ -395,7 +553,8 @@ interface EstOSContextValue extends EstOSState {
       | 'dataAssinatura'
       | 'alteracoesAplicadas'
       | 'encaminhamento'
-    > & { encaminhamento: 'Encaminhado' | 'Não encaminhado' } // D-112: decidido no registro do termo
+    > & { encaminhamento: 'Encaminhado' | 'Não encaminhado' }, // D-112: decidido no registro do termo
+    anexos?: AnexoSelecionado[] // D-126: documentos anexados no registro, opcionais
   ) => void;
   advanceAddendum: (contractId: string, addendumId: string, proxima: AddendumStatus, nota?: string) => void;
 
@@ -422,6 +581,25 @@ interface EstOSContextValue extends EstOSState {
     }
   ) => void;
   registrarDecisaoDoReajuste: (adjustmentId: string, decisao: 'Aprovado' | 'Recusado', nota?: string) => void;
+  // D-130: formalização do reajuste aprovado, sempre pela escolha do usuário. As ações do apostilamento e o
+  // encaminhamento aos departamentos devolvem o motivo quando não são feitos.
+  escolherFormalizacaoDoReajuste: (adjustmentId: string, forma: FormaDeFormalizacao) => string | undefined;
+  confirmarRecebimentoDoApostilamento: (
+    contractId: string,
+    apostilamentoId: string,
+    dados: { anexos: AnexoSelecionado[]; dataRecebimento: string; responsavel: string }
+  ) => string | undefined;
+  registrarAlteracoesDoApostilamento: (
+    contractId: string,
+    apostilamentoId: string,
+    dados: DadosDoApostilamento
+  ) => string | undefined;
+  // Formulário único: abre sozinho depois da assinatura do termo aditivo ou do cadastro das alterações
+  instrumentoEmEncaminhamento: InstrumentoDoContrato | null;
+  abrirEncaminhamentoAosDepartamentos: (instrumento: InstrumentoDoContrato) => void;
+  fecharEncaminhamentoAosDepartamentos: () => void;
+  enviarEncaminhamentoAosDepartamentos: (dados: DadosDaComunicacao) => ErrosDaComunicacao | undefined;
+  marcarNotificacaoComoLida: (notificacaoId: string) => void;
   decidirEncaminhamentoDoAditivo: (
     contractId: string,
     addendumId: string,
@@ -459,7 +637,30 @@ interface EstOSContextValue extends EstOSState {
     dataAssinatura: string,
     dataAplicacao?: string
   ) => string | undefined;
-  startClosureProcess: (contractId: string, motivo: string) => void;
+  // D-132: a decisão de encerrar abre o planejamento; o checklist só começa depois dele. As ações devolvem o motivo quando
+  // não são feitas
+  iniciarPlanejamentoDeEncerramento: (contractId: string, motivo: string) => boolean;
+  abrirPlanejamento: (contractId: string) => void;
+  salvarObrigacaoDeEncerramento: (
+    contractId: string,
+    dados: DadosDaObrigacaoDeEncerramento,
+    referencias: AnexoSelecionado[],
+    obrigacaoId?: string
+  ) => ErrosDaObrigacao | undefined;
+  encaminharObrigacoesDeEncerramento: (contractId: string) => void;
+  movimentarObrigacaoDeEncerramento: (contractId: string, obrigacaoId: string, acao: AcaoNaObrigacao) => string | undefined;
+  iniciarChecklistDeEncerramento: (contractId: string, justificativaSemObrigacoes?: string) => string | undefined;
+  // D-133: central individual
+  minhasAtividades: Atividade[];
+  movimentacoesDasAtividades: (atividades: Atividade[]) => Movimentacao[]; // D-142: a mais recente primeiro
+  registroDaAtividade: (chave: string) => RegistroDaAtividade | undefined;
+  abrirAtividade: (chave: string) => void;
+  abrirRegistroDaAtividade: (chave: string) => void;
+  marcarAvisoComoLido: (avisoId: string) => void;
+  // D-134: gestão central de responsáveis, para as atividades de todos os módulos. As ações devolvem o que impediu
+  atribuicaoDe: (chaveDaAtividade: string) => AtribuicaoDaAtividade | undefined;
+  assumirAtividade: (chaveDaAtividade: string) => Promise<string | undefined>;
+  atribuirAtividade: (chaveDaAtividade: string, destino: DestinoDaAtribuicao) => Promise<string | undefined>;
   updateClosureItem: (
     contractId: string,
     itemId: string,
@@ -468,22 +669,44 @@ interface EstOSContextValue extends EstOSState {
   toggleClosureDocBaixa: (contractId: string, docId: string) => void;
   finalizeClosureProcess: (contractId: string, decisaoRegistrada: string) => { ok: boolean; reason?: string };
 
-  // D-120: Demandas Jurídicas. Nenhuma destas ações altera o contrato relacionado.
+  // D-120: Demandas Jurídicas. Só a decisão da minuta de Suprimentos (D-124) altera o contrato relacionado.
   cadastrarDemanda: (dados: DadosDaDemanda, arquivos: ArquivoDaDemanda[]) => string | null; // id da nova demanda
   editarDemanda: (demandaId: string, dados: DadosDaDemanda) => boolean;
   // D-121: fluxo sequencial, uma ação por etapa; nenhuma recebe a situação de destino
   iniciarTratativaDaDemanda: (demandaId: string) => void; // Pendente → Em análise
   avancarDemandaParaTratativa: (demandaId: string, observacao: string) => void; // Em análise → Em tratativa
-  atribuirDemanda: (demandaId: string, responsavel: string, motivo: string) => void;
-  registrarNaDemanda: (demandaId: string, tipo: TipoDeAcompanhamento, texto: string) => void;
+  registrarTratativaNaDemanda: (demandaId: string, titulo: string, descricao: string) => boolean; // D-127: não muda a situação
   anexarNaDemanda: (demandaId: string, arquivo: ArquivoDaDemanda) => void;
   concluirDemanda: (demandaId: string, dados: DadosDaConclusao) => void; // Em tratativa → Concluída
   cancelarDemanda: (demandaId: string, motivo: string) => void;
+  // D-124: validação de minuta. Cada encaminhamento de Suprimentos gera uma demanda; a decisão do Jurídico encerra a demanda
+  // e muda a situação do contrato.
+  encaminharMinuta: (contractId: string, dados: DadosDoEncaminhamento) => boolean;
+  decidirValidacaoDaMinuta: (demandaId: string, dados: DadosDaDecisao) => boolean;
+
+  // D-138: Solicitações. O solicitante só alcança as próprias; o departamento, a que originou o registro dele
+  cadastrarSolicitacao: (templateId: string, dados: DadosDaSolicitacao) => string | null; // id da nova solicitação
+  responderSolicitacao: (solicitacaoId: string, texto: string, anexos: AnexoSelecionado[]) => boolean;
+  cancelarSolicitacao: (solicitacaoId: string, motivo: string) => boolean; // D-139
+  solicitacaoDaDemanda: (d: Pick<DemandaJuridica, 'solicitacaoId'>) => SolicitacaoAcompanhada | undefined;
+  escreverAoSolicitante: (
+    demandaId: string,
+    tipo: 'Pedido de informações' | 'Resposta do departamento',
+    texto: string,
+    anexos: AnexoSelecionado[]
+  ) => boolean;
+  salvarTemplate: (dados: DadosDoTemplate, templateId?: string) => boolean;
 
   // Parameterized Checklist Template
   saveChecklistTemplateItem: (item: Omit<ClosureChecklistTemplateItem, 'id'> & { id?: string }) => void;
   deleteChecklistTemplateItem: (id: string) => void;
 }
+
+// D-132: pessoas dos departamentos com módulo, as únicas nas listas de responsáveis que já existiam. D-134: o Administrador
+// gerencia as atribuições, mas não é de um departamento que receba atividades
+const OPERADORES = SEED_USERS.filter((u) => operaModulos(u) && !u.administrador);
+
+const SEM_ACESSO_AS_PENDENCIAS = 'Seu perfil não tem acesso às pendências deste contrato.';
 
 const STORAGE_KEY = 'estos_prototipo_v1';
 
@@ -500,6 +723,12 @@ const initialState: EstOSState = {
   equipments: SEED_EQUIPMENTS,
   atividades: [],
   demandas: SEED_DEMANDAS,
+  encaminhamentos: [],
+  notificacoes: [],
+  avisosDeAtividade: [],
+  atribuicoes: [],
+  solicitacoes: [],
+  templates: SEED_TEMPLATES,
 };
 
 // Converte a situação antiga de formalização do aditivo para a tramitação atual, sem perder registros.
@@ -529,9 +758,14 @@ function migrarReajuste(a: ContractAdjustment): ContractAdjustment {
 
 function migrarEstadoSalvo(saved: EstOSState): EstOSState {
   const adjustments = (saved.adjustments ?? []).map(migrarReajuste);
-  return completarCondicoesEstruturadas({
+  const migrado = completarCondicoesEstruturadas({
     ...saved,
-    atividades: saved.atividades ?? [],
+    // D-135: a atividade não respondida, antes "Aberta", é "Pendente"
+    atividades: (saved.atividades ?? []).map((a) => ((a.situacao as string) === 'Aberta' ? { ...a, situacao: 'Pendente' } : a)),
+    encaminhamentos: saved.encaminhamentos ?? [],
+    notificacoes: saved.notificacoes ?? [],
+    avisosDeAtividade: saved.avisosDeAtividade ?? [],
+    atribuicoes: saved.atribuicoes ?? [],
     // D-120: dados salvos antes das Demandas Jurídicas recebem as demandas de demonstração. D-121: as já gravadas
     // passam ao fluxo sequencial
     demandas: saved.demandas
@@ -583,6 +817,15 @@ function migrarEstadoSalvo(saved: EstOSState): EstOSState {
       })),
     }, adjustments, { data: nowTimestamp(), novoId: uid })),
   });
+  // D-123: dados salvos antes de Suprimentos recebem os contratos e as demandas de demonstração. D-124: as rodadas gravadas
+  // numa demanda só passam a ter uma demanda cada. D-125: a validação em tratativa volta para a análise
+  const atual = separarRodadasSalvas(incluirExemplosDeSuprimentos(migrado, generateUniqueSequenceCode), generateUniqueSequenceCode, {
+    usuario: 'Sistema',
+    data: agoraLocal(),
+    novoId: uid,
+  });
+  // D-138: dados salvos antes de Solicitações recebem os templates e as solicitações de demonstração
+  return saved.solicitacoes ? atual : incluirExemplosDeSolicitacoes({ ...atual, templates: SEED_TEMPLATES }, generateUniqueSequenceCode, SEED_USERS);
 }
 
 // D-91: propostas de exemplo convertidas para a estrutura nova e contratos com o cronograma da proposta.
@@ -596,6 +839,29 @@ function completarCondicoesEstruturadas(estado: EstOSState): EstOSState {
     contracts: completarContratosComPropostas(estado.contracts, proposals, nowTimestamp()),
   };
 }
+
+// D-134: uma mudança de responsável por vez, inclusive entre abas abertas do mesmo navegador
+const umaPorVez = <T,>(acao: () => T): Promise<T> =>
+  navigator.locks
+    ? (navigator.locks.request('estos-atribuicao', async () => acao()) as Promise<T>)
+    : Promise.resolve().then(acao);
+
+/** O estado gravado por último, que pode ser o de outra aba. */
+const estadoGravado = (): EstOSState | undefined => {
+  try {
+    const salvo = localStorage.getItem(STORAGE_KEY);
+    return salvo ? { ...initialState, ...(JSON.parse(salvo) as EstOSState) } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const estadoInicial = (): EstOSState =>
+  incluirExemplosDeSolicitacoes(
+    incluirExemplosDeSuprimentos(completarCondicoesEstruturadas(initialState), generateUniqueSequenceCode),
+    generateUniqueSequenceCode,
+    SEED_USERS
+  );
 
 const EstOSContext = createContext<EstOSContextValue | null>(null);
 
@@ -640,12 +906,13 @@ const CONTRACT_FORMALIZATION_STATUSES: ContractStatus[] = [
   'Vigente',
   'Análise de continuidade',
   'Solicitar encerramento',
+  'Planejamento de encerramento',
   'Em encerramento',
   'Encerrado',
 ];
 
 export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<EstOSState>(() => {
+  const [state, setEstado] = useState<EstOSState>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -654,13 +921,15 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore storage errors
     }
-    return completarCondicoesEstruturadas(initialState);
+    return estadoInicial();
   });
 
   const [currentUserId, setCurrentUserId] = useState<string>(SEED_USERS[0].id);
   const currentUser = SEED_USERS.find((u) => u.id === currentUserId) || SEED_USERS[0];
-  const podeOperarContratos = currentUser.area !== 'Comercial';
-  const podeOperarDemandas = currentUser.area === 'Jurídico';
+  const soMinhasAtividades = !operaModulos(currentUser);
+  const podeOperarContratos = !soMinhasAtividades && currentUser.area !== 'Comercial';
+  const administrador = Boolean(currentUser.administrador); // D-134: opera as telas de todos os departamentos
+  const podeOperarDemandas = currentUser.area === 'Jurídico' || administrador;
 
   const [nav, setNav] = useState<NavigationState>({
     section: 'juridico-visao-geral',
@@ -673,16 +942,88 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     controlSubTab: 'continuidade',
     pendingProposalIdForContract: null,
   });
+  // O Administrador vê os contratos de Suprimentos na tela de Suprimentos, sem misturá-los às do Jurídico
+  const podeOperarSuprimentos = currentUser.area === 'Suprimentos' || (administrador && nav.section === 'suprimentos-contratos');
+
+  // D-134: toda mudança nos registros passa por aqui. Se o responsável de alguma atividade mudou, em qualquer módulo, o
+  // histórico central e o aviso do sino entram no mesmo passo
+  const setState = (mudanca: EstOSState | ((prev: EstOSState) => EstOSState)) =>
+    setEstado((prev) =>
+      registrarAtribuicoes(
+        prev,
+        typeof mudanca === 'function' ? mudanca(prev) : mudanca,
+        { usuario: currentUser.nome, data: agoraLocal(), novoId: uid },
+        SEED_USERS
+      )
+    );
+
+  // D-123: os contratos geridos por Suprimentos não aparecem nas telas das outras áreas, nem as obrigações, os reajustes
+  // e os documentos deles. O Jurídico consulta só o contrato encaminhado, pela demanda (contratoDaDemanda).
+  const visiveis = useMemo(() => {
+    if (podeOperarSuprimentos) return {};
+    const ocultos = new Set(state.contracts.filter(contratoDeSuprimentos).map((c) => c.id));
+    if (ocultos.size === 0) return {};
+    const daArea = (x: { contratoId: string }) => !ocultos.has(x.contratoId);
+    return {
+      contracts: state.contracts.filter((c) => !ocultos.has(c.id)),
+      obligations: state.obligations.filter(daArea),
+      adjustments: state.adjustments.filter(daArea),
+      controlledDocs: state.controlledDocs.filter(daArea),
+    };
+  }, [state, podeOperarSuprimentos]);
+
+  const geridoPorOutraArea = (contractId: string): boolean => {
+    const c = state.contracts.find((x) => x.id === contractId);
+    return !administrador && Boolean(c) && contratoDeSuprimentos(c) !== podeOperarSuprimentos;
+  };
+  const podeOperarContrato = (contractId: string): boolean => podeOperarContratos && !geridoPorOutraArea(contractId);
+
+  // D-133: as atividades de todos os módulos, lidas dos registros. Cada pessoa só recebe as próprias
+  const todasAsAtividades = useMemo(
+    () => atividadesDosRegistros(state),
+    [state.contracts, state.obligations, state.demandas, state.atividades]
+  );
+  // D-137: e os processos em que a pessoa já é a responsável. Estes não entram na gestão de atribuições
+  const dosProcessos = useMemo(
+    () => atividadesDosProcessos(state),
+    [state.contracts, state.adjustments, state.controlledDocs, state.proposals, state.opportunities, state.clients, state.solicitacoes, state.demandas]
+  );
+  // D-138: cada pessoa só recebe as solicitações que ela mesma cadastrou
+  const minhasSolicitacoes = useMemo(
+    () => state.solicitacoes.filter((s) => s.solicitanteId === currentUser.id).map((s) => acompanhar(s, state)),
+    [state.solicitacoes, state.demandas, currentUser]
+  );
+  const minhasAtividades = useMemo(
+    () => daPessoa([...todasAsAtividades, ...dosProcessos], currentUser),
+    [todasAsAtividades, dosProcessos, currentUser]
+  );
+  const porChave = useMemo(() => new Map(todasAsAtividades.map((a) => [a.chave, a])), [todasAsAtividades]);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  // D-130: instrumento com o formulário de encaminhamento aos departamentos aberto
+  const [instrumentoEmEncaminhamento, setInstrumentoEmEncaminhamento] = useState<InstrumentoDoContrato | null>(null);
 
+  const recebido = useRef<EstOSState | null>(null);
   useEffect(() => {
+    if (state === recebido.current) return; // já gravado pela aba que fez a mudança
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage quota errors
     }
   }, [state]);
+
+  // D-134: o que é gravado em outra aba do EstOS aparece aqui na hora (ex.: a atividade que alguém acabou de assumir)
+  useEffect(() => {
+    const receber = (e: StorageEvent) => {
+      const salvo = e.key === STORAGE_KEY && e.newValue ? estadoGravado() : undefined;
+      if (!salvo) return;
+      recebido.current = salvo;
+      setEstado(salvo);
+    };
+    window.addEventListener('storage', receber);
+    return () => window.removeEventListener('storage', receber);
+  }, []);
 
   // D-90: validade das propostas verificada automaticamente, ao abrir o EstOS, a cada mudança nas propostas e
   // a cada minuto (virada do dia), sem depender de alguém abrir a proposta.
@@ -758,9 +1099,97 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  // ---------- D-134: gestão central de responsáveis ----------
+
+  const atribuicaoDe: EstOSContextValue['atribuicaoDe'] = (chaveDaAtividade) => {
+    const atividade = porChave.get(chaveDaAtividade);
+    if (!atividade) return undefined;
+    const contrato = state.contracts.find((c) => c.id === atividade.contratoId);
+    const aberta = atividadeEmAberto(atividade);
+    return {
+      atividade,
+      podeAssumir: !erroAoAssumir(currentUser, atividade),
+      podeAtribuir: aberta && gerenciaDepartamento(currentUser, atividade.departamento),
+      podeExecutar: aberta && !erroAoExecutar(currentUser, atividade),
+      departamentos: administrador ? departamentosPossiveis(atividade, contrato) : [atividade.departamento],
+      historico: historicoDaAtividade(atividade, state.atribuicoes),
+    };
+  };
+
+  /** O que impede a pessoa de executar a atividade. Conferido na ação, e não só na tela. */
+  const impedeExecucao = (chaveDaAtividade: string): string | undefined => {
+    const atividade = porChave.get(chaveDaAtividade);
+    return atividade ? erroAoExecutar(currentUser, atividade) : undefined;
+  };
+  const avisarSemPermissao = (description: string) => notify({ type: 'warning', title: 'Ação não permitida', description });
+
+  // Caminho único da mudança de responsável. Confere e grava sobre o estado mais recente, uma mudança por vez: se duas
+  // pessoas assumirem ao mesmo tempo, a segunda encontra a atividade já com responsável. Só o responsável (e, na
+  // transferência do Administrador, o departamento) muda no registro original.
+  const mudarResponsavel = (
+    chaveDaAtividade: string,
+    destinoDe: (a: Atividade) => DestinoDaAtribuicao,
+    impedeEm: (a: Atividade, destino: DestinoDaAtribuicao, contrato?: Contract) => string | undefined,
+    titulo: (a: Atividade) => string
+  ): Promise<string | undefined> =>
+    umaPorVez(() => {
+      const atual = estadoGravado() ?? state;
+      const atividade = atividadesDosRegistros(atual).find((a) => a.chave === chaveDaAtividade);
+      const destino = atividade && destinoDe(atividade);
+      const erro =
+        atividade && destino
+          ? impedeEm(atividade, destino, atual.contracts.find((c) => c.id === atividade.contratoId))
+          : 'Atividade não encontrada.';
+      if (!atividade || !destino || erro) {
+        setEstado(atual); // a tela passa a mostrar quem ficou com a atividade
+        notify({ type: 'warning', title: 'Responsável não alterado', description: erro });
+        return erro;
+      }
+      const autor = { usuario: currentUser.nome, data: agoraLocal(), novoId: uid };
+      const novo = registrarAtribuicoes(
+        atual,
+        { ...atual, ...gravarAtribuicao(atual, atividade, destino, autor) },
+        autor,
+        SEED_USERS,
+        destino.motivo
+      );
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(novo));
+      } catch {
+        // ignore storage quota errors
+      }
+      setEstado(novo);
+      notify({
+        type: 'success',
+        title: titulo(atividade),
+        description: `${atividade.descricao} · ${
+          destino.responsavel ? `responsável: ${destino.responsavel}` : `disponível para ${destino.departamento} assumir`
+        }`,
+      });
+      return undefined;
+    });
+
+  const assumirAtividade: EstOSContextValue['assumirAtividade'] = (chaveDaAtividade) =>
+    mudarResponsavel(
+      chaveDaAtividade,
+      (a) => ({ departamento: a.departamento, responsavel: currentUser.nome }),
+      (a) => erroAoAssumir(currentUser, a),
+      () => 'Atividade assumida'
+    );
+
+  const atribuirAtividade: EstOSContextValue['atribuirAtividade'] = (chaveDaAtividade, destino) => {
+    const limpo = { ...destino, responsavel: destino.responsavel || undefined, motivo: destino.motivo?.trim() || undefined };
+    return mudarResponsavel(
+      chaveDaAtividade,
+      () => limpo,
+      (a, d, contrato) => erroAoAtribuir(currentUser, a, d, SEED_USERS, contrato),
+      (a) => (a.responsavel || a.departamento !== limpo.departamento ? 'Atividade transferida' : 'Responsável atribuído')
+    );
+  };
+
   const resetDemoData = () => {
     localStorage.removeItem(STORAGE_KEY);
-    setState(completarCondicoesEstruturadas(initialState));
+    setEstado(estadoInicial()); // os dados iniciais não são atribuições novas
     notify({
       type: 'info',
       title: 'Dados demonstrativos restaurados',
@@ -777,6 +1206,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       selectedProposalId: options?.selectedProposalId !== undefined ? options.selectedProposalId : null,
       selectedContractId: options?.selectedContractId !== undefined ? options.selectedContractId : null,
       selectedDemandaId: options?.selectedDemandaId ?? null,
+      selectedSolicitacaoId: options?.selectedSolicitacaoId ?? null,
+      planejamentoAberto: options?.planejamentoAberto ?? false,
+      selectedAtividadeId: options?.selectedAtividadeId ?? null,
+      registroEmFoco: options?.registroEmFoco ?? null,
       ...(options?.contractsTab ? { contractsTab: options.contractsTab } : {}),
       ...(options?.controlPartyTab ? { controlPartyTab: options.controlPartyTab } : {}),
       ...(options?.controlSubTab ? { controlSubTab: options.controlSubTab } : {}),
@@ -805,6 +1238,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       selectedSupplierId: null,
       selectedProposalId: null,
       selectedContractId: null,
+      registroEmFoco: null,
     }));
   };
 
@@ -832,12 +1266,29 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Permissão: o perfil Comercial não abre a página nem o cadastro do contrato, por nenhum caminho
   const avisarAcessoRestrito = () =>
-    notify({
-      type: 'warning',
-      title: 'Acesso restrito ao Jurídico',
-      description:
-        'O Comercial acompanha a situação do contrato pela proposta. Cadastro, complementação e edição são feitos pelo Jurídico.',
-    });
+    notify(
+      soMinhasAtividades
+        ? {
+            type: 'warning',
+            title: 'Acesso restrito',
+            description: 'Seu departamento acompanha as próprias tarefas em Minhas Atividades.',
+          }
+        : currentUser.area === 'Comercial'
+        ? {
+            type: 'warning',
+            title: 'Acesso restrito ao Jurídico',
+            description:
+              'O Comercial acompanha a situação do contrato pela proposta. Cadastro, complementação e edição são feitos pelo Jurídico.',
+          }
+        : {
+            // D-123
+            type: 'warning',
+            title: podeOperarSuprimentos ? 'Contrato gerido pelo Jurídico' : 'Contrato gerido por Suprimentos',
+            description: podeOperarSuprimentos
+              ? 'Suprimentos opera só os contratos cadastrados em Contratos de Fornecedores.'
+              : 'O Jurídico consulta os dados e a minuta pela demanda encaminhada, sem alterar o contrato.',
+          }
+    );
 
   const avisarSignatariosPendentes = () =>
     notify({
@@ -847,7 +1298,23 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         'Confirme os signatários do cliente no cadastro do contrato antes de seguir para a etapa de assinatura.',
     });
 
-  // D-119: o contrato de cliente só passa a Vigente com o cadastro complementar concluído
+  // D-124: até a assinatura, a situação do contrato de Suprimentos não é escolhida por ninguém
+  const avisarSituacaoAutomatica = () =>
+    notify({
+      type: 'warning',
+      title: 'Situação automática',
+      description: 'Até a assinatura, a situação muda só pelo encaminhamento ao Jurídico e pela decisão dele sobre a minuta.',
+    });
+
+  // D-132
+  const avisarEncerramentoPorEtapas = () =>
+    notify({
+      type: 'warning',
+      title: 'Encerramento por etapas',
+      description: 'O encerramento começa na Análise de Continuidade e passa pelo planejamento e pelo checklist.',
+    });
+
+  // D-119 e D-128: o contrato de cliente e o de Suprimentos só passam a Vigente com o cadastro complementar concluído
   const avisarComplementarPendente = (c: Contract) => {
     const { faltando } = progressoDoComplementar(c);
     notify({
@@ -860,8 +1327,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const openContract = (contractId: string, aba?: string, aditivoId?: string) => {
-    if (!podeOperarContratos) {
+  const openContract = (contractId: string, aba?: string, aditivoId?: string, registroId?: string) => {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -893,19 +1360,42 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // A tela é decidida pelo status: até "Em análise do cliente" abre em Pendentes; depois, em Gestão de Contratos
     setNav((prev) => ({
       ...prev,
-      section: contract ? secaoDoContrato(contract) : 'juridico-contratos',
+      // Recém-cadastrado, o contrato ainda não está no estado desta função
+      section: contract ? secaoDoContrato(contract) : podeOperarSuprimentos ? 'suprimentos-contratos' : 'juridico-contratos',
       contractsTab: contract?.tipoParte || prev.contractsTab,
       selectedContractId: contractId,
       abaDoContrato: aba ?? null,
       aditivoDoContrato: aditivoId ?? null,
+      registroEmFoco: registroId ?? null,
       cadastroDaSolicitacaoId: null,
+      planejamentoAberto: false,
+      selectedDemandaId: null,
       selectedClientId: null,
       selectedSupplierId: null,
       selectedProposalId: null,
     }));
   };
 
-  const openDemanda = (demandaId: string) => navigateTo('juridico-demandas', { selectedDemandaId: demandaId });
+  // D-124: Suprimentos consulta as demandas dos próprios contratos sem sair de Contratos de Fornecedores
+  const openDemanda = (demandaId: string) => {
+    const demanda = state.demandas.find((d) => d.id === demandaId);
+    if (podeOperarSuprimentos && !podeOperarDemandas && demanda?.validacao)
+      navigateTo('suprimentos-contratos', { selectedContractId: demanda.contratoId, selectedDemandaId: demandaId });
+    else navigateTo('juridico-demandas', { selectedDemandaId: demandaId });
+  };
+
+  // D-123: o contrato relacionado à demanda. O de Suprimentos só é lido quando a demanda veio dele.
+  const contratoDaDemanda: EstOSContextValue['contratoDaDemanda'] = (d) => {
+    const c = d.contratoId ? state.contracts.find((x) => x.id === d.contratoId) : undefined;
+    return c && (!contratoDeSuprimentos(c) || (d.validacao && (podeOperarDemandas || podeOperarSuprimentos))) ? c : undefined;
+  };
+
+  // Registro original do contrato encaminhado, em consulta, sem sair de Demandas Jurídicas
+  const consultarContratoDaDemanda = (demandaId: string) => {
+    const demanda = state.demandas.find((d) => d.id === demandaId);
+    if (!demanda?.validacao || !contratoDaDemanda(demanda)) return avisarAcessoRestrito();
+    navigateTo('juridico-demandas', { selectedDemandaId: demanda.id, selectedContractId: demanda.contratoId });
+  };
 
   const startContractFromProposal = (proposalId: string) => {
     const prop = state.proposals.find((p) => p.id === proposalId);
@@ -1843,7 +2333,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const assumeContractRequest = (contractId: string) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -1915,6 +2405,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // D-107: a pendência vai para o departamento escolhido (qualquer um, em contratos de clientes e de fornecedores),
   // com prazo de resposta próprio; a titularidade e os responsáveis do contrato não mudam. Qualquer pendência aberta
   // interrompe o fluxo (Informações pendentes), como antes; só a do Comercial gera atividade no CRM.
+  // D-128: no contrato de Suprimentos a pendência pode ser aberta em qualquer situação e não a altera: a minuta segue
+  // para o Jurídico mesmo com pendências abertas.
   const addContractComplementaryPending: EstOSContextValue['addContractComplementaryPending'] = (contractId, dados) => {
     const clean = dados.descricao.trim();
     const departamento = dados.departamento;
@@ -1925,31 +2417,35 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!hasValidDate(prazo)) return 'Informe um prazo de resposta válido.';
     const contrato = state.contracts.find((c) => c.id === contractId);
     if (!contrato) return 'Contrato não encontrado.';
+    if (geridoPorOutraArea(contractId)) return SEM_ACESSO_AS_PENDENCIAS;
+    if (!departamentosDaPendencia(contrato).includes(departamento)) {
+      return 'O que depende do Jurídico vai pelo encaminhamento da minuta.';
+    }
+    // D-134: o responsável é opcional; sem ele, a pendência fica disponível para o departamento assumir
+    const responsavel = dados.responsavel?.trim() || undefined;
+    const foraDoDepartamento = erroDoResponsavelInicial(responsavel, departamento, SEED_USERS);
+    if (foraDoDepartamento) return foraDoDepartamento;
+    const interrompe = !contratoDeSuprimentos(contrato);
     const timestamp = nowTimestamp();
     const pendenciaId = uid('pend');
-    let responsavel = dados.responsavel?.trim() || undefined;
     let atividade: CommercialActivity | undefined;
     if (departamento === 'Comercial') {
-      // Sem responsável informado, a atividade vai para o responsável comercial da proposta, como antes
-      const proposta = contrato.propostaOrigemId
-        ? state.proposals.find((p) => p.id === contrato.propostaOrigemId)
-        : undefined;
-      responsavel = responsavel || proposta?.responsavelComercial || contrato.responsavelComercialOrigem || undefined;
       atividade = {
         id: uid('atv'),
         contratoId: contractId,
         pendenciaId,
-        propostaId: proposta?.id,
-        responsavel: responsavel || 'Comercial',
+        propostaId: contrato.propostaOrigemId && state.proposals.find((p) => p.id === contrato.propostaOrigemId)?.id,
+        responsavel: responsavel ?? '',
         descricao: clean,
-        situacao: 'Aberta',
+        situacao: 'Pendente', // D-135
         criadaEm: timestamp,
         criadaPor: currentUser.nome,
+        ...(interrompe ? {} : { contratoDeSuprimentos: getContractDisplayCode(contrato) }),
       };
     }
-    const destino = `${departamento}${responsavel ? ` (${responsavel})` : ''}`;
+    const destino = `${departamento} (${rotuloDoResponsavel(responsavel)})`;
     const resumo = `Para ${destino} · prazo de resposta ${formatDateBR(prazo)}${
-      atividade ? ` · atividade criada no CRM para ${atividade.responsavel}` : ''
+      atividade ? ' · atividade criada no CRM' : ''
     }`;
     setState((prev) => ({
       ...prev,
@@ -1967,13 +2463,17 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           responsavel,
           prazoResposta: prazo,
           prazoOriginal: prazo,
-          historico: [eventoDaPendencia('Pendência aberta', resumo, timestamp)],
+          historico: [eventoDaPendencia('Pendência registrada', `${resumo}\nStatus: Pendente`, timestamp)],
         };
         const jaPendente = c.situacao === 'Informações pendentes';
         return {
           ...c,
-          situacao: 'Informações pendentes',
-          situacaoAntesDaPendencia: jaPendente ? c.situacaoAntesDaPendencia : c.situacao,
+          ...(interrompe
+            ? {
+                situacao: 'Informações pendentes' as const,
+                situacaoAntesDaPendencia: jaPendente ? c.situacaoAntesDaPendencia : c.situacao,
+              }
+            : {}),
           pendenciasComercial: [entry, ...(c.pendenciasComercial || [])],
           historico: [
             {
@@ -1981,7 +2481,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               data: timestamp,
               usuario: currentUser.nome,
               acao: `Pendência registrada para ${departamento}`,
-              detalhe: `${clean} · ${resumo}.${jaPendente ? '' : ` Situação: ${c.situacao} → Informações pendentes.`}`,
+              detalhe: `${clean} · ${resumo}.${jaPendente || !interrompe ? '' : ` Situação: ${c.situacao} → Informações pendentes.`}`,
             },
             ...c.historico,
           ],
@@ -1996,31 +2496,21 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return undefined;
   };
 
-  // D-107: alteração do prazo de resposta e do responsável pela tratativa, registrada no histórico da pendência
+  // D-107: alteração do prazo de resposta, registrada no histórico da pendência. D-134: o responsável muda só pela gestão
+  // central (atribuirAtividade)
   const atualizarPendenciaDoContrato: EstOSContextValue['atualizarPendenciaDoContrato'] = (contractId, pendingId, dados) => {
     const prazo = dados.prazoResposta;
     if (!prazo || !hasValidDate(prazo)) return 'Informe um prazo de resposta válido.';
     const contrato = state.contracts.find((c) => c.id === contractId);
     const alvo = (contrato?.pendenciasComercial || []).find((p) => p.id === pendingId);
     if (!contrato || !alvo) return 'Pendência não encontrada.';
+    if (geridoPorOutraArea(contractId)) return SEM_ACESSO_AS_PENDENCIAS;
     if (alvo.resolvida) return 'A pendência já foi concluída.';
-    const responsavel = dados.responsavel?.trim() || undefined;
-    const mudancas: string[] = [];
-    if (prazo !== alvo.prazoResposta) {
-      mudancas.push(`Prazo: ${alvo.prazoResposta ? formatDateBR(alvo.prazoResposta) : 'não definido'} → ${formatDateBR(prazo)}`);
-    }
-    if ((responsavel || '') !== (alvo.responsavel || '')) {
-      mudancas.push(`Responsável: ${alvo.responsavel || 'não informado'} → ${responsavel || 'não informado'}`);
-    }
-    if (mudancas.length === 0) return 'Nenhuma alteração no prazo ou no responsável.';
+    if (prazo === alvo.prazoResposta) return 'Nenhuma alteração no prazo.';
     const timestamp = nowTimestamp();
-    const detalhe = mudancas.join(' · ');
+    const detalhe = `Prazo: ${alvo.prazoResposta ? formatDateBR(alvo.prazoResposta) : 'não definido'} → ${formatDateBR(prazo)}`;
     setState((prev) => ({
       ...prev,
-      atividades:
-        alvo.atividadeId && responsavel && responsavel !== alvo.responsavel
-          ? prev.atividades.map((a) => (a.id === alvo.atividadeId ? { ...a, responsavel } : a))
-          : prev.atividades,
       contracts: prev.contracts.map((c) =>
         c.id !== contractId
           ? c
@@ -2033,7 +2523,6 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                       ...p,
                       prazoResposta: prazo,
                       prazoOriginal: p.prazoOriginal ?? p.prazoResposta,
-                      responsavel,
                       historico: [eventoDaPendencia('Pendência atualizada', detalhe, timestamp), ...(p.historico || [])],
                     }
               ),
@@ -2055,21 +2544,48 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // D-107: conclusão com a resposta ou a tratativa realizada; a do Comercial conclui também a atividade no CRM.
-  // Sem outras pendências abertas, o contrato volta para a etapa em que estava.
-  const concluirPendenciaDoContrato: EstOSContextValue['concluirPendenciaDoContrato'] = (contractId, pendingId, resposta) => {
+  // Sem outras pendências abertas, o contrato volta para a etapa em que estava. D-135: caminho único das duas janelas de
+  // resposta (atividade do CRM e pendência), com documentos opcionais
+  const responderPendencia = (
+    contractId: string,
+    pendingId: string,
+    resposta: string,
+    anexos: AnexoSelecionado[],
+    peloCrm: boolean
+  ): string | undefined => {
     const clean = resposta.trim();
-    if (!clean) return 'Registre a resposta ou a tratativa realizada.';
+    if (!clean) return 'O campo Resposta é obrigatório.';
     const contrato = state.contracts.find((c) => c.id === contractId);
     const alvo = (contrato?.pendenciasComercial || []).find((p) => p.id === pendingId);
     if (!contrato || !alvo) return 'Pendência não encontrada.';
     if (alvo.resolvida) return 'A pendência já foi concluída.';
+    // D-133 e D-134: responde quem é responsável, mesmo sem abrir o contrato, o gestor do departamento ou o Administrador
+    const impede = impedeExecucao(chaveDaPendencia(alvo));
+    if (impede) return impede;
     const timestamp = nowTimestamp();
+    const autor = { usuario: currentUser.nome, data: timestamp, novoId: uid };
+    const documentos = anexos.map((a) => documentoAnexado(a, 'Documento da resposta', alvo.anexos ?? [], autor));
+    const evento = [
+      peloCrm ? `Resposta do Comercial no CRM: ${clean}` : clean,
+      ...(documentos.length > 0 ? [`Documentos: ${documentos.map((d) => d.nome).join(', ')}`] : []),
+      'Status: Pendente → Concluída',
+    ].join('\n');
+    // Se a pendência foi reaberta, os documentos da resposta anterior continuam guardados
+    const comDocumentos = (anteriores?: AttachmentFile[]) =>
+      documentos.length > 0 ? { anexos: [...documentos, ...(anteriores ?? [])] } : {};
     let retomou: ContractStatus | undefined;
     setState((prev) => ({
       ...prev,
       atividades: prev.atividades.map((a) =>
         a.id === alvo.atividadeId && a.situacao !== 'Concluída'
-          ? { ...a, situacao: 'Concluída', resposta: clean, concluidaEm: timestamp, concluidaPor: currentUser.nome }
+          ? {
+              ...a,
+              situacao: 'Concluída',
+              resposta: clean,
+              ...comDocumentos(a.anexos),
+              concluidaEm: timestamp,
+              concluidaPor: currentUser.nome,
+            }
           : a
       ),
       contracts: prev.contracts.map((c) => {
@@ -2083,9 +2599,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   ...p,
                   resolvida: true,
                   resposta: clean,
+                  ...comDocumentos(p.anexos),
                   respondidaEm: timestamp,
                   respondidaPor: currentUser.nome,
-                  historico: [eventoDaPendencia('Pendência concluída', clean, timestamp), ...(p.historico || [])],
+                  historico: [eventoDaPendencia('Pendência concluída', evento, timestamp), ...(p.historico || [])],
                 }
           ),
           historico: [
@@ -2093,8 +2610,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               id: uid('hc'),
               data: timestamp,
               usuario: currentUser.nome,
-              acao: `Pendência concluída (${departamentoDaPendencia(alvo)})`,
+              acao: peloCrm ? 'Resposta do Comercial registrada' : `Pendência concluída (${departamentoDaPendencia(alvo)})`,
               detalhe: `${alvo.descricao} → ${clean}`,
+              ...(documentos.length > 0 ? { anexoIds: documentos.map((d) => d.id) } : {}),
             },
             ...c.historico,
           ],
@@ -2104,14 +2622,33 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return final;
       }),
     }));
+    const registrado =
+      documentos.length === 0
+        ? 'Resposta registrada'
+        : `Resposta registrada com ${documentos.length} ${documentos.length === 1 ? 'documento' : 'documentos'}`;
     notify({
       type: 'success',
-      title: 'Pendência concluída',
+      title: peloCrm ? 'Atividade concluída' : 'Pendência concluída',
       description: retomou
-        ? `Resposta registrada. Sem outras pendências, o contrato voltou para "${retomou}".`
-        : 'Resposta registrada no histórico da pendência e do contrato.',
+        ? `${registrado}. Sem outras pendências, o contrato voltou para "${retomou}".`
+        : `${registrado} no histórico ${peloCrm ? '' : 'da pendência e '}do contrato.`,
     });
     return undefined;
+  };
+
+  const concluirPendenciaDoContrato: EstOSContextValue['concluirPendenciaDoContrato'] = (
+    contractId,
+    pendingId,
+    resposta,
+    anexos = []
+  ) => responderPendencia(contractId, pendingId, resposta, anexos, false);
+
+  // Resposta do Comercial, pela tela Atividades
+  const concludeCommercialActivity: EstOSContextValue['concludeCommercialActivity'] = (atividadeId, resposta, anexos = []) => {
+    const atividade = state.atividades.find((a) => a.id === atividadeId);
+    return atividade
+      ? responderPendencia(atividade.contratoId, atividade.pendenciaId, resposta, anexos, true)
+      : 'Atividade não encontrada.';
   };
 
   // Tratativa do Jurídico: usuário e data/hora automáticos, descrição obrigatória, sempre acrescentada
@@ -2136,6 +2673,14 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Atendimento marcado pelo próprio Jurídico (mantido do protótipo), sincronizado com a atividade
   const toggleContractComplementaryPending = (contractId: string, pendingId: string) => {
+    if (geridoPorOutraArea(contractId)) {
+      avisarAcessoRestrito();
+      return;
+    }
+    // D-134: reabrir continua com quem gere o contrato; marcar como concluída é execução
+    const alvo = state.contracts.find((c) => c.id === contractId)?.pendenciasComercial?.find((p) => p.id === pendingId);
+    const impede = alvo && !alvo.resolvida ? impedeExecucao(chaveDaPendencia(alvo)) : undefined;
+    if (impede) return avisarSemPermissao(impede);
     const timestamp = nowTimestamp();
     setState((prev) => {
       const contrato = prev.contracts.find((c) => c.id === contractId);
@@ -2150,7 +2695,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 ...p,
                 resolvida: nextResolved,
                 historico: [
-                  eventoDaPendencia(nextResolved ? 'Pendência marcada como concluída' : 'Pendência reaberta', undefined, timestamp),
+                  eventoDaPendencia(
+                    nextResolved ? 'Pendência marcada como concluída' : 'Pendência reaberta',
+                    nextResolved ? 'Status: Pendente → Concluída' : 'Status: Concluída → Pendente',
+                    timestamp
+                  ),
                   ...(p.historico || []),
                 ],
               }
@@ -2169,7 +2718,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       if (nextResolved) {
         atualizado = retomarSeSemPendencias(atualizado, timestamp);
-      } else if (atualizado.situacao !== 'Informações pendentes' && estaEmPendentes(atualizado)) {
+      } else if (
+        !contratoDeSuprimentos(atualizado) &&
+        atualizado.situacao !== 'Informações pendentes' &&
+        estaEmPendentes(atualizado)
+      ) {
         atualizado = {
           ...atualizado,
           situacaoAntesDaPendencia: atualizado.situacao,
@@ -2184,74 +2737,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? a
             : nextResolved
             ? { ...a, situacao: 'Concluída', concluidaEm: timestamp, concluidaPor: currentUser.nome }
-            : { ...a, situacao: 'Aberta', concluidaEm: undefined, concluidaPor: undefined }
+            : { ...a, situacao: 'Pendente', concluidaEm: undefined, concluidaPor: undefined }
         ),
       };
-    });
-  };
-
-  // Resposta do Comercial: conclui a atividade, atende a pendência e retoma o fluxo se não houver outras
-  const concludeCommercialActivity = (atividadeId: string, resposta: string) => {
-    const clean = resposta.trim();
-    if (!clean) return;
-    const atividade = state.atividades.find((a) => a.id === atividadeId);
-    if (!atividade || atividade.situacao === 'Concluída') return;
-    const timestamp = nowTimestamp();
-    let retomou: ContractStatus | undefined;
-    setState((prev) => ({
-      ...prev,
-      atividades: prev.atividades.map((a) =>
-        a.id === atividadeId
-          ? {
-              ...a,
-              situacao: 'Concluída',
-              resposta: clean,
-              concluidaEm: timestamp,
-              concluidaPor: currentUser.nome,
-            }
-          : a
-      ),
-      contracts: prev.contracts.map((c) => {
-        if (c.id !== atividade.contratoId) return c;
-        const comResposta: Contract = {
-          ...c,
-          pendenciasComercial: (c.pendenciasComercial || []).map((p) =>
-            p.id === atividade.pendenciaId
-              ? {
-                  ...p,
-                  resolvida: true,
-                  resposta: clean,
-                  respondidaEm: timestamp,
-                  respondidaPor: currentUser.nome,
-                  historico: [
-                    eventoDaPendencia('Pendência concluída', `Resposta do Comercial no CRM: ${clean}`, timestamp),
-                    ...(p.historico || []),
-                  ],
-                }
-              : p
-          ),
-          historico: [
-            {
-              id: uid('hc'),
-              data: timestamp,
-              usuario: currentUser.nome,
-              acao: 'Resposta do Comercial registrada',
-              detalhe: `${atividade.descricao} → ${clean}`,
-            },
-            ...c.historico,
-          ],
-        };
-        const final = retomarSeSemPendencias(comResposta, timestamp);
-        if (final.situacao !== comResposta.situacao) retomou = final.situacao;
-        return final;
-      }),
-    }));
-    notify({
-      type: 'success',
-      title: 'Atividade concluída',
-      description: retomou
-        ? `Resposta registrada. Sem outras pendências, o contrato voltou para "${retomou}".`
-        : 'Resposta registrada no histórico do contrato.',
     });
   };
 
@@ -2345,7 +2833,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const saveContract: EstOSContextValue['saveContract'] = (payload) => {
-    if (!podeOperarContratos) {
+    if (payload.id ? !podeOperarContrato(payload.id) : !podeOperarContratos) {
       avisarAcessoRestrito();
       return undefined;
     }
@@ -2363,6 +2851,14 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     if (registroAtual && vigenciaBloqueada(registroAtual, payload.situacao)) {
       avisarComplementarPendente(registroAtual);
+      return undefined;
+    }
+    if (registroAtual && mudancaManualBloqueada(registroAtual, payload.situacao)) {
+      avisarSituacaoAutomatica();
+      return undefined;
+    }
+    if (registroAtual && encerramentoManualBloqueado(registroAtual, payload.situacao)) {
+      avisarEncerramentoPorEtapas();
       return undefined;
     }
     if (payload.id) {
@@ -2493,7 +2989,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                         id: uid('hc'),
                         data: agora,
                         usuario: currentUser.nome,
-                        acao: 'Condições de pagamento formalizadas pelo Jurídico',
+                        acao: `Condições de pagamento formalizadas ${contratoDeSuprimentos(c) ? 'por Suprimentos' : 'pelo Jurídico'}`,
                         detalhe: parc.detalhes.join(' '),
                       },
                     ]
@@ -2555,11 +3051,15 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // D-118: todo contrato cadastrado manualmente nasce em "Solicitação pendente", com o código da solicitação.
     // O número CT/CF só é gerado quando o contrato avança para "Em elaboração".
-    const codigoDaSolicitacao = generateUniqueSequenceCode(
-      'SOL-2026',
-      state.contracts.map((c) => c.numeroSolicitacao || ''),
-      4
-    );
+    // D-124: o de Suprimentos não passa pela solicitação ao Jurídico; nasce em "Pendente de análise", já com o número CF.
+    const porSuprimentos = podeOperarSuprimentos;
+    const codigoDoCadastro = porSuprimentos
+      ? generateUniqueSequenceCode('CF-2026', state.contracts.map((c) => c.numero), 4)
+      : generateUniqueSequenceCode(
+          'SOL-2026',
+          state.contracts.map((c) => c.numeroSolicitacao || ''),
+          4
+        );
 
     // D-88: o histórico de criação lista as propostas vinculadas
     const sufixoPropostas =
@@ -2577,9 +3077,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...(payload.parcelasPagamento ? { parcelasPagamento: parcelasIniciais.parcelasPagamento } : {}),
       ...(payload.cronograma ? { cronograma: cronogramaInicial.cronograma } : {}),
       id: uid('ct'),
-      situacao: 'Solicitação pendente',
-      numero: '',
-      numeroSolicitacao: codigoDaSolicitacao,
+      ...(porSuprimentos
+        ? { gestao: 'Suprimentos' as const, situacao: 'Pendente de análise' as const, numero: codigoDoCadastro, cadastroConcluido: true }
+        : { situacao: 'Solicitação pendente' as const, numero: '', numeroSolicitacao: codigoDoCadastro }),
       aditivos: [],
       historico: [
         ...(parcelasIniciais.detalhes.length > 0
@@ -2588,7 +3088,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 id: uid('hc'),
                 data: nowTimestamp(),
                 usuario: currentUser.nome,
-                acao: 'Condições de pagamento formalizadas pelo Jurídico',
+                acao: `Condições de pagamento formalizadas ${porSuprimentos ? 'por Suprimentos' : 'pelo Jurídico'}`,
                 detalhe: parcelasIniciais.detalhes.join(' '),
               },
             ]
@@ -2604,8 +3104,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : 'Contrato originado de proposta comercial aprovada'
             : payload.contratoOrigemContinuacaoId
             ? 'Novo contrato criado a partir de análise de Continuidade'
+            : porSuprimentos
+            ? 'Contrato cadastrado por Suprimentos'
             : 'Contrato cadastrado diretamente no Jurídico',
-          detalhe: `${codigoDaSolicitacao} — ${payload.titulo}${sufixoPropostas}`,
+          detalhe: `${codigoDoCadastro} — ${payload.titulo}${sufixoPropostas}`,
         },
       ],
     };
@@ -2647,13 +3149,13 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify({
       type: 'success',
       title: 'Contrato criado',
-      description: `${created.numeroSolicitacao} — ${created.titulo}`,
+      description: `${codigoDoCadastro} — ${created.titulo}`,
     });
     return created;
   };
 
   const updateContractStatus = (contractId: string, situacao: ContractStatus, note?: string) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -2664,6 +3166,14 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     if (contratoAtual && vigenciaBloqueada(contratoAtual, situacao)) {
       avisarComplementarPendente(contratoAtual);
+      return;
+    }
+    if (contratoAtual && mudancaManualBloqueada(contratoAtual, situacao)) {
+      avisarSituacaoAutomatica();
+      return;
+    }
+    if (encerramentoManualBloqueado(contratoAtual, situacao)) {
+      avisarEncerramentoPorEtapas();
       return;
     }
     let generatedCode: string | undefined;
@@ -2681,7 +3191,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           resolvedNumero = generatedCode;
         }
         const assignedJur =
-          situacao === 'Em análise' || CONTRACT_FORMALIZATION_STATUSES.includes(situacao)
+          !contratoDeSuprimentos(c) && (situacao === 'Em análise' || CONTRACT_FORMALIZATION_STATUSES.includes(situacao))
             ? c.responsavelJuridico || currentUser.nome
             : c.responsavelJuridico;
 
@@ -2724,6 +3234,10 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     contractId: string,
     file: Omit<AttachmentFile, 'id' | 'dataUpload' | 'usuario' | 'simuladoLocal'>
   ): string => {
+    if (geridoPorOutraArea(contractId)) {
+      avisarAcessoRestrito();
+      return '';
+    }
     const id = uid('ca');
     setState((prev) => ({
       ...prev,
@@ -2756,11 +3270,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return id;
   };
 
-  // ---------- D-119: cadastro complementar do contrato de cliente ----------
+  // ---------- D-119: cadastro complementar do contrato de cliente e, na D-128, do contrato de Suprimentos ----------
 
   // O rascunho fica no próprio contrato e não muda os dados dele; a situação continua a mesma.
   const salvarRascunhoDoComplementar: EstOSContextValue['salvarRascunhoDoComplementar'] = (contractId, dados) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -2804,8 +3318,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Conclui o cadastro complementar (exigido para a vigência) ou, depois dela, atualiza os dados definitivos. O contrato
   // é o mesmo registro; os valores substituídos ficam no histórico e a condição negociada, em referenciaComercial.
+  // D-128 e D-143: em Pendente de assinatura, a conclusão é a própria passagem para Vigente, na mesma gravação.
   const concluirComplementar: EstOSContextValue['concluirComplementar'] = (contractId, dados) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return ['Seu perfil não tem acesso ao cadastro do contrato.'];
     }
@@ -2814,16 +3329,16 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const propostas = propostasResolvidas(contrato, state.proposals);
     const { faltando } = progressoDoComplementar(contrato, dados);
     const jaConcluido = contrato.cadastroComplementar?.situacao === 'Concluído';
-    // Contratos que já vigoravam antes desta regra são atualizados sem exigir o que nunca foi informado
-    const exigeTudo = jaConcluido || complementarPendente(contrato);
     const erros = [
-      ...(exigeTudo ? faltando.map((r) => `${r.secao}: ${r.rotulo}`) : []),
+      ...(exigeObrigatorios(contrato) ? faltando.map((r) => `${r.secao}: ${r.rotulo}`) : []),
       ...errosDoComplementar(contrato, dados, propostas),
     ];
     if (erros.length > 0) return erros;
     const agora = nowTimestamp();
     const { campos, alteracoes } = aplicarComplementar(contrato, dados, propostas, { usuario: currentUser.nome, agora });
     const concluiAgora = !jaConcluido && faltando.length === 0;
+    const passaAVigente = concluiAgora && contrato.situacao === 'Pendente de assinatura';
+    const deSuprimentos = contratoDeSuprimentos(contrato);
     setState((prev) => ({
       ...prev,
       contracts: prev.contracts.map((c) =>
@@ -2832,6 +3347,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : {
               ...c,
               ...campos,
+              ...(passaAVigente ? { situacao: 'Vigente' as const } : {}),
+              // Como em qualquer avanço feito pelo Jurídico: sem responsável definido, assume quem avançou
+              ...(passaAVigente && !deSuprimentos
+                ? { responsavelJuridico: campos.responsavelJuridico || currentUser.nome }
+                : {}),
               cadastroComplementar:
                 faltando.length === 0
                   ? {
@@ -2841,6 +3361,19 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     }
                   : undefined,
               historico: [
+                ...(passaAVigente
+                  ? [
+                      {
+                        id: uid('hc'),
+                        data: agora,
+                        usuario: currentUser.nome,
+                        acao: 'Situação formal alterada para Vigente',
+                        detalhe: `${
+                          deSuprimentos ? 'Vigência, renovação e reajuste definidos.' : 'Cadastro complementar concluído.'
+                        } ${mudancaDeSituacao(contrato.situacao, 'Vigente')}`,
+                      },
+                    ]
+                  : []),
                 {
                   id: uid('hc'),
                   data: agora,
@@ -2855,15 +3388,25 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
     notify({
       type: 'success',
-      title: concluiAgora ? 'Cadastro complementar concluído' : 'Dados definitivos atualizados',
+      title: passaAVigente
+        ? 'Contrato Vigente'
+        : concluiAgora
+        ? 'Cadastro complementar concluído'
+        : 'Dados definitivos atualizados',
       description: `${getContractDisplayCode(contrato)}${
-        contrato.situacao === 'Pendente de assinatura' ? ' · avanço para Vigente liberado.' : ''
+        passaAVigente ? ' · cadastro complementar concluído.' : contrato.situacao === 'Pendente de assinatura' ? ' · avanço para Vigente liberado.' : ''
       }`,
     });
     return [];
   };
 
   const addObligation = (obr: Omit<ContractObligation, 'id'>) => {
+    if (geridoPorOutraArea(obr.contratoId)) {
+      avisarAcessoRestrito();
+      return;
+    }
+    const foraDoDepartamento = erroDoResponsavelInicial(obr.responsavel, obr.departamento, SEED_USERS);
+    if (foraDoDepartamento) return avisarSemPermissao(foraDoDepartamento);
     const created: ContractObligation = { ...obr, id: uid('obr') };
     setState((prev) => ({
       ...prev,
@@ -2878,7 +3421,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   data: nowTimestamp(),
                   usuario: currentUser.nome,
                   acao: `Obrigação cadastrada (${obr.departamento})`,
-                  detalhe: obr.descricao,
+                  detalhe: `${obr.descricao} · Responsável: ${rotuloDoResponsavel(obr.responsavel)}`,
                 },
                 ...c.historico,
               ],
@@ -2891,7 +3434,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const completeObligation: EstOSContextValue['completeObligation'] = (obligationId, payload) => {
     const target = state.obligations.find((o) => o.id === obligationId);
-    if (!target) return;
+    // D-123: a obrigação de validação só é concluída pela aprovação do Jurídico, na demanda
+    if (!target || target.demandaId) return;
+    // D-133 e D-134: conclui quem é responsável, mesmo sem abrir o contrato, o gestor do departamento ou o Administrador
+    const impede = impedeExecucao(chave('obrigacoes', obligationId));
+    if (impede) return avisarSemPermissao(impede);
 
     let generatedDoc: ControlledDocument | null = null;
     if (target.exigeDocumento && payload.docData) {
@@ -3105,8 +3652,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Termo aditivo: abre uma tramitação própria vinculada ao contrato, sem criar novo contrato.
   // D-112: só registra o termo, a decisão de continuidade e o encaminhamento escolhido. Não atribui responsável nem
   // inicia a análise. D-116: o termo registrado já conta como aditivo em negociação na situação do contrato.
-  const createAddendum: EstOSContextValue['createAddendum'] = (contractId, addendum) => {
-    if (!podeOperarContratos) {
+  const createAddendum: EstOSContextValue['createAddendum'] = (contractId, addendum, anexos = []) => {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -3127,14 +3674,35 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           data: timestamp,
           usuario: currentUser.nome,
           acao: `Termo aditivo registrado · ${destino} · sem responsável`,
-          detalhe: addendum.tipoDocumento
-            ? `Documento da negociação: ${addendum.tipoDocumento}${
-                addendum.documentoNegociacao ? ` (${addendum.documentoNegociacao})` : ''
-              }`
-            : 'Documento da negociação sem tipo definido.',
+          detalhe: [
+            addendum.tipoDocumento
+              ? `Documento da negociação: ${addendum.tipoDocumento}${
+                  addendum.documentoNegociacao ? ` (${addendum.documentoNegociacao})` : ''
+                }`
+              : 'Documento da negociação sem tipo definido.',
+            anexos.length > 0 && `Documentos anexos: ${anexos.map((a) => a.nome).join(', ')}`,
+          ]
+            .filter(Boolean)
+            .join(' · '),
         },
       ],
     };
+    // D-126: ficam nos Arquivos do contrato, vinculados só a este termo, como os demais documentos do aditivo
+    const documentos = anexos.map(
+      (a): AttachmentFile => ({
+        ...a,
+        id: uid('ca'),
+        categoria: 'Aditivos',
+        versao: 'v1.0',
+        dataUpload: REFERENCE_TODAY,
+        horaUpload: timestamp.slice(11),
+        usuario: currentUser.nome,
+        observacao: `${newAddendum.identificacao} · documento anexado no registro do termo aditivo`,
+        simuladoLocal: true,
+        aditivoId: newAddendum.id,
+        tipoDocumentoDoAditivo: 'Registro',
+      })
+    );
 
     setState((prev) =>
       comSituacaoRegistrada(prev, {
@@ -3146,6 +3714,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             decisaoContinuidade: 'Termo aditivo',
             decisaoContinuidadeNota: `${newAddendum.identificacao} — ${newAddendum.finalidade}`,
             aditivos: [newAddendum, ...c.aditivos],
+            arquivos: [...documentos, ...c.arquivos],
             historico: [
               {
                 id: uid('hc'),
@@ -3154,7 +3723,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 acao: `Termo aditivo registrado: ${newAddendum.identificacao}`,
                 detalhe: `Finalidade: ${newAddendum.finalidade}${
                   newAddendum.tipoDocumento ? ` · Documento: ${newAddendum.tipoDocumento}` : ''
-                } · ${destino}`,
+                } · ${destino}${documentos.length > 0 ? ` · Documentos anexos: ${documentos.length}` : ''}`,
               },
               ...c.historico,
             ],
@@ -3179,7 +3748,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // D-112: sem responsável assumido nada avança, encaminhado ou não. Interrompido (Informações pendentes ou Congelado)
   // também não: a exceção é a da D-106, seguir de Em análise para Em elaboração com a justificativa registrada.
   const advanceAddendum: EstOSContextValue['advanceAddendum'] = (contractId, addendumId, proxima, nota) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -3371,6 +3940,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     ...a,
                     situacaoFormalizacao: 'Assinado',
                     dataAssinatura: opcoes?.dataAssinatura || timestamp,
+                    informacoesAosDepartamentos: 'Pendente' as const,
                     confirmadoPor: currentUser.nome,
                     dataConfirmacao: timestamp,
                     alteracoesAplicadas: resumo,
@@ -3747,6 +4317,101 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       return;
     }
+    // D-130: a aprovação não gera nenhum instrumento; falta o usuário escolher a forma de formalização
+    const registro: HistoryLog = {
+      id: uid('hr'),
+      data: timestamp,
+      usuario: currentUser.nome,
+      acao: 'Aprovado pelo cliente · aguardando a escolha da forma de formalização',
+      detalhe: nota?.trim() || undefined,
+    };
+    setState((prev) =>
+      comSituacaoRegistrada(prev, {
+        ...prev,
+        adjustments: prev.adjustments.map((a) =>
+          a.id === adjustmentId
+            ? {
+                ...a,
+                situacao: 'Aprovado',
+                aprovacaoCliente: 'Aprovado',
+                dataDecisaoCliente: REFERENCE_TODAY,
+                formalizacao: 'Aguardando escolha',
+                historico: [registro, ...(a.historico || [])],
+              }
+            : a
+        ),
+        contracts: prev.contracts.map((c) =>
+          c.id !== contrato.id
+            ? c
+            : { ...c, historico: [{ ...registro, id: uid('hc'), acao: `${nome}: aprovado pelo cliente · aguardando a escolha da forma de formalização` }, ...c.historico] }
+        ),
+      }, contrato.id, `${nome} aprovado`, timestamp)
+    );
+    notify({
+      type: 'success',
+      title: 'Aprovação registrada',
+      description: `${nome} · escolha a forma de formalização: termo aditivo ou apostilamento.`,
+    });
+  };
+
+  // D-130: cria o instrumento escolhido, vinculado ao contrato e ao reajuste. O termo aditivo segue o ciclo de sempre;
+  // o apostilamento começa em "Aguardando apostilamento".
+  const escolherFormalizacaoDoReajuste: EstOSContextValue['escolherFormalizacaoDoReajuste'] = (adjustmentId, forma) => {
+    const processo = state.adjustments.find((a) => a.id === adjustmentId);
+    const contrato = processo ? state.contracts.find((c) => c.id === processo.contratoId) : undefined;
+    if (!processo || !contrato) return 'Reajuste não encontrado.';
+    if (!podeOperarContrato(contrato.id)) {
+      avisarAcessoRestrito();
+      return 'Acesso restrito.';
+    }
+    if (!aguardaFormalizacao(processo)) return 'A forma de formalização é escolhida uma vez, depois da aprovação do reajuste.';
+    if (!podeIniciarReajuste(contrato))
+      return `A formalização do reajuste começa com o contrato Vigente (situação atual: ${contrato.situacao}).`;
+    const timestamp = nowTimestamp();
+    const nome = nomeDaVersao(processo);
+    if (forma === 'Apostilamento') {
+      const identificacao = identificacaoDoProximoApostilamento(contrato);
+      const acao = `Formalização escolhida: Apostilamento · ${identificacao} (Aguardando apostilamento)`;
+      const registro = (prefixo: string): HistoryLog => ({
+        id: uid(prefixo),
+        data: timestamp,
+        usuario: currentUser.nome,
+        acao: prefixo === 'hc' ? `${nome}: formalização por apostilamento · ${identificacao} (Aguardando apostilamento)` : acao,
+        detalhe: `Documento aprovado: ${processo.modelo}, versão ${numeroDaVersao(processo)} (${processo.documentoGerado})`,
+      });
+      const apostilamento: Apostilamento = {
+        id: uid('apo'),
+        contratoId: contrato.id,
+        reajusteId: processo.id,
+        versaoDaProposta: numeroDaVersao(processo),
+        identificacao,
+        situacao: 'Aguardando apostilamento',
+        dataRegistro: REFERENCE_TODAY,
+        responsavel: currentUser.nome,
+        historico: [registro('hap')],
+      };
+      setState((prev) =>
+        comSituacaoRegistrada(prev, {
+          ...prev,
+          adjustments: prev.adjustments.map((a) =>
+            a.id === adjustmentId
+              ? { ...a, formalizacao: forma, apostilamentoId: apostilamento.id, historico: [registro('hr'), ...(a.historico || [])] }
+              : a
+          ),
+          contracts: prev.contracts.map((c) =>
+            c.id !== contrato.id
+              ? c
+              : {
+                  ...c,
+                  apostilamentos: [apostilamento, ...(c.apostilamentos || [])],
+                  historico: [registro('hc'), ...c.historico],
+                }
+          ),
+        }, contrato.id, `${identificacao} (${nome})`, timestamp)
+      );
+      notify({ type: 'success', title: 'Formalização por apostilamento', description: `${identificacao} · Aguardando apostilamento` });
+      return undefined;
+    }
     const identificacaoAditivo = identificacaoDoProximoAditivo(contrato);
     const seq = String(contrato.aditivos.length + 1).padStart(2, '0');
     const codigo = getContractDisplayCode(contrato);
@@ -3761,7 +4426,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       novoValor: processo.valorNovo,
       documentoVinculado: `${codigo}_TA_${seq}_Reajuste.pdf`,
       situacaoFormalizacao: 'Termo aditivo pendente',
-      encaminhamento: 'Aguardando decisão',
+      // D-123: o contrato de Suprimentos não passa por Contratos Pendentes; não há encaminhamento a decidir
+      encaminhamento: contratoDeSuprimentos(contrato) ? 'Não encaminhado' : 'Aguardando decisão',
       tipoDocumento: processo.modelo,
       documentoNegociacao: processo.documentoGerado,
       dataRegistro: REFERENCE_TODAY,
@@ -3773,7 +4439,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           id: uid('ha'),
           data: timestamp,
           usuario: currentUser.nome,
-          acao: 'Termo aditivo gerado pela aprovação do reajuste (Termo aditivo pendente) · aguardando decisão de encaminhamento',
+          acao: 'Termo aditivo escolhido para formalizar o reajuste aprovado (Termo aditivo pendente) · aguardando decisão de encaminhamento',
           detalhe: `${nome} · ${processo.modelo} aprovada (versão ${numeroDaVersao(processo)}): ${processo.documentoGerado}`,
         },
       ],
@@ -3783,8 +4449,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id: uid('hr'),
       data: timestamp,
       usuario: currentUser.nome,
-      acao: `Aprovado pelo cliente · ${identificacaoAditivo} aguardando decisão de encaminhamento`,
-      detalhe: nota?.trim() || undefined,
+      acao: `Formalização escolhida: Termo aditivo · ${identificacaoAditivo} aguardando decisão de encaminhamento`,
     };
     setState((prev) =>
       comSituacaoRegistrada(prev, {
@@ -3793,9 +4458,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           a.id === adjustmentId
             ? {
                 ...a,
-                situacao: 'Aprovado',
-                aprovacaoCliente: 'Aprovado',
-                dataDecisaoCliente: REFERENCE_TODAY,
+                formalizacao: forma,
                 aditivoId: aditivo.id,
                 historico: [registro, ...(a.historico || [])],
               }
@@ -3812,21 +4475,240 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     id: uid('hc'),
                     data: timestamp,
                     usuario: currentUser.nome,
-                    acao: `${nome}: aprovado pelo cliente · ${identificacaoAditivo} gerado`,
-                    detalhe: nota?.trim() || undefined,
+                    acao: `${nome}: formalização por termo aditivo · ${identificacaoAditivo} criado`,
                   },
                   ...c.historico,
                 ],
               }
         ),
-      }, contrato.id, `${nome} aprovado · ${identificacaoAditivo} gerado`, timestamp)
+      }, contrato.id, `${identificacaoAditivo} (${nome})`, timestamp)
     );
     notify({
       type: 'success',
-      title: 'Aprovação registrada',
+      title: 'Formalização por termo aditivo',
       description: `${identificacaoAditivo} aguardando a decisão de encaminhamento.`,
     });
+    return undefined;
   };
+
+  // ---------- D-130: apostilamento e encaminhamento aos departamentos ----------
+
+  // Aplica a mudança no apostilamento e registra a ação no histórico dele, do reajuste de origem e do contrato
+  const atualizarApostilamento = (
+    contrato: Contract,
+    apostilamento: Apostilamento,
+    { acao, detalhe }: { acao: string; detalhe?: string },
+    mudar: Partial<Apostilamento>,
+    outros: { contrato?: (c: Contract) => Contract; reajuste?: Partial<ContractAdjustment>; estado?: (prev: EstOSState) => Partial<EstOSState> } = {}
+  ) => {
+    const timestamp = nowTimestamp();
+    const registro = (prefixo: string): HistoryLog => ({
+      id: uid(prefixo),
+      data: timestamp,
+      usuario: currentUser.nome,
+      acao: prefixo === 'hap' ? acao : `${apostilamento.identificacao}: ${acao.charAt(0).toLowerCase()}${acao.slice(1)}`,
+      detalhe,
+    });
+    setState((prev) =>
+      comSituacaoRegistrada(prev, {
+        ...prev,
+        ...outros.estado?.(prev),
+        adjustments: prev.adjustments.map((a) =>
+          a.id === apostilamento.reajusteId ? { ...a, ...outros.reajuste, historico: [registro('hr'), ...(a.historico || [])] } : a
+        ),
+        contracts: prev.contracts.map((c) => {
+          if (c.id !== contrato.id) return c;
+          const atual = outros.contrato ? outros.contrato(c) : c;
+          return {
+            ...atual,
+            apostilamentos: (atual.apostilamentos || []).map((a) =>
+              a.id === apostilamento.id ? { ...a, ...mudar, historico: [registro('hap'), ...a.historico] } : a
+            ),
+            historico: [registro('hc'), ...atual.historico],
+          };
+        }),
+      }, contrato.id, `${apostilamento.identificacao}: ${acao}`, timestamp)
+    );
+  };
+
+  const buscarApostilamento = (contractId: string, apostilamentoId: string) => {
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    return { contrato, apostilamento: contrato?.apostilamentos?.find((a) => a.id === apostilamentoId) };
+  };
+
+  // Aguardando apostilamento → Atualização pendente: só com o documento do cliente, a data e o responsável
+  const confirmarRecebimentoDoApostilamento: EstOSContextValue['confirmarRecebimentoDoApostilamento'] = (
+    contractId,
+    apostilamentoId,
+    { anexos, dataRecebimento, responsavel }
+  ) => {
+    const { contrato, apostilamento } = buscarApostilamento(contractId, apostilamentoId);
+    if (!contrato || !apostilamento) return 'Apostilamento não encontrado.';
+    if (!podeOperarContrato(contractId)) {
+      avisarAcessoRestrito();
+      return 'Acesso restrito.';
+    }
+    if (apostilamento.situacao !== 'Aguardando apostilamento') return 'O recebimento deste apostilamento já foi confirmado.';
+    if (anexos.length === 0) return 'Anexe o apostilamento recebido do cliente.';
+    if (!hasValidDate(dataRecebimento)) return 'Informe a data de recebimento.';
+    if (!responsavel) return 'Informe o responsável pelo recebimento.';
+    const hora = nowTimestamp().slice(11);
+    const documentos = anexos.map(
+      (a): AttachmentFile => ({
+        ...a,
+        id: uid('ca'),
+        categoria: 'Apostilamento',
+        versao: 'v1.0',
+        dataUpload: REFERENCE_TODAY,
+        horaUpload: hora,
+        usuario: currentUser.nome,
+        observacao: `${apostilamento.identificacao} · recebido em ${formatDateBR(dataRecebimento)} por ${responsavel}`,
+        simuladoLocal: true,
+        apostilamentoId,
+      })
+    );
+    atualizarApostilamento(
+      contrato,
+      apostilamento,
+      {
+        acao: 'Recebimento confirmado: Aguardando apostilamento → Atualização pendente',
+        detalhe: `Recebido em ${formatDateBR(dataRecebimento)} por ${responsavel} · ${documentos.map((d) => d.nome).join(', ')}`,
+      },
+      { situacao: 'Atualização pendente', dataRecebimento, responsavelRecebimento: responsavel },
+      { contrato: (c) => ({ ...c, arquivos: [...documentos, ...c.arquivos] }) }
+    );
+    notify({
+      type: 'success',
+      title: 'Recebimento do apostilamento confirmado',
+      description: `${apostilamento.identificacao} · Atualização pendente: cadastre as alterações formalizadas.`,
+    });
+    return undefined;
+  };
+
+  // As alterações passam ao contrato, mas o apostilamento continua em Atualização pendente até o encaminhamento. Antes
+  // dele, o cadastro pode ser corrigido: o novo substitui o anterior, sem somar os dois.
+  const registrarAlteracoesDoApostilamento: EstOSContextValue['registrarAlteracoesDoApostilamento'] = (
+    contractId,
+    apostilamentoId,
+    dados
+  ) => {
+    const { contrato, apostilamento } = buscarApostilamento(contractId, apostilamentoId);
+    if (!contrato || !apostilamento) return 'Apostilamento não encontrado.';
+    if (!podeOperarContrato(contractId)) {
+      avisarAcessoRestrito();
+      return 'Acesso restrito.';
+    }
+    if (!podeCadastrarAlteracoes(apostilamento))
+      return 'As alterações são cadastradas depois do recebimento e antes do encaminhamento aos departamentos.';
+    const faltas = faltasDoApostilamento(dados);
+    const { percentual } = dados;
+    if (faltas.length > 0 || percentual === null) return `Preencha: ${faltas.join(', ')}.`;
+    const { alteracoes, anteriores } = aplicarApostilamento(contrato, apostilamento, { ...dados, percentual }, {
+      data: nowTimestamp(),
+      usuario: currentUser.nome,
+    });
+    const correcao = Boolean(apostilamento.alteracoes);
+    atualizarApostilamento(
+      contrato,
+      apostilamento,
+      {
+        acao: correcao ? 'Alterações contratuais corrigidas' : 'Alterações contratuais cadastradas',
+        detalhe: `Apostilamento nº ${alteracoes.numero}, de ${formatDateBR(alteracoes.dataDocumento)} · ${alteracoes.resumo}`,
+      },
+      { alteracoes },
+      {
+        contrato: (c) => aplicarApostilamento(c, apostilamento, { ...dados, percentual }, alteracoes).contrato,
+        reajuste: { dataAplicacao: alteracoes.dataInicioEfeitos, valoresAnteriores: anteriores },
+      }
+    );
+    notify({
+      type: 'success',
+      title: correcao ? 'Alterações corrigidas' : 'Alterações cadastradas',
+      description: `${apostilamento.identificacao} continua em Atualização pendente até o encaminhamento aos departamentos.`,
+    });
+    setInstrumentoEmEncaminhamento({ contratoId: contractId, forma: 'Apostilamento', id: apostilamentoId });
+    return undefined;
+  };
+
+  const enviarEncaminhamentoAosDepartamentos: EstOSContextValue['enviarEncaminhamentoAosDepartamentos'] = (dados) => {
+    const alvo = instrumentoEmEncaminhamento;
+    const contrato = alvo ? state.contracts.find((c) => c.id === alvo.contratoId) : undefined;
+    if (!alvo || !contrato) return { geral: 'Contrato não encontrado.' };
+    if (!podeOperarContrato(contrato.id)) {
+      avisarAcessoRestrito();
+      return { geral: 'Acesso restrito.' };
+    }
+    const instrumento = instrumentoParaEncaminhar(contrato, alvo, state.adjustments);
+    if (!instrumento) return { geral: 'Este encaminhamento já foi enviado ou ainda não está liberado.' };
+    const erros = errosDaComunicacao(dados);
+    if (erros) return erros;
+    const timestamp = nowTimestamp();
+    const { alteracoes: _resumo, ...doInstrumento } = instrumento;
+    const encaminhamento: EncaminhamentoAosDepartamentos = {
+      ...identificacaoDoContrato(contrato),
+      ...doInstrumento,
+      id: uid('enc'),
+      formalizacao: alvo.forma,
+      instrumentoId: alvo.id,
+      descricao: dados.descricao.trim(),
+      departamentos: dados.departamentos,
+      data: timestamp,
+      usuario: currentUser.nome,
+    };
+    const comComunicacao = (prev: EstOSState) => ({
+      encaminhamentos: [encaminhamento, ...prev.encaminhamentos],
+      notificacoes: [
+        ...dados.departamentos.map(
+          (departamento): NotificacaoDoDepartamento => ({
+            id: uid('not'),
+            encaminhamentoId: encaminhamento.id,
+            departamento,
+            data: timestamp,
+            lidaPor: [],
+          })
+        ),
+        ...prev.notificacoes,
+      ],
+    });
+    const destinatarios = `Departamentos notificados: ${dados.departamentos.join(', ')}`;
+    const { apostilamento } = buscarApostilamento(contrato.id, alvo.id);
+    if (alvo.forma === 'Apostilamento' && apostilamento) {
+      atualizarApostilamento(
+        contrato,
+        apostilamento,
+        { acao: 'Encaminhamento aos departamentos enviado: Atualização pendente → Concluído', detalhe: destinatarios },
+        { situacao: 'Concluído', dataConclusao: timestamp, concluidoPor: currentUser.nome },
+        { estado: comComunicacao }
+      );
+    } else {
+      // O termo aditivo continua Assinado; só recebe a comunicação no histórico
+      atualizarAditivo(
+        contrato.id,
+        alvo.id,
+        'Encaminhamento aos departamentos enviado',
+        destinatarios,
+        () => ({ informacoesAosDepartamentos: 'Enviadas' })
+      );
+      setState((prev) => ({ ...prev, ...comComunicacao(prev) }));
+    }
+    setInstrumentoEmEncaminhamento(null);
+    notify({
+      type: 'success',
+      title: 'Encaminhamento enviado',
+      description: `${encaminhamento.instrumento} · ${dados.departamentos.length} ${
+        dados.departamentos.length === 1 ? 'departamento notificado' : 'departamentos notificados'
+      }.`,
+    });
+    return undefined;
+  };
+
+  const marcarNotificacaoComoLida: EstOSContextValue['marcarNotificacaoComoLida'] = (notificacaoId) =>
+    setState((prev) => ({
+      ...prev,
+      notificacoes: prev.notificacoes.map((n) =>
+        n.id === notificacaoId && !n.lidaPor.includes(currentUser.id) ? { ...n, lidaPor: [...n.lidaPor, currentUser.id] } : n
+      ),
+    }));
 
   // Encaminhamento do termo aditivo para Contratos Pendentes: a decisão do termo do reajuste (D-101) e, para qualquer
   // termo não encaminhado, o encaminhamento posterior (D-112). Não muda etapa, responsável nem histórico anterior.
@@ -3838,7 +4720,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ) => {
     const contrato = state.contracts.find((c) => c.id === contractId);
     const aditivo = contrato?.aditivos.find((a) => a.id === addendumId);
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -3939,6 +4821,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? {
             ...a,
             situacaoFormalizacao: 'Assinado' as const,
+            informacoesAosDepartamentos: 'Pendente' as const,
             dataAssinatura,
             confirmadoPor: currentUser.nome,
             dataConfirmacao: timestamp,
@@ -4069,7 +4952,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // do contrato (o mesmo termo). Não inicia a análise: o termo fica em "Termo aditivo pendente", com o avanço liberado.
   // Registro antigo já em andamento sem responsável também é assumido, na etapa em que está.
   const assumirAditivo: EstOSContextValue['assumirAditivo'] = (contractId, addendumId) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -4103,6 +4986,11 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const validarPendencia = (dados: DadosDaPendenciaDoAditivo) =>
     !dados.descricao.trim() || !dados.categoria ? 'Informe a descrição e a categoria da pendência.' : undefined;
+  // D-134: a pendência do termo aditivo é do departamento que gere o contrato
+  const foraDaAreaDoContrato = (contractId: string, responsavel?: string) => {
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    return contrato && erroDoResponsavelInicial(responsavel?.trim() || undefined, departamentoGestor(contrato), SEED_USERS);
+  };
 
   const registrarPendenciaDoAditivo: EstOSContextValue['registrarPendenciaDoAditivo'] = (contractId, addendumId, dados) => {
     const { aditivo } = buscarAditivo(contractId, addendumId);
@@ -4111,7 +4999,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const interrompido = aditivo.situacaoFormalizacao === 'Informações pendentes';
     if (!interrompido && !ETAPAS_DO_ADITIVO_EM_PENDENTES.includes(aditivo.situacaoFormalizacao))
       return 'As pendências do termo aditivo são registradas de Em análise até Em análise do cliente.';
-    const erro = validarPendencia(dados);
+    const erro = validarPendencia(dados) ?? foraDaAreaDoContrato(contractId, dados.responsavel);
     if (erro) return erro;
     const pendencia: PendenciaDoAditivo = {
       id: uid('pa'),
@@ -4160,8 +5048,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? {
               ...p,
               descricao: dados.descricao.trim(),
-              categoria: dados.categoria,
-              responsavel: dados.responsavel?.trim() || undefined,
+              categoria: dados.categoria, // D-134: o responsável muda só pela gestão central
               observacoes: dados.observacoes?.trim() || undefined,
             }
           : p
@@ -4180,6 +5067,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const atual = aditivo?.pendencias?.find((p) => p.id === pendenciaId);
     if (!aditivo || !atual || atual.situacao === 'Resolvida' || aditivoFinalizado(aditivo)) return;
     if (!podeOperarContratos || aditivo.situacaoFormalizacao === 'Congelado') return;
+    const impede = impedeExecucao(chave('pendencias', pendenciaId)); // D-134
+    if (impede) return avisarSemPermissao(impede);
     const quando = nowTimestamp();
     // D-112: resolvida a última pendência aberta, o termo volta à etapa em que estava
     const volta =
@@ -4216,7 +5105,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ) => {
     const { contrato, aditivo } = buscarAditivo(contractId, addendumId);
     if (!contrato || !aditivo) return 'Termo aditivo não encontrado.';
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return 'Acesso restrito.';
     }
@@ -4300,7 +5189,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // D-112: congelar interrompe o termo na etapa em que está; retomar devolve à mesma etapa
   const congelarAditivo: EstOSContextValue['congelarAditivo'] = (contractId, addendumId, justificativa) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return 'Acesso restrito.';
     }
@@ -4331,7 +5220,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const retomarAditivo: EstOSContextValue['retomarAditivo'] = (contractId, addendumId) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return;
     }
@@ -4349,7 +5238,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // D-112: cancelamento, final e com justificativa, em qualquer etapa antes de Assinado. O termo, os documentos e o
   // histórico ficam preservados. Sem outro termo da continuidade em aberto, o contrato volta a ficar sem decisão.
   const cancelarAditivo: EstOSContextValue['cancelarAditivo'] = (contractId, addendumId, justificativa) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return 'Acesso restrito.';
     }
@@ -4395,7 +5284,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     dataAssinatura,
     dataAplicacao
   ) => {
-    if (!podeOperarContratos) {
+    if (!podeOperarContrato(contractId)) {
       avisarAcessoRestrito();
       return 'Acesso restrito.';
     }
@@ -4406,10 +5295,14 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const documento = documentoAssinadoDoAditivo(contrato, aditivo.id);
     const problema = problemaNoDocumentoAssinado(contrato, aditivo);
     if (!documento || problema) return problema;
+    // D-130: concluído o termo, abre o formulário de encaminhamento das informações aos departamentos
+    const abrirEncaminhamento = () =>
+      setInstrumentoEmEncaminhamento({ contratoId: contractId, forma: 'Termo aditivo', id: addendumId });
     if (aditivo.reajusteId) {
       if (!dataAssinatura || !dataAplicacao)
         return 'Informe a data da assinatura e a data efetiva de aplicação dos novos valores.';
       registrarAssinaturaDoReajuste(aditivo.reajusteId, dataAssinatura, dataAplicacao);
+      abrirEncaminhamento();
       return undefined;
     }
     if (!dataAssinatura) return 'Informe a data da assinatura.';
@@ -4420,66 +5313,325 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       `Documento: ${documento.nome} (${documento.versao}) · Assinado em ${formatDateBR(dataAssinatura)}`,
       { dataAssinatura }
     );
+    abrirEncaminhamento();
     return undefined;
   };
 
-  const startClosureProcess = (contractId: string, motivo: string) => {
-    setState((prev) => {
-      const activeTemplateItems = prev.checklistTemplate.filter((t) => t.ativo);
-      const depois: EstOSState = {
-        ...prev,
-        contracts: prev.contracts.map((c) => {
-          if (c.id !== contractId) return c;
-          if (c.processoEncerramento) {
-            return {
-              ...c,
-              situacao: 'Em encerramento',
-              decisaoContinuidade: 'Encerramento',
-            };
-          }
-          const itens: ContractClosureChecklistItem[] = activeTemplateItems.map((tpl) => ({
-            id: uid('chk'),
-            templateItemId: tpl.id,
-            descricao: tpl.descricao,
-            obrigatorio: tpl.obrigatorio,
-            responsavel: tpl.departamentoSugerido === 'Jurídico' ? c.responsavelJuridico : tpl.departamentoSugerido,
-            situacao: 'Pendente',
-          }));
+  // ---------- D-132: Planejamento de Encerramento ----------
 
-          return {
-            ...c,
-            situacao: 'Em encerramento',
-            decisaoContinuidade: 'Encerramento',
-            decisaoContinuidadeNota: motivo,
-            processoEncerramento: {
-              iniciadoEm: REFERENCE_TODAY,
-              iniciadoPor: currentUser.nome,
-              motivo,
-              itens,
-              documentosBaixadosIds: [],
-            },
-            historico: [
-              {
-                id: uid('hc'),
-                data: nowTimestamp(),
-                usuario: currentUser.nome,
-                acao: 'Processo formal de encerramento iniciado',
-                detalhe: `Checklist gerado com ${itens.length} verificações (${itens.filter((i) => i.obrigatorio).length} obrigatórias).`,
-              },
-              ...c.historico,
-            ],
-          };
-        }),
-      };
-      return comSituacaoRegistrada(prev, depois, contractId, 'Processo de encerramento iniciado', nowTimestamp());
-    });
+  const autorDoEncerramento = () => ({ usuario: currentUser.nome, data: agoraLocal(), novoId: uid });
 
-    notify({
-      type: 'warning',
-      title: 'Processo de encerramento iniciado',
-      description: 'O contrato não é encerrado automaticamente; conclua os itens obrigatórios do checklist.',
+  /** Eventos do encerramento no histórico do contrato, na ordem em que aconteceram (o mais recente no topo). */
+  const registrosDoEncerramento = (registros: RegistroDoEncerramento[]): HistoryLog[] =>
+    registros
+      .map((r): HistoryLog => ({ id: uid('hc'), data: agoraLocal(), usuario: currentUser.nome, encerramento: true, ...r }))
+      .reverse();
+
+  /** Contrato com planejamento e quem o gere: a área que gere o contrato, como nas outras ações dele. */
+  const planejamentoDoGestor = (contractId: string) => {
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    const planejamento = contrato && planejamentoAtivo(contrato);
+    if (!planejamento) return undefined;
+    if (!podeOperarContrato(contractId)) {
+      avisarAcessoRestrito();
+      return undefined;
+    }
+    return { contrato, planejamento };
+  };
+
+  const gravarPlanejamento = (
+    contractId: string,
+    mudar: (p: PlanejamentoDeEncerramento) => PlanejamentoDeEncerramento,
+    registros: RegistroDoEncerramento[]
+  ) => {
+    const eventos = registrosDoEncerramento(registros);
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) =>
+        c.id === contractId && c.planejamentoEncerramento
+          ? { ...c, planejamentoEncerramento: mudar(c.planejamentoEncerramento), historico: [...eventos, ...c.historico] }
+          : c
+      ),
+    }));
+  };
+
+  const trocarObrigacao = (o: ObrigacaoDeEncerramento) => (p: PlanejamentoDeEncerramento): PlanejamentoDeEncerramento => ({
+    ...p,
+    obrigacoes: p.obrigacoes.map((x) => (x.id === o.id ? o : x)),
+  });
+
+  const abrirPlanejamento = (contractId: string, registroId?: string) => {
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    if (!contrato || !podeOperarContrato(contractId)) return avisarAcessoRestrito();
+    navigateTo(secaoDoContrato(contrato), {
+      selectedContractId: contractId,
+      planejamentoAberto: true,
+      contractsTab: contrato.tipoParte,
+      registroEmFoco: registroId,
     });
   };
+
+  // Decisão "Encerrar contrato": o contrato passa a Planejamento de encerramento e o checklist ainda não existe. Num
+  // contrato que saiu do planejamento pelo cadastro, retoma as obrigações que já tinha.
+  const iniciarPlanejamentoDeEncerramento: EstOSContextValue['iniciarPlanejamentoDeEncerramento'] = (contractId, motivo) => {
+    const texto = motivo.trim();
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    if (!podeOperarContrato(contractId)) {
+      avisarAcessoRestrito();
+      return false;
+    }
+    if (!texto || !contrato || contratoFinalizado(contrato) || contrato.processoEncerramento) return false;
+    const { usuario, data } = autorDoEncerramento();
+    const anterior = contrato.planejamentoEncerramento;
+    const eventos = registrosDoEncerramento([
+      { acao: `Planejamento de encerramento ${anterior ? 'retomado' : 'iniciado'}`, detalhe: `Motivo: ${texto}` },
+    ]);
+    setState((prev) =>
+      comSituacaoRegistrada(
+        prev,
+        {
+          ...prev,
+          contracts: prev.contracts.map((c) =>
+            c.id === contractId
+              ? {
+                  ...c,
+                  situacao: 'Planejamento de encerramento',
+                  decisaoContinuidade: 'Encerramento',
+                  decisaoContinuidadeNota: texto,
+                  planejamentoEncerramento: anterior
+                    ? { ...anterior, motivo: texto }
+                    : { iniciadoEm: data, iniciadoPor: usuario, motivo: texto, obrigacoes: [] },
+                  historico: [...eventos, ...c.historico],
+                }
+              : c
+          ),
+        },
+        contractId,
+        'Planejamento de encerramento',
+        nowTimestamp()
+      )
+    );
+    notify({
+      type: 'info',
+      title: 'Planejamento de encerramento iniciado',
+      description: 'O contrato não está encerrado. Cadastre as obrigações dos departamentos; o checklist vem depois delas.',
+    });
+    return true;
+  };
+
+  const salvarObrigacaoDeEncerramento: EstOSContextValue['salvarObrigacaoDeEncerramento'] = (
+    contractId,
+    dados,
+    referencias,
+    obrigacaoId
+  ) => {
+    const alvo = planejamentoDoGestor(contractId);
+    if (!alvo) return { geral: 'Planejamento não encontrado.' };
+    if (alvo.planejamento.checklistIniciadoEm) return { geral: 'O checklist já foi iniciado: as obrigações não mudam mais.' };
+    const foraDoDepartamento = erroDoResponsavelInicial(dados.responsavel, dados.departamento, SEED_USERS);
+    const erros = errosDaObrigacao(dados) ?? (!obrigacaoId && foraDoDepartamento ? { responsavel: foraDoDepartamento } : undefined);
+    if (erros) return erros;
+    if (!obrigacaoId) {
+      const { obrigacao, registros } = novaObrigacao(dados, referencias, autorDoEncerramento());
+      gravarPlanejamento(contractId, (p) => ({ ...p, obrigacoes: [...p.obrigacoes, obrigacao] }), registros);
+      notify({ type: 'success', title: 'Obrigação cadastrada', description: `${obrigacao.titulo} · falta encaminhar para ${obrigacao.departamento}.` });
+      return undefined;
+    }
+    const atual = alvo.planejamento.obrigacoes.find((o) => o.id === obrigacaoId);
+    if (!atual || obrigacaoResolvida(atual)) return { geral: 'Esta obrigação já foi encerrada.' };
+    // D-134: encaminhada, a obrigação é uma atividade do departamento, e o responsável muda só pela gestão central
+    if (!atual.encaminhadaEm && foraDoDepartamento) return { responsavel: foraDoDepartamento };
+    const novosDados = atual.encaminhadaEm ? { ...dados, departamento: atual.departamento, responsavel: atual.responsavel } : dados;
+    const mudanca = editarObrigacao(atual, novosDados, referencias, autorDoEncerramento());
+    if (!mudanca) return { geral: 'Nenhuma alteração nos dados da obrigação.' };
+    gravarPlanejamento(contractId, trocarObrigacao(mudanca.obrigacao), mudanca.registros);
+    notify({ type: 'success', title: 'Obrigação alterada', description: mudanca.obrigacao.titulo });
+    return undefined;
+  };
+
+  // Cada obrigação segue sozinha para o departamento dela; a atribuição gera o aviso do responsável (D-133)
+  const encaminharObrigacoesDeEncerramento = (contractId: string) => {
+    const alvo = planejamentoDoGestor(contractId);
+    const pendentes = alvo ? obrigacoesAEncaminhar(alvo.planejamento) : [];
+    if (pendentes.length === 0) return;
+    const encaminhadas = new Map(pendentes.map((o) => [o.id, encaminharObrigacao(o, autorDoEncerramento())]));
+    gravarPlanejamento(
+      contractId,
+      (p) => ({ ...p, obrigacoes: p.obrigacoes.map((o) => encaminhadas.get(o.id) ?? o) }),
+      pendentes.map((o) => ({
+        acao: `Obrigação de encerramento encaminhada para ${o.departamento}`,
+        detalhe: `${o.titulo} · responsável: ${rotuloDoResponsavel(o.responsavel)} · prazo ${formatDateBR(o.prazo)}`,
+      }))
+    );
+    const pessoas = [...new Set(pendentes.map((o) => o.responsavel).filter(Boolean))].join(', ');
+    const departamentos = [...new Set(pendentes.filter((o) => !o.responsavel).map((o) => o.departamento))].join(', ');
+    notify({
+      type: 'success',
+      title: pendentes.length === 1 ? 'Obrigação encaminhada' : `${pendentes.length} obrigações encaminhadas`,
+      description: [
+        pessoas && `Já estão em Minhas Atividades de: ${pessoas}.`,
+        departamentos && `Sem responsável, para o departamento: ${departamentos}.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    });
+  };
+
+  const movimentarObrigacaoDeEncerramento: EstOSContextValue['movimentarObrigacaoDeEncerramento'] = (
+    contractId,
+    obrigacaoId,
+    acao
+  ) => {
+    const obrigacao = state.contracts
+      .find((c) => c.id === contractId)
+      ?.planejamentoEncerramento?.obrigacoes.find((o) => o.id === obrigacaoId);
+    if (!obrigacao) return 'Obrigação não encontrada.';
+    const resultado = movimentarObrigacao(obrigacao, acao, autorDoEncerramento(), {
+      gestor: podeOperarContrato(contractId),
+      executor: Boolean(atribuicaoDe(chave('encerramento', obrigacaoId))?.podeExecutar), // D-134
+    });
+    if ('erro' in resultado) return resultado.erro;
+    gravarPlanejamento(contractId, trocarObrigacao(resultado.obrigacao), resultado.registros);
+    notify({ type: 'success', title: resultado.registros[0].acao, description: obrigacao.titulo });
+    return undefined;
+  };
+
+  // O checklist parametrizado é o mesmo de antes; só o momento em que ele é criado mudou
+  const iniciarChecklistDeEncerramento: EstOSContextValue['iniciarChecklistDeEncerramento'] = (contractId, justificativa) => {
+    const alvo = planejamentoDoGestor(contractId);
+    if (!alvo) return 'Planejamento não encontrado.';
+    const { contrato, planejamento } = alvo;
+    if (contrato.processoEncerramento) return 'O checklist deste contrato já foi iniciado.';
+    const impedem = obrigacoesQueImpedem(planejamento);
+    if (impedem.length > 0) {
+      return `Faltam obrigações obrigatórias: ${impedem.map((o) => `${o.titulo} (${o.departamento})`).join(', ')}.`;
+    }
+    const semObrigacoes = planejamento.obrigacoes.length === 0;
+    const texto = justificativa?.trim();
+    if (semObrigacoes && !texto) return 'Informe por que nenhum departamento precisa atuar neste encerramento.';
+    const { usuario, data } = autorDoEncerramento();
+    const itens: ContractClosureChecklistItem[] = state.checklistTemplate
+      .filter((t) => t.ativo)
+      .map((tpl) => ({
+        id: uid('chk'),
+        templateItemId: tpl.id,
+        descricao: tpl.descricao,
+        obrigatorio: tpl.obrigatorio,
+        responsavel:
+          tpl.departamentoSugerido === 'Jurídico' && contrato.responsavelJuridico ? contrato.responsavelJuridico : tpl.departamentoSugerido,
+        situacao: 'Pendente',
+      }));
+    const emAberto = planejamento.obrigacoes.filter((o) => !obrigacaoResolvida(o)).length;
+    const eventos = registrosDoEncerramento([
+      {
+        acao: 'Checklist de encerramento iniciado',
+        detalhe: [
+          `${itens.length} verificações, ${itens.filter((i) => i.obrigatorio).length} obrigatórias`,
+          semObrigacoes && `sem obrigações no planejamento. Justificativa: ${texto}`,
+          emAberto > 0 && `${emAberto} ${emAberto === 1 ? 'obrigação não obrigatória continua' : 'obrigações não obrigatórias continuam'} em aberto`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      },
+    ]);
+    setState((prev) =>
+      comSituacaoRegistrada(
+        prev,
+        {
+          ...prev,
+          contracts: prev.contracts.map((c) =>
+            c.id === contractId && c.planejamentoEncerramento
+              ? {
+                  ...c,
+                  situacao: 'Em encerramento',
+                  decisaoContinuidade: 'Encerramento',
+                  planejamentoEncerramento: {
+                    ...c.planejamentoEncerramento,
+                    checklistIniciadoEm: data,
+                    checklistIniciadoPor: usuario,
+                    justificativaSemObrigacoes: semObrigacoes ? texto : undefined,
+                  },
+                  processoEncerramento: {
+                    iniciadoEm: REFERENCE_TODAY,
+                    iniciadoPor: usuario,
+                    motivo: c.planejamentoEncerramento.motivo,
+                    itens,
+                    documentosBaixadosIds: [],
+                  },
+                  historico: [...eventos, ...c.historico],
+                }
+              : c
+          ),
+        },
+        contractId,
+        'Checklist de encerramento iniciado',
+        nowTimestamp()
+      )
+    );
+    notify({
+      type: 'warning',
+      title: 'Encerramento em andamento',
+      description: 'O contrato não é encerrado automaticamente; conclua os itens obrigatórios do checklist.',
+    });
+    return undefined;
+  };
+
+  // ---------- D-133: Minhas Atividades ----------
+
+  // Só as atividades da própria pessoa, lidas do registro original, inclusive as de contratos que ela não abre
+  const registroDaAtividade: EstOSContextValue['registroDaAtividade'] = (chave) => {
+    const atividade = minhasAtividades.find((a) => a.chave === chave);
+    if (!atividade) return undefined;
+    const contrato = state.contracts.find((c) => c.id === atividade.contratoId);
+    const { registroId } = atividade;
+    return {
+      atividade,
+      contrato,
+      obrigacao: state.obligations.find((o) => o.id === registroId),
+      pendencia: contrato?.pendenciasComercial?.find((p) => p.id === registroId),
+      encerramento: contrato?.planejamentoEncerramento?.obrigacoes.find((o) => o.id === registroId),
+    };
+  };
+
+  // D-137: abre o registro de origem, na etapa e no item da atividade. Quem não tem acesso a essa tela vê a atividade em
+  // janela, por cima da central, como antes.
+  const abrirRegistroDaAtividade = (chave: string) => {
+    const destino = minhasAtividades.find((x) => x.chave === chave)?.destino;
+    if (!destino) return;
+    // D-138: Solicitações é de todos os departamentos, com ou sem módulo
+    if (destino.tela === 'solicitacao') return navigateTo('solicitacoes', { selectedSolicitacaoId: destino.id });
+    const semAcesso = soMinhasAtividades || ('contratoId' in destino && !podeOperarContrato(destino.contratoId));
+    if (semAcesso) return navigateTo('minhas-atividades', { selectedAtividadeId: chave });
+    switch (destino.tela) {
+      case 'contrato':
+        return openContract(destino.contratoId, destino.aba, destino.aditivoId, destino.registroId);
+      case 'planejamento':
+        return abrirPlanejamento(destino.contratoId, destino.registroId);
+      case 'cliente':
+        return navigateTo('crm-clientes', { selectedClientId: destino.clienteId, registroEmFoco: destino.registroId });
+      case 'demanda':
+        return openDemanda(destino.id);
+      case 'proposta':
+        return openProposal(destino.id);
+      case 'atividade':
+        return navigateTo('crm-atividades', { selectedAtividadeId: destino.id });
+    }
+  };
+
+  // Abre a execução na funcionalidade de origem. A da obrigação e a da pendência são janelas, por cima da central; a da
+  // atividade comercial é a janela de CRM › Atividades. As demais são tratadas no próprio registro.
+  const abrirAtividade = (chave: string) => {
+    const a = minhasAtividades.find((x) => x.chave === chave);
+    if (!a) return;
+    if (atividadeExecutavel(a) && a.categoria !== 'comerciais') navigateTo('minhas-atividades', { selectedAtividadeId: chave });
+    else abrirRegistroDaAtividade(chave);
+  };
+
+  const marcarAvisoComoLido = (avisoId: string) =>
+    setState((prev) => ({
+      ...prev,
+      avisosDeAtividade: prev.avisosDeAtividade.map((a) => (a.id === avisoId ? { ...a, lido: true } : a)),
+    }));
 
   const updateClosureItem = (
     contractId: string,
@@ -4585,6 +5737,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               usuario: currentUser.nome,
               acao: 'Contrato formalmente ENCERRADO',
               detalhe: decisaoRegistrada,
+              encerramento: true as const,
             },
             ...c.historico,
           ],
@@ -4642,11 +5795,16 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Caminho único das movimentações: confere a permissão e a demanda, aplica a mudança (que sempre acrescenta um
   // evento ao histórico) e grava só a própria demanda.
+  // D-123: `noContrato` leva o mesmo fato ao histórico do contrato de Suprimentos que originou a demanda. D-124: a decisão da
+  // minuta também muda a situação do contrato que aguardava por ela e, aprovada, conclui a obrigação. As demandas das outras
+  // rodadas nunca são tocadas.
   const movimentarDemanda = (
     demandaId: string,
     mudar: (d: DemandaJuridica) => DemandaJuridica,
     aviso: string,
-    permitido: (d: DemandaJuridica) => boolean = (d) => !demandaEncerrada(d)
+    permitido: (d: DemandaJuridica) => boolean = (d) => !demandaEncerrada(d),
+    noContrato?: (d: DemandaJuridica) => { acao: string; detalhe?: string },
+    execucao = true // D-134: só quem responde pela demanda a executa; os dados do cadastro continuam abertos ao Jurídico
   ): boolean => {
     if (!podeOperarDemandas) {
       avisarDemandaRestrita();
@@ -4662,15 +5820,55 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       return false;
     }
+    const impede = execucao ? impedeExecucao(chave('demandas', demandaId)) : undefined;
+    if (impede) {
+      avisarSemPermissao(impede);
+      return false;
+    }
     const nova = mudar(atual);
     if (nova === atual) {
       notify({ type: 'info', title: 'Nenhuma alteração', description: `Os dados de ${atual.codigo} continuam os mesmos.` });
       return true;
     }
-    setState((prev) => ({ ...prev, demandas: prev.demandas.map((d) => (d.id === demandaId ? nova : d)) }));
+    const validacao = nova.validacao;
+    const evento = validacao && noContrato?.(nova);
+    const decisao = atual.validacao?.resultado ? undefined : validacao?.resultado;
+    setState((prev) => ({
+      ...prev,
+      demandas: prev.demandas.map((d) => (d.id === demandaId ? nova : d)),
+      ...(evento
+        ? {
+            contracts: prev.contracts.map((c) =>
+              c.id === nova.contratoId
+                ? {
+                    ...c,
+                    ...(decisao && c.situacao === 'Aguardando aprovação'
+                      ? {
+                          situacao: EFEITO_DA_DECISAO[decisao].contrato,
+                          cadastroComplementar: complementarNaMudanca(c, EFEITO_DA_DECISAO[decisao].contrato),
+                        }
+                      : {}),
+                    historico: [{ id: uid('hc'), data: agoraLocal(), usuario: currentUser.nome, ...evento }, ...c.historico],
+                  }
+                : c
+            ),
+          }
+        : {}),
+      ...(decisao === 'Aprovada' && validacao
+        ? {
+            obligations: prev.obligations.map((o) =>
+              o.id === validacao.obrigacaoId
+                ? { ...o, situacao: 'Concluída' as const, dataConclusao: validacao.decididaEm?.slice(0, 10) }
+                : o
+            ),
+          }
+        : {}),
+    }));
     notify({ type: 'success', title: aviso, description: `${nova.codigo} · ${nova.assunto}` });
     return true;
   };
+
+  const contratoDaValidacao = (d: DemandaJuridica) => state.contracts.find((c) => c.id === d.contratoId);
 
   const cadastrarDemanda: EstOSContextValue['cadastrarDemanda'] = (dados, arquivos) => {
     if (!podeOperarDemandas) {
@@ -4679,6 +5877,7 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const autor = autorDaDemanda();
     if (Object.keys(errosDaDemanda(dados, autor.data)).length > 0) return null;
+    if (erroDoResponsavelInicial(dados.responsavel, 'Jurídico', SEED_USERS)) return null;
     const codigo = generateUniqueSequenceCode(
       `DJ-${autor.data.slice(0, 4)}`,
       state.demandas.map((d) => d.codigo),
@@ -4692,16 +5891,25 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const editarDemanda: EstOSContextValue['editarDemanda'] = (demandaId, dados) => {
     const autor = autorDaDemanda();
-    if (Object.keys(errosDaDemanda(dados, autor.data)).length > 0) return false;
-    return movimentarDemanda(demandaId, (d) => editarDados(d, dados, state.contracts, autor), 'Demanda atualizada');
+    const atual = state.demandas.find((d) => d.id === demandaId);
+    if (!atual || Object.keys(errosDaEdicao(atual, dados, autor.data)).length > 0) return false;
+    return movimentarDemanda(
+      demandaId,
+      (d) => editarDados(d, dadosEditaveis(d, dados), state.contracts, autor),
+      'Demanda atualizada',
+      undefined,
+      undefined,
+      false
+    );
   };
 
   const iniciarTratativaDaDemanda: EstOSContextValue['iniciarTratativaDaDemanda'] = (demandaId) => {
     movimentarDemanda(
       demandaId,
       (d) => mudarSituacao(d, 'Em análise', '', autorDaDemanda()),
-      'Tratativa iniciada',
-      (d) => podePassarPara(d, 'Em análise')
+      state.demandas.find((d) => d.id === demandaId)?.validacao ? 'Análise iniciada' : 'Tratativa iniciada',
+      (d) => podePassarPara(d, 'Em análise'),
+      (d) => ({ acao: 'Análise da minuta iniciada pelo Jurídico', detalhe: `${d.codigo} · Responsável: ${d.responsavel}` })
     );
   };
 
@@ -4714,21 +5922,9 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const atribuirDemanda: EstOSContextValue['atribuirDemanda'] = (demandaId, responsavel, motivo) => {
-    movimentarDemanda(
-      demandaId,
-      (d) => trocarResponsavel(d, responsavel, motivo, autorDaDemanda()),
-      `Demanda atribuída a ${responsavel}`,
-      (d) =>
-        !demandaEncerrada(d) &&
-        d.responsavel !== responsavel &&
-        SEED_USERS.some((u) => u.nome === responsavel && u.area === 'Jurídico')
-    );
-  };
-
-  const registrarNaDemanda: EstOSContextValue['registrarNaDemanda'] = (demandaId, tipo, texto) => {
-    if (!texto.trim()) return;
-    movimentarDemanda(demandaId, (d) => registrarAcompanhamento(d, tipo, texto, autorDaDemanda()), 'Registro incluído no histórico');
+  const registrarTratativaNaDemanda: EstOSContextValue['registrarTratativaNaDemanda'] = (demandaId, titulo, descricao) => {
+    if (!titulo.trim() || !descricao.trim()) return false;
+    return movimentarDemanda(demandaId, (d) => registrarTratativa(d, titulo, descricao, autorDaDemanda()), 'Tratativa registrada');
   };
 
   const anexarNaDemanda: EstOSContextValue['anexarNaDemanda'] = (demandaId, arquivo) => {
@@ -4746,21 +5942,323 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
+  // D-124: cada encaminhamento gera uma demanda para a versão enviada e muda o contrato para "Aguardando aprovação". A
+  // obrigação de validação é uma só por contrato: criada no primeiro envio, passa à demanda da rodada mais recente. As
+  // demandas anteriores não mudam. Os demais arquivos do contrato seguem com a minuta.
+  // D-128: a unidade operacional é obrigatória, e os documentos anexados aqui entram também em Arquivos do contrato.
+  const encaminharMinuta: EstOSContextValue['encaminharMinuta'] = (contractId, dados) => {
+    const contrato = state.contracts.find((c) => c.id === contractId);
+    if (!contrato) return false;
+    if (!podeOperarSuprimentos || !podeOperarContrato(contractId)) {
+      avisarAcessoRestrito();
+      return false;
+    }
+    if (
+      !podeEncaminhar(contrato) ||
+      !UNIDADES_OPERACIONAIS.includes(dados.unidade) ||
+      !PRIORIDADES_DO_ENCAMINHAMENTO.includes(dados.prioridade) ||
+      dados.documentos.some(ehMinuta) ||
+      erroDoPrazo(dados.prazo) ||
+      !minutasParaEncaminhar(contrato, state.demandas).some((a) => a.id === dados.minutaId)
+    )
+      return false;
+
+    const autor = autorDaDemanda();
+    const [anterior] = validacoesDoContrato(state.demandas, contractId);
+    const obrigacao = state.obligations.find((o) => o.id === anterior?.validacao.obrigacaoId);
+    const obrigacaoId = obrigacao?.id ?? uid('obr');
+    const comDocumentos: Contract = { ...contrato, arquivos: [...dados.documentos, ...contrato.arquivos] };
+    const envio = { prioridade: dados.prioridade, prazo: dados.prazo, unidade: dados.unidade };
+    const validacao = {
+      rodada: (anterior?.validacao.rodada ?? 0) + 1,
+      obrigacaoId,
+      minutaId: dados.minutaId,
+      complementaresIds: comDocumentos.arquivos.filter((a) => !ehMinuta(a)).map((a) => a.id),
+      observacoes: dados.observacoes.trim() || undefined,
+      observacoesComplementares: dados.observacoesComplementares.trim() || undefined,
+    };
+    const demanda = novaDemandaDeValidacao(
+      comDocumentos,
+      validacao,
+      envio,
+      generateUniqueSequenceCode(`DJ-${autor.data.slice(0, 4)}`, state.demandas.map((d) => d.codigo), 4),
+      currentUser,
+      autor
+    );
+    const minuta = nomeDaMinuta(validacao, contrato);
+    const daValidacao = {
+      responsavel: RESPONSAVEL_A_DEFINIR,
+      prazo: dados.prazo,
+      situacao: 'Em andamento' as const,
+      dataConclusao: undefined,
+      demandaId: demanda.id,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      contracts: prev.contracts.map((c) =>
+        c.id === contractId
+          ? {
+              ...c,
+              situacao: 'Aguardando aprovação' as const,
+              arquivos: [...dados.documentos, ...c.arquivos],
+              historico: [
+                {
+                  id: uid('hc'),
+                  data: autor.data,
+                  usuario: currentUser.nome,
+                  acao: `${minuta} encaminhada ao Jurídico`,
+                  detalhe: linhaDoHistorico(
+                    `Demanda ${demanda.codigo}`,
+                    `Rodada ${validacao.rodada}`,
+                    detalheDoEncaminhamento(validacao, envio, comDocumentos),
+                    mudancaDeSituacao(contrato.situacao, 'Aguardando aprovação')
+                  ),
+                },
+                ...dados.documentos.map(registroDoArquivo),
+                ...c.historico,
+              ],
+            }
+          : c
+      ),
+      obligations: obrigacao
+        ? prev.obligations.map((o) => (o.id === obrigacaoId ? { ...o, ...daValidacao } : o))
+        : [
+            {
+              id: obrigacaoId,
+              contratoId: contractId,
+              descricao: OBRIGACAO_DE_VALIDACAO,
+              departamento: 'Jurídico' as const,
+              periodicidade: 'Única' as const,
+              exigeDocumento: false,
+              ...daValidacao,
+            },
+            ...prev.obligations,
+          ],
+      demandas: [demanda, ...prev.demandas],
+    }));
+    notify({ type: 'success', title: 'Minuta encaminhada ao Jurídico', description: `${minuta} · demanda ${demanda.codigo}` });
+    return true;
+  };
+
+  const decidirValidacaoDaMinuta: EstOSContextValue['decidirValidacaoDaMinuta'] = (demandaId, dados) => {
+    if (!dados.justificativa.trim()) return false;
+    return movimentarDemanda(
+      demandaId,
+      (d) => decidirMinuta(d, contratoDaValidacao(d), dados, autorDaDemanda()),
+      dados.resultado === 'Aprovada' ? 'Minuta aprovada' : 'Minuta reprovada',
+      podeDecidir,
+      (d) => {
+        const contrato = contratoDaValidacao(d);
+        const v = d.validacao!;
+        return {
+          acao: `${nomeDaMinuta(v, contrato)} ${dados.resultado.toLowerCase()} pelo Jurídico`,
+          detalhe: linhaDoHistorico(
+            `Demanda ${d.codigo}`,
+            detalheDaDecisao(v, d.arquivos.filter((a) => v.documentosIds?.includes(a.id))),
+            contrato?.situacao === 'Aguardando aprovação' &&
+              mudancaDeSituacao(contrato.situacao, EFEITO_DA_DECISAO[dados.resultado].contrato)
+          ),
+        };
+      }
+    );
+  };
+
   const cancelarDemanda: EstOSContextValue['cancelarDemanda'] = (demandaId, motivo) => {
     if (!motivo.trim()) return;
     movimentarDemanda(demandaId, (d) => mudarSituacao(d, 'Cancelada', motivo, autorDaDemanda()), 'Demanda cancelada');
+  };
+
+  // ---------- D-138: Solicitações ----------
+
+  const cadastrarSolicitacao: EstOSContextValue['cadastrarSolicitacao'] = (templateId, dados) => {
+    const template = state.templates.find((t) => t.id === templateId && t.ativo && t.departamento !== currentUser.area);
+    if (!template || Object.keys(errosDaSolicitacao(template, dados)).length > 0) return null;
+    const autor = autorDaDemanda();
+    const codigo = generateUniqueSequenceCode(
+      `SOL-${autor.data.slice(0, 4)}`,
+      state.solicitacoes.map((s) => s.codigo),
+      4
+    );
+    // O registro na tela de controle do destinatário nasce no mesmo passo, já vinculado
+    const { solicitacao, gravar } = registrarNoDepartamento(
+      novaSolicitacao(template, dados, codigo, currentUser, autor),
+      state,
+      generateUniqueSequenceCode,
+      autor
+    );
+    setState((prev) => ({ ...prev, ...gravar(prev), solicitacoes: [solicitacao, ...prev.solicitacoes] }));
+    notify({ type: 'success', title: `Solicitação enviada: ${template.departamento}`, description: `${codigo} · ${solicitacao.assunto}` });
+    return solicitacao.id;
+  };
+
+  type AvisoDaSolicitacao = Pick<AvisoDeAtividade, 'atividade' | 'responsavel' | 'tipo'>;
+
+  // Aviso no sino de quem precisa agir. Um por atividade e pessoa, como na D-134
+  const comAviso = (avisos: AvisoDeAtividade[], aviso: AvisoDaSolicitacao | undefined, usuario: string, data: string): AvisoDeAtividade[] =>
+    aviso
+      ? [
+          { ...aviso, id: uid('av'), usuario, data, lido: false },
+          ...avisos.filter((a) => a.atividade !== aviso.atividade || a.responsavel !== aviso.responsavel),
+        ]
+      : avisos;
+
+  /** Para quem atende a solicitação. Sem responsável, o departamento a encontra na própria tela. */
+  const avisoAoResponsavel = ({ andamento }: SolicitacaoAcompanhada, tipo: AvisoDeAtividade['tipo']): AvisoDaSolicitacao | undefined =>
+    andamento?.responsavel ? { atividade: andamento.atividade, responsavel: andamento.responsavel, tipo } : undefined;
+
+  /** A solicitação da própria pessoa, se ainda estiver aberta. */
+  const minhaSolicitacaoAberta = (solicitacaoId: string) => {
+    const minha = minhasSolicitacoes.find((s) => s.id === solicitacaoId);
+    const original = state.solicitacoes.find((s) => s.id === solicitacaoId);
+    if (!minha || !original) return undefined;
+    if (solicitacaoEncerrada(minha.situacao)) {
+      notify({ type: 'warning', title: 'Solicitação encerrada', description: `${minha.codigo} está na situação "${minha.situacao}".` });
+      return undefined;
+    }
+    return { minha, original };
+  };
+
+  // Mensagem de um dos lados
+  const gravarMensagem = (
+    solicitacao: Solicitacao,
+    tipo: Parameters<typeof escreverNaSolicitacao>[1],
+    texto: string,
+    anexos: AnexoSelecionado[],
+    aviso?: AvisoDaSolicitacao
+  ) => {
+    const autor = autorDaDemanda();
+    const nova = escreverNaSolicitacao(solicitacao, tipo, texto, anexos, autor);
+    setState((prev) => ({
+      ...prev,
+      solicitacoes: prev.solicitacoes.map((s) => (s.id === nova.id ? nova : s)),
+      avisosDeAtividade: comAviso(prev.avisosDeAtividade, aviso, autor.usuario, autor.data),
+    }));
+  };
+
+  const responderSolicitacao: EstOSContextValue['responderSolicitacao'] = (solicitacaoId, texto, anexos) => {
+    if (!texto.trim() && anexos.length === 0) return false;
+    const aberta = minhaSolicitacaoAberta(solicitacaoId);
+    if (!aberta) return false;
+    const { minha, original } = aberta;
+    gravarMensagem(
+      original,
+      minha.pedido ? 'Resposta do solicitante' : 'Comentário do solicitante',
+      texto,
+      anexos,
+      avisoAoResponsavel(minha, 'Mensagem do solicitante')
+    );
+    notify({ type: 'success', title: minha.pedido ? 'Informações enviadas' : 'Comentário enviado', description: `${minha.codigo} · ${minha.assunto}` });
+    return true;
+  };
+
+  // D-139: quem pediu cancela a própria solicitação enquanto ela estiver aberta, e o registro do departamento acompanha
+  const cancelarSolicitacao: EstOSContextValue['cancelarSolicitacao'] = (solicitacaoId, motivo) => {
+    if (!motivo.trim()) return false;
+    const aberta = minhaSolicitacaoAberta(solicitacaoId);
+    if (!aberta) return false;
+    const { minha, original } = aberta;
+    const autor = autorDaDemanda();
+    const { solicitacao, gravar } = cancelarPeloSolicitante(original, motivo, state, autor);
+    setState((prev) => ({
+      ...prev,
+      ...gravar(prev),
+      solicitacoes: prev.solicitacoes.map((s) => (s.id === solicitacao.id ? solicitacao : s)),
+      avisosDeAtividade: comAviso(
+        prev.avisosDeAtividade,
+        avisoAoResponsavel(minha, 'Cancelada pelo solicitante'),
+        autor.usuario,
+        autor.data
+      ),
+    }));
+    notify({ type: 'success', title: 'Solicitação cancelada', description: `${minha.codigo} · ${minha.assunto}` });
+    return true;
+  };
+
+  const solicitacaoDaDemanda: EstOSContextValue['solicitacaoDaDemanda'] = (d) => {
+    const original = podeOperarDemandas && d.solicitacaoId ? state.solicitacoes.find((s) => s.id === d.solicitacaoId) : undefined;
+    return original && acompanhar(original, state);
+  };
+
+  const escreverAoSolicitante: EstOSContextValue['escreverAoSolicitante'] = (demandaId, tipo, texto, anexos) => {
+    if (!podeOperarDemandas) {
+      avisarDemandaRestrita();
+      return false;
+    }
+    const demanda = state.demandas.find((d) => d.id === demandaId);
+    const original = state.solicitacoes.find((s) => s.id === demanda?.solicitacaoId);
+    if (!demanda || !original || !texto.trim()) return false;
+    const impede = demandaEncerrada(demanda) ? 'A demanda já foi encerrada.' : impedeExecucao(chave('demandas', demandaId));
+    if (impede) {
+      avisarSemPermissao(impede);
+      return false;
+    }
+    const pede = tipo === 'Pedido de informações';
+    gravarMensagem(
+      original,
+      tipo,
+      texto,
+      anexos,
+      pede ? { atividade: chaveDoPedido(original.id), responsavel: original.solicitanteNome, tipo: 'Informações solicitadas' } : undefined
+    );
+    notify({
+      type: 'success',
+      title: pede ? 'Informações solicitadas' : 'Resposta enviada ao solicitante',
+      description: `${original.codigo} · ${original.solicitanteNome}`,
+    });
+    return true;
+  };
+
+  const salvarTemplate: EstOSContextValue['salvarTemplate'] = (dados, templateId) => {
+    const atual = templateId ? state.templates.find((t) => t.id === templateId) : undefined;
+    const permitidos = departamentosConfiguraveis(currentUser);
+    if (!permitidos.includes(dados.departamento) || (atual && !permitidos.includes(atual.departamento)) || (templateId && !atual)) {
+      avisarSemPermissao('Os templates são configurados pelo gestor do departamento ou pelo Administrador.');
+      return false;
+    }
+    if (Object.keys(errosDoTemplate(dados)).length > 0) return false;
+    const autor = autorDaDemanda();
+    const novo = atual ? editarTemplate(atual, dados, autor) : criarTemplate(dados, uid('tp'), autor);
+    if (novo === atual) {
+      notify({ type: 'info', title: 'Nenhuma alteração', description: `O template "${novo.nome}" continua o mesmo.` });
+      return true;
+    }
+    setState((prev) => ({
+      ...prev,
+      templates: atual ? prev.templates.map((t) => (t.id === novo.id ? novo : t)) : [novo, ...prev.templates],
+    }));
+    notify({
+      type: 'success',
+      title: !atual ? 'Template criado' : novo.versao > atual.versao ? `Template atualizado: versão ${novo.versao}` : novo.ativo ? 'Template ativado' : 'Template desativado',
+      description: `${novo.nome} · ${novo.departamento}`,
+    });
+    return true;
   };
 
   return (
     <EstOSContext.Provider
       value={{
         ...state,
+        ...visiveis,
+        solicitacoes: minhasSolicitacoes,
         currentUser,
         podeOperarContratos,
+        podeOperarContrato,
+        podeOperarSuprimentos,
         podeOperarDemandas,
         avisarAcessoRestrito,
-        users: SEED_USERS,
-        setCurrentUser: setCurrentUserId,
+        users: OPERADORES,
+        pessoas: SEED_USERS,
+        soMinhasAtividades,
+        setCurrentUser: (userId) => {
+          setInstrumentoEmEncaminhamento(null); // D-130: o formulário aberto é de quem o abriu
+          setCurrentUserId(userId);
+          // D-133: a janela de atividade aberta é de quem a abriu, e o departamento sem módulo começa na própria central
+          const novo = SEED_USERS.find((u) => u.id === userId);
+          // D-138: Solicitações é de todos; a que estava aberta é de quem a cadastrou
+          if (nav.section === 'solicitacoes') navigateTo('solicitacoes');
+          else if (nav.section === 'minhas-atividades' || (novo && !operaModulos(novo))) navigateTo('minhas-atividades');
+        },
         nav,
         navigateTo,
         openClient,
@@ -4768,6 +6266,8 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         openProposal,
         openContract,
         openDemanda,
+        contratoDaDemanda,
+        consultarContratoDaDemanda,
         startContractFromProposal,
         clearPendingProposalForContract,
         limparCadastroDaSolicitacao,
@@ -4811,6 +6311,14 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         avancarEtapaDoReajuste,
         gerarDocumentoDoReajuste,
         registrarDecisaoDoReajuste,
+        escolherFormalizacaoDoReajuste,
+        confirmarRecebimentoDoApostilamento,
+        registrarAlteracoesDoApostilamento,
+        instrumentoEmEncaminhamento,
+        abrirEncaminhamentoAosDepartamentos: setInstrumentoEmEncaminhamento,
+        fecharEncaminhamentoAosDepartamentos: () => setInstrumentoEmEncaminhamento(null),
+        enviarEncaminhamentoAosDepartamentos,
+        marcarNotificacaoComoLida,
         decidirEncaminhamentoDoAditivo,
         registrarAssinaturaDoReajuste,
         assumirAditivo,
@@ -4823,7 +6331,21 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         anexarDocumentoDoAditivo,
         retornarAditivoParaElaboracao,
         confirmarAssinaturaDoAditivo,
-        startClosureProcess,
+        iniciarPlanejamentoDeEncerramento,
+        abrirPlanejamento,
+        salvarObrigacaoDeEncerramento,
+        encaminharObrigacoesDeEncerramento,
+        movimentarObrigacaoDeEncerramento,
+        iniciarChecklistDeEncerramento,
+        minhasAtividades,
+        movimentacoesDasAtividades: (atividades) => movimentacoesDe(atividades, state),
+        registroDaAtividade,
+        abrirAtividade,
+        abrirRegistroDaAtividade,
+        marcarAvisoComoLido,
+        atribuicaoDe,
+        assumirAtividade,
+        atribuirAtividade,
         updateClosureItem,
         toggleClosureDocBaixa,
         finalizeClosureProcess,
@@ -4831,11 +6353,18 @@ export const EstOSProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         editarDemanda,
         iniciarTratativaDaDemanda,
         avancarDemandaParaTratativa,
-        atribuirDemanda,
-        registrarNaDemanda,
+        registrarTratativaNaDemanda,
         anexarNaDemanda,
         concluirDemanda,
         cancelarDemanda,
+        encaminharMinuta,
+        decidirValidacaoDaMinuta,
+        cadastrarSolicitacao,
+        responderSolicitacao,
+        cancelarSolicitacao,
+        solicitacaoDaDemanda,
+        escreverAoSolicitante,
+        salvarTemplate,
         saveChecklistTemplateItem,
         deleteChecklistTemplateItem,
       }}

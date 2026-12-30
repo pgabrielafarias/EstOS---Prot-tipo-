@@ -1,5 +1,6 @@
 import {
   AdjustmentStatus,
+  Apostilamento,
   CampoDaVersaoDoReajuste,
   CommercialItem,
   Contract,
@@ -19,7 +20,8 @@ import { situacaoDaData } from './prazosDeControle';
 import { aditivoFinalizado } from './situacoesDoContrato';
 
 // Gestão de Reajustes Contratuais (pedido de 18/12/2026). O reajuste é um processo do contrato original:
-// documento (Proposta ou Ofício) → decisão do cliente → termo aditivo → assinatura → contrato atualizado.
+// documento (Proposta ou Ofício) → decisão do cliente → formalização escolhida (D-130: termo aditivo ou apostilamento) →
+// contrato atualizado → encaminhamento das informações aos departamentos.
 // Nenhum índice, percentual ou periodicidade é presumido: tudo vem do contrato ou do que o usuário informa.
 
 export const MODELOS_DO_REAJUSTE: ModeloDoReajuste[] = ['Proposta', 'Ofício'];
@@ -47,12 +49,32 @@ export const reajusteEncerrado = (a: ContractAdjustment): boolean => a.situacao 
 /** Reajuste iniciado e ainda sem a decisão do cliente. */
 export const reajusteEmAndamento = (a: ContractAdjustment): boolean => a.situacao === 'Reajuste em negociação';
 
+/** D-130: aprovado, à espera da escolha entre termo aditivo e apostilamento. */
+export const aguardaFormalizacao = (a: Pick<ContractAdjustment, 'situacao' | 'formalizacao'>): boolean =>
+  a.situacao === 'Aprovado' && a.formalizacao === 'Aguardando escolha';
+
+/** D-130: apostilamento do reajuste, quando essa foi a forma escolhida. */
+export const apostilamentoDoReajuste = (
+  a: Pick<ContractAdjustment, 'apostilamentoId'>,
+  c: Pick<Contract, 'apostilamentos'>
+): Apostilamento | undefined =>
+  a.apostilamentoId ? c.apostilamentos?.find((x) => x.id === a.apostilamentoId) : undefined;
+
+/** D-130: formalização pendente fora do termo aditivo: falta a escolha, ou o apostilamento não foi concluído. */
+export const formalizacaoPendente = (a: ContractAdjustment, c: Pick<Contract, 'apostilamentos'>): boolean => {
+  const apostilamento = apostilamentoDoReajuste(a, c);
+  return aguardaFormalizacao(a) || Boolean(apostilamento && apostilamento.situacao !== 'Concluído');
+};
+
 /**
  * D-116: a negociação do reajuste só termina com a formalização. Aprovado, continua em negociação enquanto o termo
- * aditivo gerado por ele estiver em aberto; assinado ou cancelado o termo, deixa de contar (a situação Aprovado fica).
+ * aditivo dele estiver em aberto; assinado ou cancelado o termo, deixa de contar (a situação Aprovado fica).
+ * D-130: também enquanto a forma não for escolhida e até o apostilamento ser concluído.
  */
-export const reajusteEmNegociacao = (a: ContractAdjustment, c: Pick<Contract, 'aditivos'>): boolean =>
-  reajusteEmAndamento(a) || c.aditivos.some((t) => t.reajusteId === a.id && !aditivoFinalizado(t));
+export const reajusteEmNegociacao = (a: ContractAdjustment, c: Pick<Contract, 'aditivos' | 'apostilamentos'>): boolean =>
+  reajusteEmAndamento(a) ||
+  formalizacaoPendente(a, c) ||
+  c.aditivos.some((t) => t.reajusteId === a.id && !aditivoFinalizado(t));
 
 // ---------- D-104: versões da proposta de reajuste ----------
 
@@ -151,7 +173,13 @@ export function motivoParaNaoIniciar(c: Contract, adjustments: ContractAdjustmen
   if (emNegociacao)
     return reajusteEmAndamento(emNegociacao)
       ? 'Há um reajuste em negociação neste contrato.'
-      : `O ${nomeDaVersao(emNegociacao)} foi aprovado e aguarda a assinatura do termo aditivo.`;
+      : `O ${nomeDaVersao(emNegociacao)} foi aprovado e aguarda ${
+          aguardaFormalizacao(emNegociacao)
+            ? 'a escolha da forma de formalização'
+            : emNegociacao.apostilamentoId
+            ? 'a conclusão do apostilamento'
+            : 'a assinatura do termo aditivo'
+        }.`;
   if (!podeIniciarReajuste(c)) return `O reajuste começa com o contrato Vigente (situação atual: ${c.situacao}).`;
   return '';
 }
@@ -203,6 +231,17 @@ export function aplicarPercentual(
     }
     return { ...l, valorProposto: arredondar(l.valorAtual * fator) };
   });
+}
+
+/**
+ * D-130: linha com o valor formalizado no apostilamento: o unitário do item (o total mantém o desconto) ou, no contrato
+ * sem itens, o total da moeda.
+ */
+export function comValorFormalizado(l: LinhaDoReajuste, valor: number, itens: CommercialItem[]): LinhaDoReajuste {
+  const item = itens.find((i) => i.id === l.itemId);
+  return item
+    ? { ...l, valorUnitarioProposto: valor, valorProposto: arredondar(vendaDoItem({ ...item, valorUnitario: valor })) }
+    : { ...l, valorProposto: arredondar(valor) };
 }
 
 /** Soma por moeda de um dos valores das linhas (moedas diferentes nunca são somadas). */
@@ -257,7 +296,7 @@ export const MESES_DA_PERIODICIDADE: Partial<Record<Contract['periodicidadeReaju
 // Contrato já vigente (inclusive com reajuste ou aditivo em negociação): gera e recalcula os reajustes.
 const SITUACOES_QUE_GERAM_REAJUSTES: ContractStatus[] = ['Vigente', 'Análise de continuidade'];
 // Em encerramento ou encerrado: não gera novas previsões e não mexe nas que existem.
-const SITUACOES_SEM_NOVAS_PREVISOES: ContractStatus[] = ['Solicitar encerramento', 'Em encerramento', 'Encerrado', 'Cancelado'];
+const SITUACOES_SEM_NOVAS_PREVISOES: ContractStatus[] = ['Solicitar encerramento', 'Planejamento de encerramento', 'Em encerramento', 'Encerrado', 'Cancelado'];
 
 /** Término da vigência: a data cadastrada ou, sem ela, o início somado ao prazo em meses. */
 function terminoDaVigencia(c: Pick<Contract, 'dataInicio' | 'dataTermino' | 'prazoMeses'>): string | undefined {

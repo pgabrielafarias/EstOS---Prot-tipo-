@@ -11,33 +11,52 @@ import type {
 import { frasesDoItem } from './condicoesDeExecucao';
 import { registrarAjustesDasParcelas } from './cronogramaDoContrato';
 import { valorMensalComNovoValor } from './formalizacaoDoAditivo';
-import { formatCurrency, formatDateBR, hasValidDate, hojeLocal, totaisDoContrato, totaisPorMoeda } from './formatters';
+import {
+  formatCurrency,
+  formatDateBR,
+  hasValidDate,
+  hojeLocal,
+  mesesDeVigencia,
+  totaisDoContrato,
+  totaisPorMoeda,
+} from './formatters';
 import { errosDasParcelas, limparParcela } from './parcelasDePagamento';
 import { datasDosReajustes, MESES_DA_PERIODICIDADE, somarMeses } from './reajustes';
-import { SITUACOES_PENDENTES } from './situacoesDoContrato';
+import { estaEmPendentes, SITUACOES_DA_VALIDACAO, SITUACOES_PENDENTES } from './situacoesDoContrato';
+import { contratoDeSuprimentos } from './validacaoDeMinuta';
 
 // D-119: cadastro do contrato de cliente em duas etapas, no mesmo registro. O pré-cadastro (Pendentes) identifica e
 // formaliza; o cadastro complementar (Gestão de Contratos, em Pendente de assinatura) traz os dados definitivos e é
-// exigido para o contrato ficar Vigente. O contrato de fornecedor continua com o cadastro único.
+// exigido para o contrato ficar Vigente. D-143: concluir já passa o contrato para Vigente, com ou sem o documento assinado.
+// D-128: o contrato de fornecedor de Suprimentos usa a mesma etapa, só com vigência, renovação e reajuste, que ainda não
+// existem quando a minuta chega. O contrato de fornecedor do Jurídico continua com o cadastro único.
 
-export const usaCadastroComplementar = (c: Pick<Contract, 'tipoParte'>): boolean => c.tipoParte === 'Cliente';
+export const usaCadastroComplementar = (c: Pick<Contract, 'tipoParte' | 'gestao'>): boolean =>
+  c.tipoParte === 'Cliente' || contratoDeSuprimentos(c);
 
-const ANTES_DE_VIGORAR: ContractStatus[] = [...SITUACOES_PENDENTES, 'Pendente de assinatura'];
+const ANTES_DE_VIGORAR: ContractStatus[] = [...SITUACOES_PENDENTES, ...SITUACOES_DA_VALIDACAO, 'Pendente de assinatura'];
 
 /** Falta concluir o cadastro complementar. Contratos que já vigoravam antes desta regra não são cobrados. */
-export const complementarPendente = (c: Pick<Contract, 'tipoParte' | 'situacao' | 'cadastroComplementar'>): boolean =>
+export const complementarPendente = (
+  c: Pick<Contract, 'tipoParte' | 'gestao' | 'situacao' | 'cadastroComplementar'>
+): boolean =>
   usaCadastroComplementar(c) &&
   (c.cadastroComplementar ? c.cadastroComplementar.situacao !== 'Concluído' : ANTES_DE_VIGORAR.includes(c.situacao));
 
+/** Contratos que já vigoravam antes desta regra são atualizados sem exigir o que nunca foi informado. */
+export const exigeObrigatorios = (
+  c: Pick<Contract, 'tipoParte' | 'gestao' | 'situacao' | 'cadastroComplementar'>
+): boolean => c.cadastroComplementar?.situacao === 'Concluído' || complementarPendente(c);
+
 /** RN06: o contrato só passa a Vigente com o cadastro complementar concluído. */
 export const vigenciaBloqueada = (
-  c: Pick<Contract, 'tipoParte' | 'situacao' | 'cadastroComplementar'>,
+  c: Pick<Contract, 'tipoParte' | 'gestao' | 'situacao' | 'cadastroComplementar'>,
   destino: ContractStatus
 ): boolean => destino === 'Vigente' && c.situacao !== 'Vigente' && complementarPendente(c);
 
 /** A ação aparece na Gestão de Contratos, a partir de "Pendente de assinatura". */
-export const podeAbrirComplementar = (c: Pick<Contract, 'tipoParte' | 'situacao'>): boolean =>
-  usaCadastroComplementar(c) && !SITUACOES_PENDENTES.includes(c.situacao) && c.situacao !== 'Cancelado';
+export const podeAbrirComplementar = (c: Pick<Contract, 'tipoParte' | 'gestao' | 'situacao'>): boolean =>
+  usaCadastroComplementar(c) && !estaEmPendentes(c) && c.situacao !== 'Cancelado';
 
 /**
  * Controle do cadastro complementar numa mudança de situação: começa ao chegar em "Pendente de assinatura" e reabre
@@ -50,7 +69,7 @@ export function complementarNaMudanca(c: Contract, destino: ContractStatus): Cad
   if (!ANTES_DE_VIGORAR.includes(destino)) {
     return atual ?? (ANTES_DE_VIGORAR.includes(c.situacao) ? { situacao: 'Pendente' } : undefined);
   }
-  const saiuDaGestao = !SITUACOES_PENDENTES.includes(c.situacao);
+  const saiuDaGestao = !estaEmPendentes(c);
   if (!atual) return destino === 'Pendente de assinatura' ? { situacao: 'Pendente' } : undefined;
   if (!saiuDaGestao || (atual.situacao === 'Pendente' && !atual.rascunho)) return atual;
   const { assinaturaConfirmada, ...rascunho } = atual.rascunho || {};
@@ -144,6 +163,7 @@ export function rascunhoDosDados(c: Contract, d: DadosDoComplementar): Partial<D
 
 export type SecaoDoComplementar =
   | 'Formalização e vigência'
+  | 'Vigência' // D-128: contrato de Suprimentos
   | 'Condições financeiras'
   | 'Renovação e continuidade'
   | 'Reajustes'
@@ -151,48 +171,81 @@ export type SecaoDoComplementar =
 
 export interface RequisitoDoComplementar {
   secao: SecaoDoComplementar;
+  campo: keyof DadosDoComplementar;
   rotulo: string;
   ok: boolean;
 }
 
-/** RN07: só entram os campos aplicáveis (sem renovação ou sem reajuste, os campos deles não são exigidos). */
+type LinhaDeRequisito = [SecaoDoComplementar, keyof DadosDoComplementar, string, boolean];
+
+/**
+ * RN07: só entram os campos aplicáveis (sem renovação ou sem reajuste, os campos deles não são exigidos).
+ * D-143: o documento final assinado é opcional e não entra aqui.
+ */
 export function requisitosDoComplementar(c: Contract, d: DadosDoComplementar = dadosDoComplementar(c)): RequisitoDoComplementar[] {
-  const documento = c.arquivos.find((a) => a.id === d.documentoAssinadoId);
-  const lista: Array<[SecaoDoComplementar, string, boolean]> = [
-    ['Formalização e vigência', 'Confirmação da assinatura do cliente', d.assinaturaConfirmada],
-    ['Formalização e vigência', 'Data de assinatura', hasValidDate(d.dataAssinatura)],
-    ['Formalização e vigência', 'Documento final assinado (PDF)', Boolean(documento) && ehPdf(documento!.nome)],
-    ['Formalização e vigência', 'Início da vigência', hasValidDate(d.dataInicio)],
-    ['Formalização e vigência', 'Término da vigência', hasValidDate(d.dataTermino)],
-    [
-      'Condições financeiras',
-      'Valor contratual definitivo',
-      d.valorTotal > 0 || totaisDoContrato(c).some((t) => t.moeda !== 'BRL' && t.total > 0),
-    ],
-    [
-      'Condições financeiras',
-      'Condições definitivas de pagamento',
-      Boolean(d.principaisCondicoesPagamento.trim()) || d.parcelasPagamento.length > 0,
-    ],
-    ['Renovação e continuidade', 'Renovação permitida (Sim ou Não)', d.renovacao !== ''],
+  const deSuprimentos = contratoDeSuprimentos(c);
+  const vigencia: SecaoDoComplementar = deSuprimentos ? 'Vigência' : 'Formalização e vigência';
+  const lista: LinhaDeRequisito[] = [
+    ...(deSuprimentos
+      ? []
+      : ([
+          [vigencia, 'assinaturaConfirmada', 'Confirmação da assinatura do cliente', d.assinaturaConfirmada],
+          [vigencia, 'dataAssinatura', 'Data de assinatura', hasValidDate(d.dataAssinatura)],
+        ] as LinhaDeRequisito[])),
+    [vigencia, 'dataInicio', 'Início da vigência', hasValidDate(d.dataInicio)],
+    [vigencia, 'dataTermino', 'Término da vigência', hasValidDate(d.dataTermino)],
+    ...(deSuprimentos
+      ? ([
+          // Vem calculado pelas datas; menos de um mês de vigência dá zero
+          [
+            vigencia,
+            'prazoMeses',
+            'Prazo em meses',
+            d.prazoMeses !== null || mesesDeVigencia(d.dataInicio, d.dataTermino) === 0,
+          ],
+        ] as LinhaDeRequisito[])
+      : ([
+          [
+            'Condições financeiras',
+            'valorTotal',
+            'Valor contratual definitivo',
+            d.valorTotal > 0 || totaisDoContrato(c).some((t) => t.moeda !== 'BRL' && t.total > 0),
+          ],
+          [
+            'Condições financeiras',
+            'principaisCondicoesPagamento',
+            'Condições definitivas de pagamento',
+            Boolean(d.principaisCondicoesPagamento.trim()) || d.parcelasPagamento.length > 0,
+          ],
+        ] as LinhaDeRequisito[])),
+    ['Renovação e continuidade', 'renovacao', 'Renovação permitida (Sim ou Não)', d.renovacao !== ''],
     ...(d.renovacao === 'Sim'
       ? ([
-          ['Renovação e continuidade', 'Modalidade de renovação', d.modalidadeRenovacao !== ''],
-          ['Renovação e continuidade', 'Antecedência para comunicação', d.prazoAntecedenciaDias !== null],
-        ] as Array<[SecaoDoComplementar, string, boolean]>)
+          ['Renovação e continuidade', 'modalidadeRenovacao', 'Modalidade de renovação', d.modalidadeRenovacao !== ''],
+          [
+            'Renovação e continuidade',
+            'prazoAntecedenciaDias',
+            'Antecedência para comunicação',
+            d.prazoAntecedenciaDias !== null,
+          ],
+        ] as LinhaDeRequisito[])
       : []),
-    ['Reajustes', 'Previsão de reajuste (Sim ou Não)', d.reajuste !== ''],
+    ['Reajustes', 'reajuste', 'Previsão de reajuste (Sim ou Não)', d.reajuste !== ''],
     ...(d.reajuste === 'Sim'
       ? ([
-          ['Reajustes', 'Índice de reajuste', Boolean(d.indiceReajuste)],
-          ['Reajustes', 'Periodicidade do reajuste', d.periodicidadeReajuste !== ''],
-          ['Reajustes', 'Data-base do reajuste', hasValidDate(d.dataBaseReajuste)],
-        ] as Array<[SecaoDoComplementar, string, boolean]>)
+          ['Reajustes', 'indiceReajuste', 'Índice de reajuste', Boolean(d.indiceReajuste)],
+          ['Reajustes', 'periodicidadeReajuste', 'Periodicidade do reajuste', d.periodicidadeReajuste !== ''],
+          ['Reajustes', 'dataBaseReajuste', 'Data-base do reajuste', hasValidDate(d.dataBaseReajuste)],
+        ] as LinhaDeRequisito[])
       : []),
-    ['Gestão operacional', 'Gestor operacional responsável', Boolean(d.gestorOperacional.trim())],
-    ['Gestão operacional', 'Departamento responsável', d.departamentoResponsavel !== ''],
+    ...(deSuprimentos
+      ? []
+      : ([
+          ['Gestão operacional', 'gestorOperacional', 'Gestor operacional responsável', Boolean(d.gestorOperacional.trim())],
+          ['Gestão operacional', 'departamentoResponsavel', 'Departamento responsável', d.departamentoResponsavel !== ''],
+        ] as LinhaDeRequisito[])),
   ];
-  return lista.map(([secao, rotulo, ok]) => ({ secao, rotulo, ok }));
+  return lista.map(([secao, campo, rotulo, ok]) => ({ secao, campo, rotulo, ok }));
 }
 
 export const progressoDoComplementar = (c: Contract, d?: DadosDoComplementar) => {
@@ -321,6 +374,7 @@ export function errosDoComplementar(c: Contract, d: DadosDoComplementar, propost
   const erros: string[] = [];
   if (hasValidDate(d.dataInicio) && hasValidDate(d.dataTermino) && d.dataTermino < d.dataInicio)
     erros.push('A data de término da vigência não pode ser anterior à data de início.');
+  if (contratoDeSuprimentos(c)) return erros; // os demais dados continuam no cadastro do contrato
   if (!d.titulo.trim()) erros.push('Informe o objeto/título do contrato.');
   erros.push(...errosDosGrupos(gruposDoComplementar(c, d, propostas), d.parcelasPagamento));
   return Array.from(new Set(erros));
@@ -401,7 +455,7 @@ export function alteracoesDoComplementar(c: Contract, d: DadosDoComplementar, so
 
 /** Dados já preenchidos que foram substituídos no pré-cadastro (contrato de cliente), para o histórico. */
 export const alteracoesDoCadastro = (antes: Contract, depois: Contract): string[] =>
-  usaCadastroComplementar(antes) ? alteracoesDoComplementar(antes, dadosDoContrato(depois), true) : [];
+  antes.tipoParte === 'Cliente' ? alteracoesDoComplementar(antes, dadosDoContrato(depois), true) : [];
 
 /** Dados do formulário aplicados aos campos do próprio contrato (RN01, RN08). */
 export function aplicarComplementar(
@@ -447,6 +501,21 @@ export function aplicarComplementar(
       : d.reajuste === 'Não'
       ? { indiceReajuste: 'Sem reajuste', periodicidadeReajuste: 'Sem reajuste', dataBaseReajuste: '' }
       : {};
+  const vigencia: Partial<Contract> = {
+    dataInicio: d.dataInicio,
+    dataTermino: d.dataTermino,
+    prazoMeses,
+    dataEficacia: d.dataEficacia,
+    valorMensalEstimado: !mudouValorOuPrazo
+      ? c.valorMensalEstimado
+      : c.valorMensalEstimado
+      ? valorMensalComNovoValor(c, d.valorTotal, prazoMeses)
+      : prazoMeses > 0
+      ? d.valorTotal / prazoMeses
+      : undefined,
+  };
+  if (contratoDeSuprimentos(c))
+    return { alteracoes: alteracoesDoComplementar(c, d), campos: { ...vigencia, ...renovacao, ...reajuste } };
   return {
     alteracoes: [...alteracoesDoComplementar(c, d), ...parcelas.detalhes],
     campos: {
@@ -465,18 +534,8 @@ export function aplicarComplementar(
       contratadaCnpj: d.contratadaCnpj,
       dataAssinatura: d.dataAssinatura || undefined,
       documentoAssinadoId: d.documentoAssinadoId || undefined,
-      dataInicio: d.dataInicio,
-      dataTermino: d.dataTermino,
-      prazoMeses,
-      dataEficacia: d.dataEficacia,
+      ...vigencia,
       valorTotal: d.valorTotal,
-      valorMensalEstimado: !mudouValorOuPrazo
-        ? c.valorMensalEstimado
-        : c.valorMensalEstimado
-        ? valorMensalComNovoValor(c, d.valorTotal, prazoMeses)
-        : prazoMeses > 0
-        ? d.valorTotal / prazoMeses
-        : undefined,
       principaisCondicoesPagamento: d.principaisCondicoesPagamento.trim(),
       parcelasPagamento: parcelas.parcelasPagamento,
       marcosFaturamento: d.marcosFaturamento.trim() || undefined,

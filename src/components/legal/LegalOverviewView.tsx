@@ -26,7 +26,7 @@ import {
   GroupCompany,
 } from '../../types/estos';
 import { daysUntil, empresasParaFiltro, formatCurrency, hasValidDate, rotuloDaEmpresa } from '../../utils/formatters';
-import { antesDaFormalizacao, contratoFinalizado, secaoDaSituacao } from '../../utils/situacoesDoContrato';
+import { antesDaFormalizacao, contratoFinalizado, emEncerramento, secaoDaSituacao } from '../../utils/situacoesDoContrato';
 import { grupoDaObrigacao, situacaoDoDocumento } from '../../utils/prazosDeControle';
 import { situacaoDoReajuste } from '../../utils/reajustes';
 import { situacoesOperacionais } from '../../utils/situacaoOperacional';
@@ -63,6 +63,7 @@ const CONTRACT_STATUS_ORDER: ContractStatus[] = [
   'Congelado',
   'Em análise do cliente',
   'Pendente de assinatura',
+  'Planejamento de encerramento',
   'Em encerramento',
   'Encerrado',
   'Cancelado',
@@ -83,12 +84,16 @@ const CONTRACT_STATUS_COLORS: Record<ContractStatus, string> = {
   Vigente: 'var(--bom-vivo)',
   'Em elaboração': 'var(--chart-1)',
   'Pendente de assinatura': 'var(--atencao-vivo)',
+  'Planejamento de encerramento': 'var(--chart-4)',
   'Em encerramento': 'var(--serie-c)',
   Encerrado: 'var(--neutro)',
   Cancelado: 'var(--neutro)',
   'Informações pendentes': 'var(--atencao-vivo)',
   Congelado: 'var(--neutro)',
   'Em análise do cliente': 'var(--chart-2)',
+  'Pendente de análise': 'var(--atencao-vivo)',
+  'Aguardando aprovação': 'var(--chart-3)',
+  'Em negociação': 'var(--chart-4)',
   'Análise de continuidade': 'var(--chart-3)',
   'Reajuste em negociação': 'var(--chart-5)',
   'Aditivo em negociação': 'var(--chart-4)',
@@ -293,7 +298,7 @@ export const LegalOverviewView: React.FC = () => {
 
   // Continuity pending decisions in active window (<= 90d or expired or Em análise, excluding Encerrado/Em encerramento)
   const pendingContinuityWindowList = filteredContracts.filter((c) => {
-    if (contratoFinalizado(c) || c.situacao === 'Em encerramento') return false;
+    if (contratoFinalizado(c) || emEncerramento(c)) return false;
     const isUnresolved =
       c.decisaoContinuidade === 'Pendente de análise' || c.decisaoContinuidade === 'Em análise';
     if (!isUnresolved) return false;
@@ -602,14 +607,14 @@ export const LegalOverviewView: React.FC = () => {
   const contPendingUrgent = filteredContracts.filter(
     (c) =>
       !contratoFinalizado(c) &&
-      c.situacao !== 'Em encerramento' &&
+      !emEncerramento(c) &&
       (c.decisaoContinuidade === 'Pendente de análise' || c.decisaoContinuidade === 'Em análise') &&
       daysUntil(c.dataTermino) <= 90
   );
   const contPendingLongTerm = filteredContracts.filter(
     (c) =>
       !contratoFinalizado(c) &&
-      c.situacao !== 'Em encerramento' &&
+      !emEncerramento(c) &&
       (c.decisaoContinuidade === 'Pendente de análise' || c.decisaoContinuidade === 'Em análise') &&
       daysUntil(c.dataTermino) > 90
   );

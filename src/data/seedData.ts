@@ -13,12 +13,39 @@ import {
   UserProfile,
 } from '../types/estos';
 
+// D-132 e D-134: usuários fictícios. Todo departamento tem um gestor, que distribui as atividades, e ao menos um colaborador,
+// que assume as disponíveis e executa as próprias. O Administrador gerencia as atribuições de todos os departamentos.
 export const SEED_USERS: UserProfile[] = [
-  { id: 'u-1', nome: 'Renata Moura', cargo: 'Coordenadora Jurídica', area: 'Jurídico' },
+  { id: 'u-1', nome: 'Renata Moura', cargo: 'Coordenadora Jurídica', area: 'Jurídico', gestor: true }, // D-127
   { id: 'u-2', nome: 'Beatriz Lima', cargo: 'Analista Jurídica Plena', area: 'Jurídico' },
   { id: 'u-3', nome: 'Thiago Ramos', cargo: 'Especialista em Contratos', area: 'Jurídico' },
-  { id: 'u-4', nome: 'Carlos Eduardo', cargo: 'Gerente Comercial', area: 'Comercial' },
+  { id: 'u-4', nome: 'Carlos Eduardo', cargo: 'Gerente Comercial', area: 'Comercial', gestor: true },
   { id: 'u-5', nome: 'Mariana Costa', cargo: 'Executiva de Contas', area: 'Comercial' },
+  { id: 'u-18', nome: 'Helena Duarte', cargo: 'Gerente de Suprimentos', area: 'Suprimentos', gestor: true },
+  { id: 'u-6', nome: 'Fábio Teles', cargo: 'Analista de Suprimentos', area: 'Suprimentos' }, // D-123
+  { id: 'u-19', nome: 'Eduardo Salles', cargo: 'Gerente de Engenharia', area: 'Engenharia', gestor: true },
+  { id: 'u-7', nome: 'Eng. Marcos Vieira', cargo: 'Engenheiro de Projetos', area: 'Engenharia' },
+  { id: 'u-8', nome: 'Rogério Antunes', cargo: 'Supervisor de Operações', area: 'Operações', gestor: true },
+  { id: 'u-20', nome: 'Bruno Azevedo', cargo: 'Técnico de Operações', area: 'Operações' },
+  { id: 'u-21', nome: 'Patrícia Nunes', cargo: 'Gerente Financeira', area: 'Financeiro', gestor: true },
+  { id: 'u-9', nome: 'Luciana Prado', cargo: 'Analista de Faturamento', area: 'Financeiro' },
+  { id: 'u-10', nome: 'Sílvia Campos', cargo: 'Controller', area: 'Controladoria', gestor: true },
+  { id: 'u-22', nome: 'Camila Freitas', cargo: 'Analista de Controladoria', area: 'Controladoria' },
+  { id: 'u-11', nome: 'Daniela Rocha', cargo: 'Coordenadora de Faturamento', area: 'Faturamento', gestor: true },
+  { id: 'u-23', nome: 'Leandro Barbosa', cargo: 'Assistente de Faturamento', area: 'Faturamento' },
+  { id: 'u-24', nome: 'Ricardo Menezes', cargo: 'Coordenador de PCM', area: 'PCM', gestor: true },
+  { id: 'u-12', nome: 'Edson Barros', cargo: 'Planejador de Manutenção', area: 'PCM' },
+  { id: 'u-13', nome: 'Gilberto Nogueira', cargo: 'Supervisor de Manutenção', area: 'Manutenção', gestor: true },
+  { id: 'u-25', nome: 'Anderson Pires', cargo: 'Técnico de Manutenção', area: 'Manutenção' },
+  { id: 'u-26', nome: 'Vanessa Cordeiro', cargo: 'Coordenadora de Segurança do Trabalho', area: 'Segurança do Trabalho', gestor: true },
+  { id: 'u-14', nome: 'Priscila Teixeira', cargo: 'Técnica de Segurança do Trabalho', area: 'Segurança do Trabalho' },
+  { id: 'u-27', nome: 'Simone Cardoso', cargo: 'Coordenadora da Qualidade', area: 'Qualidade', gestor: true },
+  { id: 'u-15', nome: 'Otávio Reis', cargo: 'Analista da Qualidade', area: 'Qualidade' },
+  { id: 'u-28', nome: 'Cláudia Meireles', cargo: 'Gerente de DHO', area: 'DHO', gestor: true },
+  { id: 'u-16', nome: 'Juliana Matos', cargo: 'Analista de DHO', area: 'DHO' },
+  { id: 'u-29', nome: 'André Valente', cargo: 'Coordenador de TI', area: 'TI', gestor: true },
+  { id: 'u-17', nome: 'Felipe Sampaio', cargo: 'Analista de Sistemas', area: 'TI' },
+  { id: 'u-30', nome: 'Isabel Falcão', cargo: 'Administradora do EstOS', area: 'Gestão', administrador: true },
 ];
 
 export const SEED_EQUIPMENTS: EstOSEquipment[] = [

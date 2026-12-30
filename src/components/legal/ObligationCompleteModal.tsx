@@ -1,21 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { FileCheck2, ShieldAlert } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { ContractObligation } from '../../types/estos';
+import { Contract, ContractObligation } from '../../types/estos';
 import { REFERENCE_TODAY } from '../../utils/formatters';
+import { chave } from '../../utils/minhasAtividades';
+import { ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
+import { Dados } from './BlocosDaDemanda';
 
 interface ObligationCompleteModalProps {
   open: boolean;
   onClose: () => void;
   obligation: ContractObligation | null;
+  /** D-133: em Minhas Atividades, o contrato da obrigação, que a pessoa pode não ter entre os dela. */
+  contrato?: Contract;
 }
 
 export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = ({
   open,
   onClose,
   obligation,
+  contrato,
 }) => {
   const { completeObligation, contracts } = useEstOS();
   const [observacao, setObservacao] = useState('');
@@ -29,7 +35,7 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
   const [necessitaBaixa, setNecessitaBaixa] = useState(true);
   const [error, setError] = useState('');
 
-  const contract = obligation ? contracts.find((c) => c.id === obligation.contratoId) : null;
+  const contract = contrato ?? (obligation ? contracts.find((c) => c.id === obligation.contratoId) : null);
 
   useEffect(() => {
     if (!open || !obligation) return;
@@ -122,6 +128,15 @@ export const ObligationCompleteModal: React.FC<ObligationCompleteModalProps> = (
         </>
       }
     >
+      {/* D-134: fora do formulário, a responsabilidade e o histórico de atribuições */}
+      <div className="mb-4 text-xs">
+        <Dados
+          itens={[
+            ['Departamento responsável', obligation.departamento],
+            ['Responsável', <ResponsavelDaAtividade chave={chave('obrigacoes', obligation.id)} nome={obligation.responsavel} detalhe />],
+          ]}
+        />
+      </div>
       <form id="complete-obligation-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <div className="p-3 text-sm text-urgente-forte bg-urgente-suave border border-urgente/25 rounded-lg">

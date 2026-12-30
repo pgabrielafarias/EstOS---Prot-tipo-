@@ -35,6 +35,7 @@ import { Botao } from '../ui/Botao';
 import { ValoresPorMoeda } from '../ui/ValoresPorMoeda';
 import { CampoNumerico } from '../ui/CampoNumerico';
 import { Cabecalho } from '../layout/Cabecalho';
+import { useRegistroEmFoco } from '../layout/useRegistroEmFoco';
 import { ClientFormModal } from './ClientFormModal';
 import { ProposalFormModal } from './ProposalFormModal';
 import { LinkDoContrato } from '../legal/LinkDoContrato';
@@ -128,6 +129,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
     opportunities,
     proposals,
     contracts,
+    nav,
     navigateTo,
     openProposal,
     openSupplier,
@@ -149,6 +151,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
   // Compact pagination states
   const [contactsPage, setContactsPage] = useState(1);
   const [oppsPage, setOppsPage] = useState(1);
+  useRegistroEmFoco(oppsPage);
   const [propsPage, setPropsPage] = useState(1);
   const [contractsPage, setContractsPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
@@ -162,7 +165,9 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
 
   useEffect(() => {
     setContactsPage(1);
-    setOppsPage(1);
+    // D-137: a oportunidade aberta por uma atividade pode estar em outra página da lista
+    const emFoco = clientOpps.findIndex((o) => o.id === nav.registroEmFoco);
+    setOppsPage(emFoco < 0 ? 1 : Math.floor(emFoco / COLUMN_ITEMS_PER_PAGE) + 1);
     setPropsPage(1);
     setContractsPage(1);
     setHistoryPage(1);
@@ -478,6 +483,7 @@ export const ClientDetailView: React.FC<{ clientId: string }> = ({ clientId }) =
               visibleOpps.map((opp) => (
                 <div
                   key={opp.id}
+                  data-registro={opp.id}
                   className="px-3.5 py-2.5 hover:bg-muted/40 transition-colors min-w-0"
                 >
                   <div className="flex items-center justify-between gap-2">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { ClosureChecklistTemplateItem, ObligationDepartment } from '../../types/estos';
+import { DEPARTAMENTOS_DO_ESTOS } from '../../utils/pendenciasDoContrato';
 import { Modal } from '../ui/Modal';
 
 interface ChecklistConfigModalProps {
@@ -91,13 +92,11 @@ export const ChecklistConfigModal: React.FC<ChecklistConfigModalProps> = ({ open
                 onChange={(e) => setDepartamento(e.target.value as ObligationDepartment)}
                 className="mt-1 w-full px-2.5 py-1.5 text-sm bg-card border border-input rounded-lg"
               >
-                <option value="Jurídico">Jurídico</option>
-                <option value="Financeiro">Financeiro</option>
-                <option value="Engenharia">Engenharia</option>
-                <option value="Operações">Operações</option>
-                <option value="Comercial">Comercial</option>
-                <option value="Suprimentos">Suprimentos</option>
-                <option value="Controladoria">Controladoria</option>
+                {DEPARTAMENTOS_DO_ESTOS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
               </select>
             </label>
             <div className="md:col-span-3 flex items-center gap-3 pb-1.5">

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Eye,
+  FileCheck2,
   Play,
   Plus,
   RotateCcw,
@@ -33,7 +34,7 @@ import { StatusBadge } from '../ui/StatusBadge';
 import { Botao } from '../ui/Botao';
 import { CampoNumerico } from '../ui/CampoNumerico';
 import { CartaoDeNumero } from '../ui/CartaoDeNumero';
-import { TomDoSelo } from '../ui/Selo';
+import { Selo, TomDoSelo } from '../ui/Selo';
 import { Aba, Cabecalho, SubAba } from '../layout/Cabecalho';
 import { ChecklistConfigModal } from './ChecklistConfigModal';
 import { ClosureChecklistModal } from './ClosureChecklistModal';
@@ -43,12 +44,15 @@ import {
   aditivoFinalizado,
   aditivoSemResponsavel,
   antesDaFormalizacao,
+  emEncerramento,
   estaEmPendentes,
   encaminhamentoDoAditivo,
   ETAPAS_DO_ADITIVO,
   FilaDaContinuidade,
   filaDaContinuidade,
+  planejamentoAtivo,
 } from '../../utils/situacoesDoContrato';
+import { obrigacoesQueImpedem, situacaoDoPlanejamento } from '../../utils/planejamentoDeEncerramento';
 import { AditivosPorContrato, PrazoDoContrato } from './AditivosPorContrato';
 import { SituacaoDoAditivo } from './SituacaoDoAditivo';
 import {
@@ -60,7 +64,13 @@ import {
   situacaoDoDocumento,
 } from '../../utils/prazosDeControle';
 import { ReajusteModal } from './ReajusteModal';
+import { FormalizacaoDoReajusteModal } from './FormalizacaoDoReajusteModal';
+import { valoresDoReajuste } from '../../utils/apostilamento';
+import { aditivoSemEncaminhamento } from '../../utils/encaminhamentoAosDepartamentos';
 import {
+  aguardaFormalizacao,
+  apostilamentoDoReajuste,
+  formalizacaoPendente,
   motivoParaNaoIniciar,
   nomeDaVersao,
   podeGerarNovaVersao,
@@ -71,6 +81,9 @@ import {
 } from '../../utils/reajustes';
 import { ControlledDocModal } from './ControlledDocModal';
 import { ObligationCompleteModal } from './ObligationCompleteModal';
+import { ExecucaoDaAtividade, ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
+import { chave } from '../../utils/minhasAtividades';
+import { rotuloDoResponsavel } from '../../utils/responsavelIndividual';
 import { SituacaoDaObrigacao } from './SituacaoDaObrigacao';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
 
@@ -112,7 +125,7 @@ function getContinuityProcessStage(c: Contract, allContracts: Contract[]): Conti
   if (c.situacao === 'Encerrado' || Boolean(c.processoEncerramento?.concluidoEm)) {
     return 'concluido';
   }
-  if (c.situacao === 'Em encerramento' || Boolean(c.processoEncerramento)) {
+  if (emEncerramento(c) || Boolean(c.processoEncerramento)) {
     return 'andamento';
   }
   if (c.decisaoContinuidade === 'Termo aditivo') {
@@ -174,6 +187,7 @@ export const ControlView: React.FC = () => {
     nav,
     navigateTo,
     openContract,
+    abrirPlanejamento,
   } = useEstOS();
 
   const partyTab = nav.controlPartyTab;
@@ -216,6 +230,8 @@ export const ControlView: React.FC = () => {
     contrato: Contract;
     modo?: 'iniciar' | 'nova-versao';
   } | null>(null);
+  // D-130: reajuste aprovado com a escolha da formalização aberta
+  const [reajusteAFormalizar, setReajusteAFormalizar] = useState<{ reajuste: ContractAdjustment; contrato: Contract } | null>(null);
   const [closureContractId, setClosureContractId] = useState<string | null>(null);
   const [checklistConfigOpen, setChecklistConfigOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<ControlledDocument | null>(null);
@@ -241,7 +257,7 @@ export const ControlView: React.FC = () => {
       partyContracts.filter(
         (c) =>
           !antesDaFormalizacao(c) &&
-          (c.situacao === 'Em encerramento' ||
+          (emEncerramento(c) ||
             c.situacao === 'Encerrado' ||
             c.decisaoContinuidade === 'Termo aditivo' ||
             hasValidDate(c.dataTermino))
@@ -340,12 +356,16 @@ export const ControlView: React.FC = () => {
   }, [partyJuridicoObligations]);
 
   // Counters for sub-tabs
-  const adjCount = partyAdjustments.filter((a) => !reajusteEncerrado(a)).length;
+  // D-130: conta também o aprovado que aguarda a escolha da formalização ou a conclusão do apostilamento
+  const adjCount = partyAdjustments.filter((a) => {
+    const contrato = contracts.find((c) => c.id === a.contratoId);
+    return !reajusteEncerrado(a) || Boolean(contrato && formalizacaoPendente(a, contrato));
+  }).length;
   const contCount = partyContracts.filter(
     (c) =>
       c.situacao !== 'Encerrado' &&
       !antesDaFormalizacao(c) &&
-      (c.situacao === 'Em encerramento' ||
+      (emEncerramento(c) ||
         (hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) <= 90) ||
         c.decisaoContinuidade === 'Em análise')
   ).length;
@@ -441,7 +461,7 @@ export const ControlView: React.FC = () => {
           : obrStatusFilter === 'PendentesTodas'
           ? effectiveStatus !== 'Concluída'
           : effectiveStatus === obrStatusFilter;
-      const matchesResp = obrRespFilter === 'Todos' || o.responsavel === obrRespFilter;
+      const matchesResp = obrRespFilter === 'Todos' || rotuloDoResponsavel(o.responsavel) === obrRespFilter;
       const matchesSearch =
         !q ||
         o.descricao.toLowerCase().includes(q) ||
@@ -550,7 +570,7 @@ export const ControlView: React.FC = () => {
 
   const docTypes = Array.from(new Set(controlledDocs.map((d) => d.tipo)));
   const jurResps = Array.from(
-    new Set(obligations.filter((o) => o.departamento === 'Jurídico').map((o) => o.responsavel))
+    new Set(obligations.filter((o) => o.departamento === 'Jurídico').map((o) => rotuloDoResponsavel(o.responsavel)))
   );
 
   const toggleAdjCard = (target: AdjFilterType) => {
@@ -604,6 +624,10 @@ export const ControlView: React.FC = () => {
 
   const renderContinuityCard = (c: (typeof partyContracts)[number]) => {
     const partyName = c.tipoParte === 'Cliente' ? c.contratanteNome : c.contratadaNome;
+    // D-132: planejamento e checklist são etapas separadas do encerramento, cada uma com o próprio botão
+    const planejamento = planejamentoAtivo(c);
+    const situacaoDoEncerramento = planejamento && situacaoDoPlanejamento(c);
+    const impedem = planejamento && !planejamento.checklistIniciadoEm ? obrigacoesQueImpedem(planejamento).length : 0;
 
     return (
       <div
@@ -654,12 +678,18 @@ export const ControlView: React.FC = () => {
         <div className="space-y-1.5 pt-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={c.decisaoContinuidade} />
+            {situacaoDoEncerramento && <Selo tom={situacaoDoEncerramento.tom}>{situacaoDoEncerramento.rotulo}</Selo>}
             {c.modalidadeRenovacao === 'Automática' && (
               <span className="text-xs text-muted-foreground">· Renovação automática</span>
             )}
           </div>
           {c.decisaoContinuidadeNota && (
             <p className="text-xs text-muted-foreground leading-snug">{c.decisaoContinuidadeNota}</p>
+          )}
+          {impedem > 0 && (
+            <p className="text-xs font-medium text-atencao-forte">
+              {impedem} {impedem === 1 ? 'obrigação obrigatória impede' : 'obrigações obrigatórias impedem'} o checklist
+            </p>
           )}
         </div>
 
@@ -672,6 +702,14 @@ export const ControlView: React.FC = () => {
             >
               {c.situacao === 'Encerrado' ? 'Ver checklist concluído' : 'Abrir checklist'}
             </button>
+          ) : planejamento ? (
+            <button
+              type="button"
+              onClick={() => abrirPlanejamento(c.id)}
+              className="flex-1 px-3 py-1.5 text-xs font-medium text-atencao-forte bg-atencao-suave border border-atencao/45 rounded-lg hover:bg-atencao/15"
+            >
+              Abrir planejamento
+            </button>
           ) : (
             <button
               type="button"
@@ -679,6 +717,15 @@ export const ControlView: React.FC = () => {
               className="flex-1 px-3 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
             >
               Iniciar análise
+            </button>
+          )}
+          {c.processoEncerramento && planejamento && (
+            <button
+              type="button"
+              onClick={() => abrirPlanejamento(c.id)}
+              className="px-2.5 py-1.5 text-xs font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted/50"
+            >
+              Planejamento
             </button>
           )}
           <button
@@ -920,6 +967,9 @@ export const ControlView: React.FC = () => {
                       const aditivo = adj.aditivoId ? ct.aditivos.find((a) => a.id === adj.aditivoId) : undefined;
                       const situacao = situacaoDoReajuste(adj);
                       const motivo = motivoParaNaoIniciar(ct, adjustments);
+                      // D-130: formalização do reajuste aprovado, com os valores do apostilamento quando já cadastrados
+                      const apostilamento = apostilamentoDoReajuste(adj, ct);
+                      const { valor, indice, percentual } = valoresDoReajuste(adj, ct);
                       return (
                         <tr key={adj.id} className="hover:bg-muted/40">
                           <td className="py-3 px-4 font-mono text-xs font-semibold text-primary whitespace-nowrap">
@@ -942,11 +992,11 @@ export const ControlView: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
-                            {formatCurrency(adj.valorNovo || adj.valorAnterior)}
+                            {formatCurrency(valor)}
                           </td>
                           <td className="py-3 px-4 text-xs text-foreground">
-                            {adj.indice}
-                            {adj.percentualAplicado ? ` (+${adj.percentualAplicado}%)` : ''}
+                            {indice}
+                            {percentual ? ` (+${percentual}%)` : ''}
                           </td>
                           <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
                             {formatDateBR(adj.dataBase)}
@@ -959,7 +1009,18 @@ export const ControlView: React.FC = () => {
                             {situacao === 'Reajuste em negociação' && adj.etapa && (
                               <div className="mt-1 text-[11px] text-muted-foreground">Etapa: {adj.etapa}</div>
                             )}
-                            {aditivo && aditivo.situacaoFormalizacao !== 'Assinado' && (
+                            {aguardaFormalizacao(adj) && (
+                              <div className="mt-1">
+                                <StatusBadge status="Aguardando formalização" />
+                              </div>
+                            )}
+                            {apostilamento && (
+                              <div className="mt-1 space-y-1 text-[11px] text-muted-foreground">
+                                <div>{apostilamento.identificacao}:</div>
+                                <StatusBadge status={apostilamento.situacao} />
+                              </div>
+                            )}
+                            {aditivo && (aditivo.situacaoFormalizacao !== 'Assinado' || aditivoSemEncaminhamento(aditivo)) && (
                               <div className="mt-1 space-y-1 text-[11px] text-muted-foreground">
                                 <div>{aditivo.identificacao}:</div>
                                 <SituacaoDoAditivo aditivo={aditivo} />
@@ -994,6 +1055,16 @@ export const ControlView: React.FC = () => {
                                   >
                                     <Plus className="w-3.5 h-3.5" />
                                     <span>Gerar nova versão</span>
+                                  </button>
+                                )}
+                                {aguardaFormalizacao(adj) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReajusteAFormalizar({ reajuste: adj, contrato: ct })}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-primary bg-primary/8 border border-primary/20 rounded-lg hover:bg-primary/12"
+                                  >
+                                    <FileCheck2 className="w-3.5 h-3.5" />
+                                    <span>Escolher formalização</span>
                                   </button>
                                 )}
                                 <button
@@ -1703,7 +1774,6 @@ export const ControlView: React.FC = () => {
                       if (!ct) return null;
                       const partyName =
                         ct.tipoParte === 'Cliente' ? ct.contratanteNome : ct.contratadaNome;
-                      const effectiveStatus = grupoDaObrigacao(obr);
                       const vencida = obrigacaoVencida(obr);
                       return (
                         <tr
@@ -1732,7 +1802,9 @@ export const ControlView: React.FC = () => {
                             </button>
                           </td>
                           <td className="py-3 px-4 text-xs text-foreground">{partyName}</td>
-                          <td className="py-3 px-4 text-xs text-foreground">{obr.responsavel}</td>
+                          <td className="py-3 px-4 text-xs text-foreground">
+                            <ResponsavelDaAtividade chave={chave('obrigacoes', obr.id)} nome={obr.responsavel} />
+                          </td>
                           <td
                             className={`py-3 px-4 text-xs tabular-nums whitespace-nowrap ${
                               vencida ? 'font-medium text-urgente-forte' : 'text-muted-foreground'
@@ -1744,7 +1816,18 @@ export const ControlView: React.FC = () => {
                             <SituacaoDaObrigacao obrigacao={obr} />
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            {effectiveStatus !== 'Concluída' ? (
+                            <ExecucaoDaAtividade
+                              chave={chave('obrigacoes', obr.id)}
+                              senao={
+                                <button
+                                  type="button"
+                                  onClick={() => openContract(ct.id)}
+                                  className="text-xs font-medium text-muted-foreground hover:underline"
+                                >
+                                  Ver contrato
+                                </button>
+                              }
+                            >
                               <button
                                 type="button"
                                 onClick={() => setSelectedObligation(obr)}
@@ -1752,15 +1835,7 @@ export const ControlView: React.FC = () => {
                               >
                                 Concluir
                               </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openContract(ct.id)}
-                                className="text-xs font-medium text-muted-foreground hover:underline"
-                              >
-                                Ver contrato
-                              </button>
-                            )}
+                            </ExecucaoDaAtividade>
                           </td>
                         </tr>
                       );
@@ -1829,6 +1904,13 @@ export const ControlView: React.FC = () => {
           contrato={reajusteAIniciar.contrato}
           reajuste={reajusteAIniciar.reajuste}
           modo={reajusteAIniciar.modo || 'iniciar'}
+        />
+      )}
+      {reajusteAFormalizar && (
+        <FormalizacaoDoReajusteModal
+          contract={reajusteAFormalizar.contrato}
+          processo={reajusteAFormalizar.reajuste}
+          onClose={() => setReajusteAFormalizar(null)}
         />
       )}
 

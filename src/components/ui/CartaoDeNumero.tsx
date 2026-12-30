@@ -47,6 +47,10 @@ interface CartaoDeNumeroProps {
   marcaDeAtivo?: string;
   /** Mostra a seta ao passar o mouse (o cartão leva a outra lista). */
   seta?: boolean;
+  /** Indicador principal da tela: o rótulo na largura toda e, embaixo, o número maior com o apoio e o ícone (Minhas Atividades, D-142). */
+  destaque?: boolean;
+  /** Explicação que aparece ao parar o mouse. */
+  dica?: string;
   className?: string;
 }
 
@@ -61,10 +65,29 @@ export const CartaoDeNumero: React.FC<CartaoDeNumeroProps> = ({
   ativo = false,
   marcaDeAtivo,
   seta = false,
+  destaque = false,
+  dica,
   className = '',
 }) => {
   const zero = valor === 0 || valor === '0';
-  const conteudo = (
+  const conteudo = destaque ? (
+    <div className="flex h-full min-w-0 flex-1 flex-col justify-between gap-2">
+      <p className="text-xs font-medium text-foreground @[9.75rem]:text-sm">{rotulo}</p>
+      <div className="flex min-w-0 items-end gap-2">
+        <span
+          className={`text-4xl leading-none font-semibold tracking-tight tabular-nums ${zero ? 'text-muted-foreground' : VALOR[corDoValor]}`}
+        >
+          {valor}
+        </span>
+        {detalhe && <span className="min-w-0 text-xs leading-4 text-muted-foreground">{detalhe}</span>}
+        {Icone && (
+          <span aria-hidden="true" className={`ml-auto grid size-8 shrink-0 place-items-center rounded-xl ${LADRILHO[tom]}`}>
+            <Icone className="size-4" />
+          </span>
+        )}
+      </div>
+    </div>
+  ) : (
     <>
       <div className="flex min-w-0 flex-1 flex-col pr-3">
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground @[11rem]:text-sm">
@@ -101,17 +124,23 @@ export const CartaoDeNumero: React.FC<CartaoDeNumeroProps> = ({
     </>
   );
 
-  const base = `group @container relative isolate flex h-full items-center overflow-hidden rounded-3xl border bg-card px-4 py-3.5 text-left text-card-foreground shadow-cartao ${
+  const base = `group @container relative isolate flex h-full items-center overflow-hidden rounded-3xl border bg-card px-4 ${destaque ? 'py-4' : 'py-3.5'} text-left text-card-foreground shadow-cartao ${
     ativo ? ATIVO[tom] : 'border-border'
   } ${className}`;
 
-  if (!onClick) return <div className={base}>{conteudo}</div>;
+  if (!onClick)
+    return (
+      <div className={base} title={dica}>
+        {conteudo}
+      </div>
+    );
 
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={marcaDeAtivo ? ativo : undefined}
+      title={dica}
+      aria-pressed={marcaDeAtivo || destaque ? ativo : undefined}
       className={`${base} transition duration-200 outline-none hover:-translate-y-0.5 hover:shadow-cartao-alta focus-visible:ring-4 focus-visible:ring-primary/25 motion-reduce:hover:translate-y-0`}
     >
       {conteudo}

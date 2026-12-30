@@ -10,7 +10,7 @@ import { SupplierFormModal } from './SupplierFormModal';
 import { LinkDoContrato } from '../legal/LinkDoContrato';
 
 export const SupplierDetailView: React.FC<{ supplierId: string }> = ({ supplierId }) => {
-  const { suppliers, contracts, navigateTo, openClient } = useEstOS();
+  const { suppliers, contracts, navigateTo, openClient, podeOperarSuprimentos } = useEstOS();
   const supplier = suppliers.find((s) => s.id === supplierId);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -137,15 +137,19 @@ export const SupplierDetailView: React.FC<{ supplierId: string }> = ({ supplierI
           <div>
             <h2 className="text-sm font-semibold text-foreground">Contratos vinculados</h2>
             <p className="text-xs text-muted-foreground">
-              Contratos cadastrados pelo Jurídico para este fornecedor
+              Contratos cadastrados pelo Jurídico{podeOperarSuprimentos ? ' ou por Suprimentos' : ''} para este fornecedor
             </p>
           </div>
           <button
             type="button"
-            onClick={() => navigateTo('juridico-contratos', { contractsTab: 'Fornecedor' })}
+            onClick={() =>
+              podeOperarSuprimentos
+                ? navigateTo('suprimentos-contratos')
+                : navigateTo('juridico-contratos', { contractsTab: 'Fornecedor' })
+            }
             className="text-xs font-medium text-primary hover:underline"
           >
-            Ir para Gestão de Contratos (Fornecedores)
+            {podeOperarSuprimentos ? 'Ir para Contratos de Fornecedores' : 'Ir para Gestão de Contratos (Fornecedores)'}
           </button>
         </div>
         {supplierContracts.length === 0 ? (

@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { ArrowLeft, Moon, Sun, type LucideIcon } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { useMoldura } from './MolduraContext';
+import { NotificacoesDoDepartamento } from './NotificacoesDoDepartamento';
 import { iconeDaSecao } from './navegacao';
 import { useIndicadorQueDesliza } from './useIndicadorQueDesliza';
 
@@ -9,7 +10,7 @@ import { useIndicadorQueDesliza } from './useIndicadorQueDesliza';
 // borda a borda, grudado no topo a partir de 768px. É o único lugar do título e das
 // ações da página. Leva o ícone da tela (o do item do menu), a seta de voltar quando a
 // tela é de um registro, o título numa linha, a descrição curta, as ações à direita, o
-// botão do tema e as abas, encostadas na linha de baixo. A partir de 768px, as abas que não
+// sino das notificações (D-130), o botão do tema e as abas, encostadas na linha de baixo. A partir de 768px, as abas que não
 // cabem passam para outra linha, em vez de ficarem escondidas na rolagem (D-122).
 interface CabecalhoProps {
   titulo: React.ReactNode;
@@ -91,7 +92,7 @@ export const Cabecalho: React.FC<CabecalhoProps> = ({
   const Icone = icone ?? iconeDaSecao(nav.section);
 
   return (
-    <header className="z-20 -mx-6 mb-6 flex flex-col gap-3 border-b border-border/70 bg-background/80 px-6 py-3 backdrop-blur-xl md:sticky md:top-0">
+    <header className="relative z-20 -mx-6 mb-6 flex flex-col gap-3 border-b border-border/70 bg-background/80 px-6 py-3 backdrop-blur-xl md:sticky md:top-0">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 md:flex-nowrap">
         <div className="flex min-w-0 items-center gap-3 md:max-w-2/3 md:min-w-48 md:flex-[1_0_auto]">
           <span
@@ -135,10 +136,14 @@ export const Cabecalho: React.FC<CabecalhoProps> = ({
         {acoes ? (
           <div className="flex w-full max-w-full min-w-0 items-start gap-3 md:w-auto md:flex-[1_1_auto] md:items-center md:justify-end">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3 md:flex-initial md:justify-end">{acoes}</div>
-            <BotaoDoTema />
+            <div className="flex shrink-0 items-center gap-1">
+              <NotificacoesDoDepartamento />
+              <BotaoDoTema />
+            </div>
           </div>
         ) : (
-          <div className="flex justify-end md:flex-1">
+          <div className="flex items-center justify-end gap-1 md:flex-1">
+            <NotificacoesDoDepartamento />
             <BotaoDoTema />
           </div>
         )}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ContractAddendum } from '../../types/estos';
+import { aditivoSemEncaminhamento } from '../../utils/encaminhamentoAosDepartamentos';
 import { formatDateBR, formatDateTimeBR } from '../../utils/formatters';
 import {
   aditivoFinalizado,
@@ -30,6 +31,8 @@ export const SituacaoDoAditivo: React.FC<{ aditivo: ContractAddendum }> = ({ adi
       {semResponsavel && aditivo.situacaoFormalizacao !== 'Pendente de assinatura' && (
         <Selo tom={TOM[responsabilidade]}>{responsabilidade}</Selo>
       )}
+      {/* D-130: a situação final não muda; falta só comunicar os departamentos */}
+      {aditivoSemEncaminhamento(aditivo) && <Selo tom="atencao">Encaminhamento aos departamentos pendente</Selo>}
     </span>
   );
 };

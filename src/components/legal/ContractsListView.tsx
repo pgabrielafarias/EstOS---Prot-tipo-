@@ -32,10 +32,12 @@ import {
   aditivoAguardaAssuncao,
   aditivoEmPendentes,
   cadastroPendente,
+  SITUACOES_DE_SUPRIMENTOS,
   SITUACOES_GESTAO,
   SITUACOES_PENDENTES,
 } from '../../utils/situacoesDoContrato';
-import { complementarPendente, progressoDoComplementar } from '../../utils/cadastroComplementar';
+import { contratoDeSuprimentos } from '../../utils/validacaoDeMinuta';
+import { complementarPendente, progressoDoComplementar, usaCadastroComplementar } from '../../utils/cadastroComplementar';
 import { dataPrevistaDoReajuste, reajusteNaoIniciado } from '../../utils/reajustes';
 import {
   alertasDeControle,
@@ -44,8 +46,9 @@ import {
 } from '../../utils/prazosDeControle';
 import { Botao } from '../ui/Botao';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
+import { SeloDaValidacaoDoContrato } from './ValidacaoDeMinuta';
 
-// D-119: andamento do cadastro complementar na linha da Gestão de Contratos
+// D-119: andamento do cadastro complementar na linha da Gestão de Contratos e, na D-128, na de Suprimentos
 const CadastroComplementarDaLinha: React.FC<{ contrato: Contract; onAbrir: () => void }> = ({ contrato, onAbrir }) => {
   if (!complementarPendente(contrato)) {
     return <div className="mt-1 text-xs text-bom-forte">Cadastro complementar concluído</div>;
@@ -152,8 +155,9 @@ const AlertasDeControleDaLinha: React.FC<{
   );
 };
 
-// D-97: coluna "Empresas vinculadas" da Gestão de Contratos: a empresa representante e, abaixo, as
-// coligadas do contrato (mesma regra do registro do contrato); "Nenhuma" quando não há coligadas.
+// D-97: coluna "Empresas vinculadas": a empresa representante e, abaixo, as coligadas do contrato (mesma regra
+// do registro do contrato); "Nenhuma" quando não há coligadas. D-131: igual na Gestão de Contratos, em Pendentes e em
+// Suprimentos, no lugar de "Contratante (EstOS)", que repetia a representante.
 const EmpresasVinculadasDaLinha: React.FC<{ contrato: Contract; proposals: Proposal[] }> = ({
   contrato,
   proposals,
@@ -183,10 +187,12 @@ const EmpresasVinculadasDaLinha: React.FC<{ contrato: Contract; proposals: Propo
 // - Pendentes: da solicitação do Comercial até "Em análise do cliente"; na aba Fornecedores,
 //   "Cadastrar contrato" abre o mesmo cadastro manual da Gestão (D-89);
 // - Gestão de Contratos: a partir de "Pendente de assinatura".
+// D-123: Suprimentos › Contratos de Fornecedores usa a mesma lista, só com os contratos que Suprimentos gere, em todas as
+// etapas, e com o resultado da validação jurídica da minuta.
 
-export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ modo }) => {
+export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' | 'suprimentos' }> = ({ modo }) => {
   const {
-    contracts,
+    contracts: todosOsContratos,
     proposals,
     opportunities,
     adjustments,
@@ -204,14 +210,19 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
   } = useEstOS();
 
   const pendentes = modo === 'pendentes';
+  const suprimentos = modo === 'suprimentos';
+  const contracts = useMemo(
+    () => (suprimentos ? todosOsContratos.filter(contratoDeSuprimentos) : todosOsContratos),
+    [todosOsContratos, suprimentos]
+  );
+  const activeTab: ContractPartyType = suprimentos ? 'Fornecedor' : nav.contractsTab;
   // "Ofício em negociação" só existe para fornecedor.
-  const situacoesDaTela = (pendentes ? SITUACOES_PENDENTES : SITUACOES_GESTAO).filter(
-    (s) => nav.contractsTab !== 'Cliente' || s !== 'Ofício em negociação'
+  const situacoesDaTela = (pendentes ? SITUACOES_PENDENTES : suprimentos ? SITUACOES_DE_SUPRIMENTOS : SITUACOES_GESTAO).filter(
+    (s) => activeTab !== 'Cliente' || s !== 'Ofício em negociação'
   );
   // D-116: com dois processos ativos, o contrato aparece nas duas situações
   const temSituacao = (c: Contract, s: ContractStatus) => situacoesOperacionais(c, adjustments).includes(s);
   const doRecorte = (c: (typeof contracts)[number]) => situacoesDaTela.includes(c.situacao);
-  const activeTab: ContractPartyType = nav.contractsTab;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | ContractStatus>('Todos');
   const [companyFilter, setCompanyFilter] = useState<'Todas' | GroupCompany>('Todas');
@@ -336,8 +347,14 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
   return (
     <div className="entrada-em-cascata space-y-6">
       <Cabecalho
-        titulo={pendentes ? 'Pendentes' : 'Gestão de Contratos'}
-        descricao={pendentes ? 'Contratos em tramitação, da solicitação do Comercial até a análise do cliente' : 'Assinatura, vigência e acervo contratual'}
+        titulo={pendentes ? 'Pendentes' : suprimentos ? 'Contratos de Fornecedores' : 'Gestão de Contratos'}
+        descricao={
+          pendentes
+            ? 'Contratos em tramitação, da solicitação do Comercial até a análise do cliente'
+            : suprimentos
+            ? 'Contratos cadastrados e geridos por Suprimentos, com a validação jurídica da minuta'
+            : 'Assinatura, vigência e acervo contratual'
+        }
         acoes={
           pendentes ? (
             // D-89: em Pendentes, só na aba Fornecedores; abre o mesmo cadastro manual da Gestão de Contratos
@@ -356,7 +373,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           </Botao>
           )
         }
-        abas={
+        abas={suprimentos ? undefined : (
           <>
             <Aba
               ativa={activeTab === 'Cliente'}
@@ -375,7 +392,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
               Fornecedores
             </Aba>
           </>
-        }
+        )}
       />
 
       {/* Search & Filters */}
@@ -500,7 +517,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className={`tabela w-full text-left border-collapse ${pendentes ? '' : 'tabela-compacta'}`}>
+            <table className="tabela tabela-compacta w-full border-collapse text-left [--respiro-da-coluna:5px]">
               <thead>
                 <tr className="border-b border-border bg-muted/45 text-xs font-semibold text-muted-foreground [&>th]:h-10">
                   <th className="py-3 px-4">Número</th>
@@ -508,14 +525,13 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                   <th className="py-3 px-4">
                     {activeTab === 'Cliente' ? 'Cliente' : 'Fornecedor'}
                   </th>
-                  <th className="py-3 px-4">
-                    {activeTab === 'Cliente' ? 'Proposta de origem' : 'Contratante (EstOS)'}
-                  </th>
-                  {!pendentes && <th className="py-3 px-4">Empresas vinculadas</th>}
+                  {activeTab === 'Cliente' && <th className="py-3 px-4">Proposta de origem</th>}
+                  <th className="py-3 px-4">Empresas vinculadas</th>
                   <th className="py-3 px-4 text-right">Valor</th>
                   <th className="py-3 px-4">Vigência</th>
-                  <th className="py-3 px-4">Responsável</th>
+                  <th className="py-3 px-4">{suprimentos ? 'Gestor' : 'Responsável'}</th>
                   <th className="py-3 px-4">Situação</th>
+                  {suprimentos && <th className="py-3 px-4">Validação jurídica</th>}
                   {!pendentes && <th className="py-3 px-4">Alertas de controle</th>}
                   <th className="py-3 px-4 text-right">Ação</th>
                 </tr>
@@ -584,7 +600,7 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                           </button>
                         )}
                         <div className="text-xs text-muted-foreground">
-                          {ct.tipoContrato || 'Tipo contratual a definir pelo Jurídico'}
+                          {ct.tipoContrato || (suprimentos ? 'Tipo contratual a definir' : 'Tipo contratual a definir pelo Jurídico')}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-foreground">
@@ -610,14 +626,14 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs">
-                        {activeTab === 'Cliente' ? (
-                          originProp ? (
+                      {activeTab === 'Cliente' && (
+                        <td className="py-3 px-4 text-xs">
+                          {originProp ? (
                             <div>
                               <button
                                 type="button"
                                 onClick={() => openProposal(originProp.id)}
-                                className="font-mono text-primary hover:underline"
+                                className="text-left font-mono text-primary hover:underline"
                               >
                                 {originProp.numero} ({ct.propostaVersaoAprovada || originProp.versao})
                               </button>
@@ -641,45 +657,42 @@ export const ContractsListView: React.FC<{ modo: 'pendentes' | 'gestao' }> = ({ 
                             </div>
                           ) : (
                             <span className="text-muted-foreground/70">Legado / Direto</span>
-                          )
-                        ) : (
-                          <span className="text-foreground">{ct.empresaGrupo}</span>
-                        )}
-                      </td>
-                      {!pendentes && (
-                        <td className="py-3 px-4 text-xs">
-                          <EmpresasVinculadasDaLinha contrato={ct} proposals={proposals} />
+                          )}
                         </td>
                       )}
+                      <td className="py-3 px-4 text-xs">
+                        <EmpresasVinculadasDaLinha contrato={ct} proposals={proposals} />
+                      </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
                         <ValoresPorMoeda totais={totaisDoContrato(ct)} className="items-end" />
                       </td>
-                      <td className={`py-3 px-4 text-xs text-muted-foreground tabular-nums ${pendentes ? 'whitespace-nowrap' : ''}`}>
-                        {/* D-97: na Gestão, início e término em duas linhas, para a tabela caber sem rolagem lateral */}
+                      <td className="py-3 px-4 text-xs text-muted-foreground tabular-nums">
+                        {/* D-97: início e término em duas linhas, para a tabela caber sem rolagem lateral */}
                         {hasValidityDates ? (
-                          pendentes ? (
-                            `${formatDateBR(ct.dataInicio)} a ${formatDateBR(ct.dataTermino)}`
-                          ) : (
-                            <div className="whitespace-nowrap">
-                              <div>{formatDateBR(ct.dataInicio)}</div>
-                              <div>a {formatDateBR(ct.dataTermino)}</div>
-                            </div>
-                          )
+                          <div className="whitespace-nowrap">
+                            <div>{formatDateBR(ct.dataInicio)}</div>
+                            <div>a {formatDateBR(ct.dataTermino)}</div>
+                          </div>
                         ) : (
                           <span className="text-muted-foreground/70 italic">Vigência a definir</span>
                         )}
                       </td>
-                      <td className={`py-3 px-4 text-xs text-foreground ${pendentes ? 'whitespace-nowrap' : ''}`}>
-                        {ct.responsavelJuridico || (
-                          <span className="text-muted-foreground/70 italic">Aguardando assunção</span>
+                      <td className="py-3 px-4 text-xs text-foreground">
+                        {(suprimentos ? ct.gestorOperacional : ct.responsavelJuridico) || (
+                          <span className="text-muted-foreground/70 italic">{suprimentos ? 'A definir' : 'Aguardando assunção'}</span>
                         )}
                       </td>
                       <td className="py-3 px-4">
                         <SituacaoDoContrato contrato={ct} />
-                        {!pendentes && ct.situacao === 'Pendente de assinatura' && ct.tipoParte === 'Cliente' && (
+                        {!pendentes && ct.situacao === 'Pendente de assinatura' && usaCadastroComplementar(ct) && (
                           <CadastroComplementarDaLinha contrato={ct} onAbrir={() => setComplementarId(ct.id)} />
                         )}
                       </td>
+                      {suprimentos && (
+                        <td className="py-3 px-4">
+                          <SeloDaValidacaoDoContrato contratoId={ct.id} />
+                        </td>
+                      )}
                       {!pendentes && (
                         <td className="py-3 px-4">
                           <AlertasDeControleDaLinha

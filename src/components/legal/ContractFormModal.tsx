@@ -36,7 +36,7 @@ import {
 } from '../../utils/formatters';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
-import { cadastroPendente, estaEmPendentes } from '../../utils/situacoesDoContrato';
+import { cadastroPendente, encerramentoManualBloqueado, estaEmPendentes, mudancaManualBloqueada, SITUACOES_DA_VALIDACAO } from '../../utils/situacoesDoContrato';
 import { DEPARTAMENTOS_DO_ESTOS } from '../../utils/pendenciasDoContrato';
 import {
   camposDeOrigem,
@@ -62,8 +62,10 @@ import {
   gruposDeParcelas as montarGruposDeParcelas,
   gruposDoComplementar,
   limparParcelasDoContrato,
+  usaCadastroComplementar,
   vigenciaBloqueada,
 } from '../../utils/cadastroComplementar';
+import { CATEGORIAS_DO_CADASTRO, contratoDeSuprimentos, versaoNoCadastro } from '../../utils/validacaoDeMinuta';
 import { DocumentosDoPreCadastro } from './DocumentosDoPreCadastro';
 import { ParcelasPorOrigem } from './ParcelasPorOrigem';
 import { PropostasVinculadas } from './PropostasVinculadas';
@@ -120,10 +122,13 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     users,
     currentUser,
     podeOperarContratos,
+    podeOperarSuprimentos,
     avisarAcessoRestrito,
     saveContract,
     openContract,
   } = useEstOS();
+  // D-123: cadastro feito por Suprimentos, em Contratos de Fornecedores
+  const deSuprimentos = editingContract ? contratoDeSuprimentos(editingContract) : podeOperarSuprimentos;
   // D-116: em negociação, o contrato segue na etapa Vigente; o nome mostrado é o das outras telas
   const rotuloDeVigente =
     editingContract?.situacao === 'Vigente'
@@ -418,9 +423,9 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setItens(editingContract.itens);
       setDataInicio(editingContract.dataInicio);
       setDataTermino(editingContract.dataTermino);
-      // D-119: no contrato de cliente em Gestão, o prazo é o do cadastro complementar (pode ter ajuste)
+      // D-119 e D-128: com o cadastro complementar, o prazo é o definido nele (pode ter ajuste)
       setPrazoMeses(
-        (editingContract.tipoParte === 'Cliente' && !estaEmPendentes(editingContract)
+        (usaCadastroComplementar(editingContract) && !estaEmPendentes(editingContract)
           ? null
           : mesesDeVigencia(editingContract.dataInicio, editingContract.dataTermino)) ?? editingContract.prazoMeses
       );
@@ -452,13 +457,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
     const pType = originContract ? originContract.tipoParte : defaultPartyType;
     setTipoParte(pType);
     // D-118: todo cadastro manual começa em "Solicitação pendente" (o campo fica bloqueado)
-    setSituacao('Solicitação pendente');
-    setResponsavelJuridico('Renata Moura');
+    // D-124: o de Suprimentos não é uma solicitação ao Jurídico; começa em "Pendente de análise"
+    setSituacao(deSuprimentos ? 'Pendente de análise' : 'Solicitação pendente');
+    setResponsavelJuridico(deSuprimentos ? '' : 'Renata Moura');
     // Novo contrato decorrente da continuidade mantém o departamento do contrato de origem
-    setDepartamentoResponsavel(originContract?.departamentoResponsavel || '');
+    setDepartamentoResponsavel(originContract?.departamentoResponsavel || (deSuprimentos ? 'Suprimentos' : ''));
     const presetProposal = presetProposalId ? proposals.find((p) => p.id === presetProposalId) : undefined;
-    if (pType === 'Cliente' || presetProposal) {
-      // D-119: no pré-cadastro nada disso é presumido
+    if (pType === 'Cliente' || presetProposal || deSuprimentos) {
+      // D-119 e D-128: antes do cadastro complementar, nada disso é presumido
       alterarVigencia('', '');
       setDataEficacia('');
       setDataBaseReajuste('');
@@ -467,7 +473,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       setIndiceReajuste('');
       setPeriodicidadeReajuste('Não definido');
       setPrazoAntecedenciaDias(null);
-      setGestorOperacional(originContract?.gestorOperacional || '');
+      setGestorOperacional(originContract?.gestorOperacional || (deSuprimentos ? 'Eng. Marcos Vieira' : ''));
     } else {
       alterarVigencia(REFERENCE_TODAY, '2027-12-08');
       setDataEficacia(REFERENCE_TODAY);
@@ -801,6 +807,8 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
   // Cadastro de solicitação assumida: a situação fica em "Em análise" (o nº CT só é gerado quando o
   // contrato avança para "Em elaboração", na página do contrato, depois do cadastro).
   const emCadastro = Boolean(editingContract && cadastroPendente(editingContract));
+  // D-124: contrato de Suprimentos antes da assinatura
+  const situacaoAutomatica = Boolean(editingContract && deSuprimentos && SITUACOES_DA_VALIDACAO.includes(editingContract.situacao));
 
   const cliente = tipoParte === 'Cliente';
   // D-119: informações preliminares só no pré-cadastro; na Gestão de Contratos valem os dados definitivos
@@ -872,7 +880,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
         type="text"
         value={gestorOperacional}
         onChange={(e) => setGestorOperacional(e.target.value)}
-        placeholder="A definir pelo Jurídico"
+        placeholder={deSuprimentos ? 'A definir' : 'A definir pelo Jurídico'}
         className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl"
       />
     </label>
@@ -1000,7 +1008,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
 
   const displayIdentifier = editingContract
     ? getContractDisplayCode(editingContract)
-    : 'Gerado automaticamente (SOL-2026-XXXX)';
+    : `Gerado automaticamente (${deSuprimentos ? 'CF' : 'SOL'}-2026-XXXX)`;
 
   return (
     <Modal
@@ -1016,7 +1024,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
       subtitle={
         tipoParte === 'Cliente'
           ? 'Etapa 1 de 2 · Dados iniciais, recuperados da proposta aprovada. Os dados definitivos entram no cadastro complementar, em Pendente de assinatura.'
-          : 'Cadastro manual direto pelo Jurídico com associação opcional a equipamentos do EstOS'
+          : `Cadastro ${deSuprimentos ? 'feito por Suprimentos' : 'manual direto pelo Jurídico'} com associação opcional a equipamentos do EstOS`
       }
       size="2xl"
       footer={
@@ -1136,14 +1144,14 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div className="block">
               <span className="text-xs font-medium text-foreground">
-                {!editingContract?.numero
+                {!editingContract?.numero && !deSuprimentos
                   ? 'Identificador da solicitação'
                   : 'Número do contrato (automático)'}
               </span>
               <div className="mt-1 px-3 py-2 text-xs font-mono bg-muted/50 border border-border rounded-lg text-foreground">
                 {displayIdentifier}
               </div>
-              {!editingContract?.numero && (
+              {!editingContract?.numero && !deSuprimentos && (
                 <div className="text-xs text-muted-foreground mt-1">
                   O nº definitivo ({tipoParte === 'Cliente' ? 'CT' : 'CF'}-2026-XXXX) será gerado automaticamente ao avançar para &quot;Em elaboração&quot;.
                 </div>
@@ -1177,7 +1185,7 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                 <select
                   value={situacao}
                   onChange={(e) => setSituacao(e.target.value as ContractStatus)}
-                  disabled={emCadastro}
+                  disabled={emCadastro || situacaoAutomatica}
                   className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card disabled:opacity-70"
                 >
                   {/* Interrupções e status de continuidade mudam por ações próprias; aqui só são mantidos */}
@@ -1192,16 +1200,29 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
                   {editingContract && (editingContract.situacao === 'Solicitação pendente' || editingContract.situacao === 'Em análise' || editingContract.numeroSolicitacao) && (
                     <option value="Em análise">Em análise</option>
                   )}
-                  <option value="Em elaboração">Em elaboração</option>
-                  <option value="Em análise do cliente">Em análise do cliente</option>
+                  {!mudancaManualBloqueada(editingContract, 'Em elaboração') && (
+                    <>
+                      <option value="Em elaboração">Em elaboração</option>
+                      <option value="Em análise do cliente">Em análise do cliente</option>
+                    </>
+                  )}
                   <option value="Pendente de assinatura">Pendente de assinatura</option>
                   <option value="Vigente" disabled={vigenciaBloqueada(editingContract, 'Vigente')}>
                     {rotuloDeVigente}
                     {vigenciaBloqueada(editingContract, 'Vigente') ? ' (exige o cadastro complementar)' : ''}
                   </option>
-                  <option value="Em encerramento">Em encerramento</option>
-                  <option value="Encerrado">Encerrado</option>
+                  {(['Em encerramento', 'Encerrado'] as const).map((s) => (
+                    <option key={s} value={s} disabled={encerramentoManualBloqueado(editingContract, s)}>
+                      {s}
+                      {encerramentoManualBloqueado(editingContract, s) ? ' (pela Análise de Continuidade)' : ''}
+                    </option>
+                  ))}
                 </select>
+                {situacaoAutomatica && (
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Muda pelo encaminhamento ao Jurídico e pela decisão dele.
+                  </span>
+                )}
               </label>
             )}
 
@@ -1328,21 +1349,23 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
               </>
             )}
 
-            <label className="block">
-              <span className="text-xs font-medium text-foreground">Responsável jurídico</span>
-              <select
-                value={responsavelJuridico}
-                onChange={(e) => setResponsavelJuridico(e.target.value)}
-                className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
-              >
-                <option value="">A definir</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.nome}>
-                    {u.nome}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!deSuprimentos && (
+              <label className="block">
+                <span className="text-xs font-medium text-foreground">Responsável jurídico</span>
+                <select
+                  value={responsavelJuridico}
+                  onChange={(e) => setResponsavelJuridico(e.target.value)}
+                  className="mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card"
+                >
+                  <option value="">A definir</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.nome}>
+                      {u.nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {!cliente && campoGestor}
             {!cliente && campoValorTotal}
           </div>
@@ -1655,6 +1678,24 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
             usuario={currentUser.nome}
           />
         )}
+        {/* D-124 e D-141: a minuta recebida do fornecedor e os complementares, já no cadastro, de Suprimentos ou do Jurídico */}
+        {!cliente && (
+          <DocumentosDoPreCadastro
+            vinculados={editingContract?.arquivos || []}
+            novos={novosArquivos}
+            onChange={setNovosArquivos}
+            usuario={currentUser.nome}
+            categorias={CATEGORIAS_DO_CADASTRO}
+            titulo="Minuta e documentos (opcional)"
+            ajuda={
+              deSuprimentos
+                ? 'A minuta só é exigida ao encaminhar ao Jurídico e também pode ser anexada depois, na aba Arquivos do contrato.'
+                : 'A minuta também pode ser anexada depois, na aba Arquivos do contrato.'
+            }
+            exemplo="Ex.: Minuta_Fornecedor.docx"
+            versaoDe={versaoNoCadastro}
+          />
+        )}
 
         {/* D-119: preliminares do contrato de cliente; o que for preenchido aparece no cadastro complementar */}
         {emPreCadastro && (
@@ -1684,8 +1725,17 @@ export const ContractFormModal: React.FC<ContractFormModalProps> = ({
           </p>
         )}
 
+        {/* D-128: no contrato de Suprimentos, só depois da assinatura e antes de Vigente */}
+        {deSuprimentos && (
+          <p className="text-xs text-muted-foreground">
+            {editingContract && !estaEmPendentes(editingContract)
+              ? 'Vigência, renovação e reajuste são atualizados no cadastro complementar, no registro do contrato.'
+              : 'Vigência, renovação e reajuste são definidos no cadastro complementar, depois da assinatura e antes de o contrato passar a Vigente.'}
+          </p>
+        )}
+
         {/* Vigência, Renovação e Reajuste */}
-        {!cliente && (
+        {!cliente && !deSuprimentos && (
           <section className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5">
               Vigência, Renovação e Reajuste

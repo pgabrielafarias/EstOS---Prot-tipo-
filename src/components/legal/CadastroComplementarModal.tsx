@@ -19,6 +19,7 @@ import {
   complementarPendente,
   contratosAssinados,
   dadosDoComplementar,
+  exigeObrigatorios,
   gruposDoComplementar,
   manifestacaoCalculada,
   problemaNoNomeDoAssinado,
@@ -30,13 +31,15 @@ import {
 } from '../../utils/cadastroComplementar';
 import { DEPARTAMENTOS_DO_ESTOS } from '../../utils/pendenciasDoContrato';
 import { propostasDoContrato, propostasResolvidas } from '../../utils/propostasVinculadas';
+import { contratoDeSuprimentos } from '../../utils/validacaoDeMinuta';
 import { Botao } from '../ui/Botao';
 import { CampoNumerico } from '../ui/CampoNumerico';
 import { Modal } from '../ui/Modal';
 import { Selo } from '../ui/Selo';
 import { ParcelasPorOrigem } from './ParcelasPorOrigem';
 
-const CAMPO = 'mt-1 w-full px-3 h-10 py-2 text-sm border border-input rounded-xl bg-card';
+const BASE_DO_CAMPO = 'mt-1 w-full px-3 h-10 py-2 text-sm border rounded-xl bg-card';
+const CAMPO = `${BASE_DO_CAMPO} border-input`;
 const AREA = 'mt-1 w-full px-3 py-2 text-sm border border-input rounded-xl bg-card';
 const INDICES = ['IPCA', 'IGP-M', 'INPC'];
 
@@ -60,13 +63,16 @@ const SimOuNao: React.FC<{
   valor: '' | 'Sim' | 'Não';
   opcoes: Array<{ valor: 'Sim' | 'Não'; rotulo: string }>;
   onChange: (valor: 'Sim' | 'Não') => void;
-}> = ({ nome, valor, opcoes, onChange }) => (
-  <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label={nome}>
+  invalido: boolean;
+}> = ({ nome, valor, opcoes, onChange, invalido }) => (
+  <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label={nome} aria-invalid={invalido}>
     {opcoes.map((o) => (
       <label
         key={o.valor}
         className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm ${
-          valor === o.valor ? 'border-primary bg-primary/8 font-medium text-primary' : 'border-input bg-card text-foreground'
+          valor === o.valor
+            ? 'border-primary bg-primary/8 font-medium text-primary'
+            : `bg-card text-foreground ${invalido ? 'border-urgente' : 'border-input'}`
         }`}
       >
         <input type="radio" name={nome} checked={valor === o.valor} onChange={() => onChange(o.valor)} />
@@ -84,6 +90,8 @@ interface CadastroComplementarModalProps {
 
 // D-119: segunda etapa do cadastro do contrato de cliente, no mesmo registro. Em "Pendente de assinatura" recebe os dados
 // definitivos (com rascunho); depois da vigência, é por aqui que eles são atualizados.
+// D-128: o contrato de Suprimentos usa a mesma janela só com vigência, renovação e reajuste; concluir passa a Vigente.
+// D-143: no contrato de cliente, concluir também passa a Vigente, e o documento final assinado é opcional.
 export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps> = ({ open, onClose, contract }) => {
   const { proposals, opportunities, users, addContractAttachment, salvarRascunhoDoComplementar, concluirComplementar } =
     useEstOS();
@@ -92,6 +100,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
   const [nomeDoArquivo, setNomeDoArquivo] = useState('');
   const [erroDoArquivo, setErroDoArquivo] = useState('');
   const [erros, setErros] = useState<string[]>([]);
+  const [tentouConcluir, setTentouConcluir] = useState(false);
   const topo = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -101,6 +110,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
     setNomeDoArquivo(`${getContractDisplayCode(contract)}_Contrato_Assinado.pdf`);
     setErroDoArquivo('');
     setErros([]);
+    setTentouConcluir(false);
   }, [open, contract.id]);
 
   if (!open) return null;
@@ -137,6 +147,8 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
 
   const codigo = getContractDisplayCode(contract);
   const pendente = complementarPendente(contract);
+  const deSuprimentos = contratoDeSuprimentos(contract);
+  const passaAVigente = deSuprimentos && contract.situacao === 'Pendente de assinatura';
   const propostas = propostasResolvidas(contract, proposals);
   const vinculos = propostasDoContrato(contract);
   const oportunidade = opportunities.find((o) => o.id === contract.oportunidadeOrigemId);
@@ -177,8 +189,19 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
       return;
     }
     setErros(falhas);
+    setTentouConcluir(true);
     topo.current?.scrollIntoView({ block: 'start' });
   };
+
+  // D-143: depois de tentar concluir, cada obrigatório vazio fica destacado até ser preenchido
+  const falta = (campo: keyof DadosDoComplementar): boolean =>
+    tentouConcluir && exigeObrigatorios(contract) && faltando.some((r) => r.campo === campo);
+  const doCampo = (campo: keyof DadosDoComplementar, extra = '') => ({
+    'aria-invalid': falta(campo),
+    className: `${BASE_DO_CAMPO} ${falta(campo) ? 'border-urgente' : 'border-input'} ${extra}`,
+  });
+  const aviso = (campo: keyof DadosDoComplementar, texto: string) =>
+    falta(campo) && <span className="mt-1 block text-xs text-urgente-forte">{texto}</span>;
 
   const secao = (numero: number, nome: SecaoDoComplementar, Icone: LucideIcon, conteudo: React.ReactNode) => {
     const faltam = requisitos.filter((r) => r.secao === nome && !r.ok);
@@ -211,7 +234,9 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
       title={`${pendente ? 'Cadastro complementar' : 'Dados definitivos do contrato'} · ${codigo}`}
       subtitle={
         pendente
-          ? 'Etapa 2 de 2 · Dados definitivos do contrato assinado, no mesmo registro do pré-cadastro.'
+          ? deSuprimentos
+            ? 'Preencha ou confira a vigência, a renovação e o reajuste do contrato assinado.'
+            : 'Etapa 2 de 2 · Dados definitivos do contrato assinado, no mesmo registro do pré-cadastro.'
           : 'Atualize os dados definitivos. Os valores anteriores ficam no histórico do contrato.'
       }
       size="2xl"
@@ -234,7 +259,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
           )}
           <Botao variante="principal" onClick={concluir}>
             <Check />
-            {pendente ? 'Concluir cadastro' : 'Salvar alterações'}
+            {passaAVigente ? 'Concluir e passar para Vigente' : pendente ? 'Concluir cadastro' : 'Salvar alterações'}
           </Botao>
         </>
       }
@@ -247,7 +272,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
               <span className="grid size-6 place-items-center rounded-full bg-bom text-white">
                 <Check className="size-3.5" />
               </span>
-              Pré-cadastro
+              {deSuprimentos ? 'Cadastro inicial' : 'Pré-cadastro'}
             </li>
             <li className="inline-flex items-center gap-2 font-semibold text-primary" aria-current="step">
               <span className="grid size-6 place-items-center rounded-full bg-primary text-primary-foreground">
@@ -287,20 +312,46 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
           </div>
         )}
 
-        {/* Dados recuperados do pré-cadastro */}
-        <section className="rounded-2xl border border-dashed border-border p-4 space-y-3" aria-label="Dados do pré-cadastro">
+        {/* Dados recuperados do pré-cadastro. No contrato de Suprimentos, só para conferência */}
+        <section
+          className="rounded-2xl border border-dashed border-border p-4 space-y-3"
+          aria-label={deSuprimentos ? 'Dados do contrato' : 'Dados do pré-cadastro'}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-foreground">Dados do pré-cadastro</h3>
-            <button
-              type="button"
-              onClick={() => setEditaRecuperados((v) => !v)}
-              aria-expanded={editaRecuperados}
-              className="text-xs font-medium text-primary hover:underline"
-            >
-              {editaRecuperados ? 'Ver resumo' : 'Atualizar o que mudou na negociação'}
-            </button>
+            <h3 className="text-sm font-semibold text-foreground">{deSuprimentos ? 'Dados do contrato' : 'Dados do pré-cadastro'}</h3>
+            {!deSuprimentos && (
+              <button
+                type="button"
+                onClick={() => setEditaRecuperados((v) => !v)}
+                aria-expanded={editaRecuperados}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                {editaRecuperados ? 'Ver resumo' : 'Atualizar o que mudou na negociação'}
+              </button>
+            )}
           </div>
-          {!editaRecuperados ? (
+          {deSuprimentos ? (
+            <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              <Recuperado rotulo="Contrato">
+                <span className="font-mono">{codigo}</span>
+              </Recuperado>
+              <Recuperado rotulo="Fornecedor">
+                {contract.contratadaNome}
+                {contract.contratadaCnpj && (
+                  <span className="block font-mono font-normal text-muted-foreground">{contract.contratadaCnpj}</span>
+                )}
+              </Recuperado>
+              <Recuperado rotulo="Empresa contratante">{rotuloDaEmpresa(contract.empresaGrupo)}</Recuperado>
+              <Recuperado rotulo="Valor do contrato">
+                <span className="font-mono tabular-nums">{formatarTotaisPorMoeda(totaisDoContrato(contract))}</span>
+              </Recuperado>
+              <Recuperado rotulo="Gestor operacional">{contract.gestorOperacional}</Recuperado>
+              <Recuperado rotulo="Departamento responsável">{contract.departamentoResponsavel}</Recuperado>
+              <Recuperado rotulo="Objeto" largo>
+                {contract.titulo}
+              </Recuperado>
+            </dl>
+          ) : !editaRecuperados ? (
             <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
               <Recuperado rotulo="Contrato">
                 <span className="font-mono">{codigo}</span>
@@ -436,36 +487,46 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
 
         {secao(
           1,
-          'Formalização e vigência',
-          FileCheck2,
+          deSuprimentos ? 'Vigência' : 'Formalização e vigência',
+          deSuprimentos ? CalendarRange : FileCheck2,
           <>
-            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
-              <input
-                type="checkbox"
-                checked={dados.assinaturaConfirmada}
-                onChange={(e) => mudar({ assinaturaConfirmada: e.target.checked })}
-                className="mt-0.5"
-              />
-              <span>
-                Confirmo que o contrato foi assinado pelo cliente<span className="text-urgente-forte"> *</span>
-              </span>
-            </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="block">
-                <Rotulo texto="Data de assinatura" obrigatorio />
-                <input type="date" value={dados.dataAssinatura} onChange={(e) => mudar({ dataAssinatura: e.target.value })} className={CAMPO} />
+            {!deSuprimentos && (
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  aria-invalid={falta('assinaturaConfirmada')}
+                  checked={dados.assinaturaConfirmada}
+                  onChange={(e) => mudar({ assinaturaConfirmada: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  Confirmo que o contrato foi assinado pelo cliente<span className="text-urgente-forte"> *</span>
+                  {aviso('assinaturaConfirmada', 'Marque para confirmar a assinatura do cliente.')}
+                </span>
               </label>
+            )}
+            <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${deSuprimentos ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+              {!deSuprimentos && (
+                <label className="block">
+                  <Rotulo texto="Data de assinatura" obrigatorio />
+                  <input type="date" value={dados.dataAssinatura} onChange={(e) => mudar({ dataAssinatura: e.target.value })} {...doCampo('dataAssinatura')} />
+                  {aviso('dataAssinatura', 'Informe a data de assinatura.')}
+                </label>
+              )}
               <label className="block">
                 <Rotulo texto="Início da vigência" obrigatorio />
-                <input type="date" value={dados.dataInicio} onChange={(e) => mudarVigencia({ dataInicio: e.target.value })} className={CAMPO} />
+                <input type="date" value={dados.dataInicio} onChange={(e) => mudarVigencia({ dataInicio: e.target.value })} {...doCampo('dataInicio')} />
+                {aviso('dataInicio', 'Informe o início da vigência.')}
               </label>
               <label className="block">
                 <Rotulo texto="Término da vigência" obrigatorio />
-                <input type="date" value={dados.dataTermino} onChange={(e) => mudarVigencia({ dataTermino: e.target.value })} className={CAMPO} />
+                <input type="date" value={dados.dataTermino} onChange={(e) => mudarVigencia({ dataTermino: e.target.value })} {...doCampo('dataTermino')} />
+                {aviso('dataTermino', 'Informe o término da vigência.')}
               </label>
               <label className="block">
-                <Rotulo texto="Prazo (meses)" />
-                <CampoNumerico min={0} zeroComoVazio value={dados.prazoMeses} onValueChange={mudarPrazo} className={CAMPO} />
+                <Rotulo texto="Prazo (meses)" obrigatorio={deSuprimentos} />
+                <CampoNumerico min={0} zeroComoVazio value={dados.prazoMeses} onValueChange={mudarPrazo} {...doCampo('prazoMeses')} />
+                {aviso('prazoMeses', 'Informe o prazo em meses.')}
                 <span className="mt-1 block text-xs text-muted-foreground">
                   {prazoDaVigencia !== null && dados.prazoMeses !== prazoDaVigencia
                     ? `Ajustado; pelas datas seriam ${prazoDaVigencia} meses.`
@@ -477,8 +538,8 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                 <input type="date" value={dados.dataEficacia} onChange={(e) => mudar({ dataEficacia: e.target.value })} className={CAMPO} />
               </label>
             </div>
-            <div className="rounded-xl bg-muted/50 p-3 space-y-2.5">
-              <Rotulo texto="Documento final assinado (PDF)" obrigatorio />
+            {!deSuprimentos && <div className="rounded-xl bg-muted/50 p-3 space-y-2.5">
+              <Rotulo texto="Documento final assinado (PDF)" />
               {documento ? (
                 <p className="text-xs text-foreground">
                   <span className="font-mono font-medium break-all">{documento.nome}</span> · {documento.versao} · anexado por{' '}
@@ -527,11 +588,11 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                 </p>
               )}
               <p className="text-xs text-muted-foreground">O arquivo aparece também na aba Arquivos do contrato.</p>
-            </div>
+            </div>}
           </>
         )}
 
-        {secao(
+        {!deSuprimentos && secao(
           2,
           'Condições financeiras',
           Wallet,
@@ -553,8 +614,9 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                   placeholder="R$ 0,00"
                   value={dados.valorTotal}
                   onValueChange={(n) => mudar({ valorTotal: n ?? 0 })}
-                  className={`${CAMPO} font-mono`}
+                  {...doCampo('valorTotal', 'font-mono')}
                 />
+                {aviso('valorTotal', 'Informe o valor contratual definitivo.')}
                 {temMoedaEstrangeira(contract.totaisPorMoeda) && (
                   <span className="mt-1 block text-xs text-muted-foreground">
                     Só a parte em reais; em outra moeda:{' '}
@@ -567,8 +629,9 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                 <input
                   value={dados.principaisCondicoesPagamento}
                   onChange={(e) => mudar({ principaisCondicoesPagamento: e.target.value })}
-                  className={CAMPO}
+                  {...doCampo('principaisCondicoesPagamento')}
                 />
+                {aviso('principaisCondicoesPagamento', 'Informe as condições de pagamento ou adicione as parcelas.')}
               </label>
             </div>
             <div className="space-y-2">
@@ -595,7 +658,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
         )}
 
         {secao(
-          3,
+          deSuprimentos ? 2 : 3,
           'Renovação e continuidade',
           Repeat,
           <>
@@ -609,7 +672,9 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                   { valor: 'Não', rotulo: 'Não' },
                 ]}
                 onChange={(renovacao) => mudar({ renovacao })}
+                invalido={falta('renovacao')}
               />
+              {aviso('renovacao', 'Escolha Sim ou Não.')}
             </div>
             {dados.renovacao === 'Sim' && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -618,12 +683,13 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                   <select
                     value={dados.modalidadeRenovacao}
                     onChange={(e) => mudar({ modalidadeRenovacao: e.target.value as DadosDoComplementar['modalidadeRenovacao'] })}
-                    className={CAMPO}
+                    {...doCampo('modalidadeRenovacao')}
                   >
                     <option value="">Selecione</option>
                     <option value="Mediante aditivo expresso">Mediante aditivo expresso</option>
                     <option value="Automática">Automática</option>
                   </select>
+                  {aviso('modalidadeRenovacao', 'Selecione a modalidade.')}
                 </label>
                 <label className="block">
                   <Rotulo texto="Antecedência (dias)" obrigatorio />
@@ -634,8 +700,9 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                       setDados((d) => comManifestacao(d, { prazoAntecedenciaDias }));
                       setErros([]);
                     }}
-                    className={CAMPO}
+                    {...doCampo('prazoAntecedenciaDias')}
                   />
+                  {aviso('prazoAntecedenciaDias', 'Informe a antecedência em dias.')}
                 </label>
                 <label className="block">
                   <Rotulo texto="Prazo para manifestação" />
@@ -669,7 +736,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
         )}
 
         {secao(
-          4,
+          deSuprimentos ? 3 : 4,
           'Reajustes',
           RotateCw,
           <>
@@ -683,19 +750,22 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                   { valor: 'Não', rotulo: 'Não possui reajuste' },
                 ]}
                 onChange={(valor) => mudar({ reajuste: valor })}
+                invalido={falta('reajuste')}
               />
+              {aviso('reajuste', 'Escolha se o contrato prevê reajuste.')}
             </div>
             {dados.reajuste === 'Sim' && (
               <>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="block">
                     <Rotulo texto="Índice de reajuste" obrigatorio />
-                    <select value={dados.indiceReajuste} onChange={(e) => mudar({ indiceReajuste: e.target.value })} className={CAMPO}>
+                    <select value={dados.indiceReajuste} onChange={(e) => mudar({ indiceReajuste: e.target.value })} {...doCampo('indiceReajuste')}>
                       <option value="">Selecione</option>
                       {Array.from(new Set([...INDICES, dados.indiceReajuste].filter(Boolean))).map((i) => (
                         <option key={i}>{i}</option>
                       ))}
                     </select>
+                    {aviso('indiceReajuste', 'Selecione o índice.')}
                   </label>
                   <label className="block">
                     <Rotulo texto="Periodicidade" obrigatorio />
@@ -704,12 +774,13 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                       onChange={(e) =>
                         mudar({ periodicidadeReajuste: e.target.value as DadosDoComplementar['periodicidadeReajuste'] })
                       }
-                      className={CAMPO}
+                      {...doCampo('periodicidadeReajuste')}
                     >
                       <option value="">Selecione</option>
                       <option value="Anual">Anual</option>
                       <option value="Semestral">Semestral</option>
                     </select>
+                    {aviso('periodicidadeReajuste', 'Selecione a periodicidade.')}
                   </label>
                   <label className="block">
                     <Rotulo texto="Data-base" obrigatorio />
@@ -717,8 +788,9 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
                       type="date"
                       value={dados.dataBaseReajuste}
                       onChange={(e) => mudar({ dataBaseReajuste: e.target.value })}
-                      className={CAMPO}
+                      {...doCampo('dataBaseReajuste')}
                     />
+                    {aviso('dataBaseReajuste', 'Informe a data-base.')}
                   </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -744,7 +816,7 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
           </>
         )}
 
-        {secao(
+        {!deSuprimentos && secao(
           5,
           'Gestão operacional',
           Settings2,
@@ -752,20 +824,22 @@ export const CadastroComplementarModal: React.FC<CadastroComplementarModalProps>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="block">
                 <Rotulo texto="Gestor operacional responsável" obrigatorio />
-                <input value={dados.gestorOperacional} onChange={(e) => mudar({ gestorOperacional: e.target.value })} className={CAMPO} />
+                <input value={dados.gestorOperacional} onChange={(e) => mudar({ gestorOperacional: e.target.value })} {...doCampo('gestorOperacional')} />
+                {aviso('gestorOperacional', 'Informe o gestor operacional.')}
               </label>
               <label className="block">
                 <Rotulo texto="Departamento responsável" obrigatorio />
                 <select
                   value={dados.departamentoResponsavel}
                   onChange={(e) => mudar({ departamentoResponsavel: e.target.value as ObligationDepartment | '' })}
-                  className={CAMPO}
+                  {...doCampo('departamentoResponsavel')}
                 >
                   <option value="">Selecione</option>
                   {DEPARTAMENTOS_DO_ESTOS.map((d) => (
                     <option key={d}>{d}</option>
                   ))}
                 </select>
+                {aviso('departamentoResponsavel', 'Selecione o departamento.')}
               </label>
               <label className="block">
                 <Rotulo texto="Condições de execução e fiscalização" />

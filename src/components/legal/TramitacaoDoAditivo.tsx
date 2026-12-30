@@ -11,6 +11,8 @@ import {
 } from '../../types/estos';
 import { formatDateBR, formatDateTimeBR } from '../../utils/formatters';
 import { documentoAssinadoDoAditivo } from '../../utils/formalizacaoDoAditivo';
+import { contratoDeSuprimentos, departamentoGestor } from '../../utils/validacaoDeMinuta';
+import { chave } from '../../utils/minhasAtividades';
 import {
   aditivoAguardaAssuncao,
   aditivoFinalizado,
@@ -28,6 +30,7 @@ import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
 import { CaminhoDeEtapas } from '../ui/CaminhoDeEtapas';
 import { Selo } from '../ui/Selo';
+import { ExecucaoDaAtividade, OpcoesDeResponsavel, ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
 import { AcoesDeAssinaturaDoAditivo } from './AcoesDeAssinaturaDoAditivo';
 import { AnexoDoAditivoModal } from './AnexoDoAditivoModal';
 import { DocumentosDoAditivo } from './DocumentosDoAditivo';
@@ -85,7 +88,6 @@ export const TramitacaoDoAditivo: React.FC<{
   onIrParaReajustes: () => void;
 }> = ({ contract, aditivo, onIrParaReajustes }) => {
   const {
-    users,
     advanceAddendum,
     registrarPendenciaDoAditivo,
     atualizarPendenciaDoAditivo,
@@ -273,7 +275,7 @@ export const TramitacaoDoAditivo: React.FC<{
               Congelar
             </Botao>
           )}
-          {podeOperarContratos && podeEncaminharDepois(aditivo) && (
+          {podeOperarContratos && podeEncaminharDepois(aditivo) && !contratoDeSuprimentos(contract) && (
             <Botao variante="contorno" tamanho="pequeno" onClick={() => setEncaminhando(true)}>
               <Send />
               Encaminhar para Contratos Pendentes
@@ -381,13 +383,13 @@ export const TramitacaoDoAditivo: React.FC<{
                       <Selo tom={p.situacao === 'Aberta' ? 'atencao' : 'bom'}>{p.situacao}</Selo>
                     </div>
                     <div className="text-muted-foreground">
-                      {p.categoria} · Responsável: {p.responsavel || '—'} · Registrada em {formatDateTimeBR(p.dataRegistro)} por{' '}
-                      {p.registradoPor}
+                      {p.categoria} · Registrada em {formatDateTimeBR(p.dataRegistro)} por {p.registradoPor}
                       {p.dataResolucao
                         ? ` · Resolvida em ${formatDateTimeBR(p.dataResolucao)}${p.resolvidoPor ? ` por ${p.resolvidoPor}` : ''}`
                         : ''}
                     </div>
                     {p.observacoes && <div className="text-muted-foreground">Observações: {p.observacoes}</div>}
+                    <ResponsavelDaAtividade chave={chave('pendencias', p.id)} nome={p.responsavel} />
                   </div>
                   {p.situacao === 'Aberta' && conduz && !aditivoFinalizado(aditivo) && etapa !== 'Congelado' && (
                     <div className="flex gap-2">
@@ -395,17 +397,19 @@ export const TramitacaoDoAditivo: React.FC<{
                         <Pencil />
                         Editar
                       </Botao>
-                      <Botao
-                        variante="contorno"
-                        tamanho="pequeno"
-                        onClick={() => {
-                          setResolvendo(p);
-                          setObservacaoResolucao('');
-                        }}
-                      >
-                        <Check />
-                        Resolver
-                      </Botao>
+                      <ExecucaoDaAtividade chave={chave('pendencias', p.id)}>
+                        <Botao
+                          variante="contorno"
+                          tamanho="pequeno"
+                          onClick={() => {
+                            setResolvendo(p);
+                            setObservacaoResolucao('');
+                          }}
+                        >
+                          <Check />
+                          Resolver
+                        </Botao>
+                      </ExecucaoDaAtividade>
                     </div>
                   )}
                 </div>
@@ -543,21 +547,19 @@ export const TramitacaoDoAditivo: React.FC<{
                   ))}
                 </select>
               </label>
-              <label className="block">
-                <span className="font-medium text-foreground">Responsável (quando aplicável)</span>
-                <select
-                  value={pendencia.dados.responsavel || ''}
-                  onChange={(e) => alterarPendencia('responsavel', e.target.value)}
-                  className={CAMPO}
-                >
-                  <option value="">—</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.nome}>
-                      {u.nome}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {/* D-134: depois do registro, o responsável muda pela gestão central, na própria pendência */}
+              {!pendencia.id && (
+                <label className="block">
+                  <span className="font-medium text-foreground">Responsável (opcional)</span>
+                  <select
+                    value={pendencia.dados.responsavel || ''}
+                    onChange={(e) => alterarPendencia('responsavel', e.target.value)}
+                    className={CAMPO}
+                  >
+                    <OpcoesDeResponsavel departamento={departamentoGestor(contract)} />
+                  </select>
+                </label>
+              )}
             </div>
             <label className="block">
               <span className="font-medium text-foreground">Observações</span>

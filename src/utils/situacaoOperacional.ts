@@ -6,7 +6,7 @@ import { aditivoFinalizado } from './situacoesDoContrato';
 // etapa do próprio contrato (Vigente, Em encerramento...). "Reajuste em negociação", "Aditivo em negociação" e "Ofício
 // em negociação" nunca são gravadas: vêm dos processos ativos, então terminam sozinhas quando os processos terminam.
 
-type ContratoComProcessos = Pick<Contract, 'id' | 'tipoParte' | 'situacao' | 'aditivos'>;
+type ContratoComProcessos = Pick<Contract, 'id' | 'tipoParte' | 'situacao' | 'aditivos' | 'apostilamentos'>;
 
 // Etapas em que os processos definem a situação exibida. Antes da vigência e do pedido de encerramento em diante, vale
 // a etapa do contrato, mesmo com processo aberto.
@@ -23,8 +23,9 @@ const situacaoDoTermo = (
 
 /**
  * Situações do contrato, uma por tipo de processo ativo e sempre ao menos uma. O reajuste conta do início da análise
- * até a decisão do cliente e, aprovado, até o termo aditivo dele ser assinado ou cancelado. O termo aditivo conta do
- * registro até a assinatura ou o cancelamento. Sem processo ativo, vale a etapa do contrato.
+ * até a decisão do cliente e, aprovado, até o termo aditivo dele ser assinado ou cancelado ou o apostilamento ser
+ * concluído (D-130). O termo aditivo conta do registro até a assinatura ou o cancelamento. Sem processo ativo, vale a
+ * etapa do contrato.
  */
 export function situacoesOperacionais(c: ContratoComProcessos, adjustments: ContractAdjustment[]): ContractStatus[] {
   if (!ETAPAS_COM_PROCESSOS.includes(c.situacao)) return [c.situacao];
