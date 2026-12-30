@@ -9,6 +9,8 @@ export type GroupCompany =
   | 'Techscan';
 
 export type NavSection =
+  | 'minhas-atividades' // D-133
+  | 'solicitacoes' // D-138
   | 'crm-clientes'
   | 'crm-fornecedores'
   | 'crm-propostas'
@@ -19,7 +21,8 @@ export type NavSection =
   | 'juridico-contratos'
   | 'juridico-controle'
   | 'juridico-processos-ativos'
-  | 'juridico-processos-encerrados';
+  | 'juridico-processos-encerrados'
+  | 'suprimentos-contratos'; // D-123
 
 export type EntityStatus = 'Ativo' | 'Inativo' | 'Em prospecção';
 
@@ -50,6 +53,8 @@ export interface HistoryLog {
   usuario: string;
   acao: string;
   detalhe?: string;
+  encerramento?: true; // D-132: evento do planejamento, do checklist ou da conclusão do encerramento
+  anexoIds?: string[]; // D-135: documentos da resposta registrada no evento (guardados na pendência)
 }
 
 export interface Opportunity {
@@ -298,10 +303,15 @@ export interface AttachmentFile {
   // D-106: documento de um termo aditivo (o mesmo arquivo aparece na aba Arquivos e no termo aditivo, sem cópia)
   aditivoId?: string;
   tipoDocumentoDoAditivo?: TipoDoDocumentoDoAditivo;
+  apostilamentoId?: string; // D-130: documento de um apostilamento (também na aba Arquivos, sem cópia)
 }
 
 // D-113: 'Análise do cliente' é o documento anexado enquanto o termo está em Em análise do cliente
-export type TipoDoDocumentoDoAditivo = 'Elaborado' | 'Análise do cliente' | 'Assinado';
+// D-126: 'Registro' é o documento anexado junto com o registro do termo
+export type TipoDoDocumentoDoAditivo = 'Registro' | 'Elaborado' | 'Análise do cliente' | 'Assinado';
+
+/** D-126: arquivo escolhido no computador, ainda não gravado (anexo simulado: sem o conteúdo). */
+export type AnexoSelecionado = Pick<AttachmentFile, 'nome' | 'tamanho'>;
 
 export interface ProposalVersionSnapshot {
   versao: string;
@@ -423,6 +433,11 @@ export type ContractStatus =
   | 'Congelado'
   | 'Em elaboração'
   | 'Em análise do cliente'
+  // D-124: contrato gerido por Suprimentos, do cadastro à aprovação da minuta. Só o encaminhamento ao Jurídico e a decisão
+  // dele mudam estas situações
+  | 'Pendente de análise'
+  | 'Aguardando aprovação'
+  | 'Em negociação'
   // Tela Gestão de Contratos
   | 'Pendente de assinatura' // D-98: sem "Assinado"; da assinatura o contrato vai direto a "Vigente"
   | 'Vigente'
@@ -432,7 +447,8 @@ export type ContractStatus =
   | 'Aditivo em negociação' // do registro do termo aditivo até a assinatura
   | 'Ofício em negociação' // o mesmo, em contrato de fornecedor com Ofício
   | 'Solicitar encerramento' // negociação resultou em novo contrato
-  | 'Em encerramento'
+  | 'Planejamento de encerramento' // D-132: departamentos executando as obrigações, antes do checklist
+  | 'Em encerramento' // checklist de encerramento em andamento
   | 'Encerrado'
   | 'Cancelado'; // contrato congelado cancelado junto com a proposta (nunca chegou a vigorar)
 
@@ -449,6 +465,7 @@ export interface ContractComplementaryPending {
   resposta?: string;
   respondidaEm?: string; // data de conclusão
   respondidaPor?: string;
+  anexos?: AttachmentFile[]; // D-135: documentos das respostas, mais recentes primeiro
   departamento?: ObligationDepartment; // departamento destinatário
   responsavel?: string; // responsável pela tratativa, quando informado
   prazoResposta?: string; // prazo atual (YYYY-MM-DD)
@@ -471,7 +488,7 @@ export interface DadosDaPendenciaDoContrato {
   prazoResposta: string;
 }
 
-export type SituacaoDaPendenciaDoContrato = 'Em andamento' | 'Próxima do vencimento' | 'Vencida' | 'Concluída';
+export type SituacaoDaPendenciaDoContrato = 'Pendente' | 'Próxima do vencimento' | 'Vencida' | 'Concluída';
 
 // Tratativa: registro de uma interação, comunicação ou providência do Jurídico sobre o contrato.
 // Independente das pendências; o histórico só cresce (nada é editado nem excluído).
@@ -491,10 +508,12 @@ export interface CommercialActivity {
   propostaId?: string;
   responsavel: string;
   descricao: string;
-  situacao: 'Aberta' | 'Concluída';
+  situacao: 'Pendente' | 'Concluída'; // D-135: antes, "Aberta"
   criadaEm: string;
   criadaPor: string;
+  contratoDeSuprimentos?: string; // D-128: código do contrato, quando a pendência é de Suprimentos (o Comercial não o abre)
   resposta?: string;
+  anexos?: AttachmentFile[]; // D-135: documentos da resposta, os mesmos da pendência
   concluidaEm?: string;
   concluidaPor?: string;
 }
@@ -534,7 +553,7 @@ export type ContinuityDecisionType =
 // D-102: cada reajuste previsto na vigência é um registro próprio. Antes do início fica gravado como
 // "Programado" e é exibido como Programado, Próximo do vencimento ou Vencido pela data prevista (calculado a
 // cada exibição). "Iniciar reajuste" passa a "Reajuste em negociação", com as etapas do processo; o ciclo
-// termina em Aprovado (gera o termo aditivo) ou Recusado. Não há "Concluído".
+// termina em Aprovado (D-130: segue para a escolha da formalização) ou Recusado. Não há "Concluído".
 export type AdjustmentStatus =
   | 'Programado'
   | 'Próximo do vencimento'
@@ -551,6 +570,107 @@ export type EtapaDoReajuste = 'Pendente' | 'Em análise' | 'Em elaboração' | '
 export type ModeloDoReajuste = 'Proposta' | 'Ofício';
 
 export type DecisaoDoCliente = 'Aguardando' | 'Aprovado' | 'Recusado';
+
+// D-130: depois da aprovação, o usuário escolhe o instrumento que formaliza o reajuste. Nada é gerado antes da escolha.
+export type FormaDeFormalizacao = 'Termo aditivo' | 'Apostilamento';
+
+// D-130: o apostilamento vem do cliente. Só tem estas três situações, sempre mudadas pelas ações do próprio fluxo.
+export type SituacaoDoApostilamento = 'Aguardando apostilamento' | 'Atualização pendente' | 'Concluído';
+
+export interface Apostilamento {
+  id: string;
+  contratoId: string;
+  reajusteId: string;
+  versaoDaProposta: number; // versão aprovada da proposta ou do ofício
+  identificacao: string; // ex.: "1º Apostilamento" (sequência do contrato)
+  situacao: SituacaoDoApostilamento;
+  dataRegistro: string;
+  responsavel: string; // quem escolheu a formalização
+  dataRecebimento?: string;
+  responsavelRecebimento?: string;
+  alteracoes?: AlteracoesDoApostilamento;
+  dataConclusao?: string; // data e hora do encaminhamento aos departamentos
+  concluidoPor?: string;
+  historico: HistoryLog[];
+}
+
+/** O que o usuário informa ao cadastrar as alterações do apostilamento. */
+export interface DadosDoApostilamento {
+  numero: string;
+  dataDocumento: string;
+  indice: string;
+  percentual: number | null;
+  linhas: LinhaDoReajuste[]; // valores anteriores e formalizados dos itens (ou do total)
+  dataInicioEfeitos: string;
+  demaisCondicoes: string;
+}
+
+export interface AlteracoesDoApostilamento extends DadosDoApostilamento {
+  percentual: number;
+  totaisAnteriores: TotalPorMoeda[];
+  totaisNovos: TotalPorMoeda[];
+  indiceAnterior: string;
+  valorMensalAnterior?: number;
+  resumo: string; // o que mudou no contrato
+  data: string;
+  usuario: string;
+}
+
+// D-130: comunicação das alterações formalizadas aos departamentos. Guarda a identificação do contrato e os dados do
+// documento, porque quem recebe pode não ter acesso ao contrato.
+export interface EncaminhamentoAosDepartamentos {
+  id: string;
+  contratoId: string;
+  numeroDoContrato: string;
+  tituloDoContrato: string;
+  tipoParte: ContractPartyType;
+  parte: string; // cliente ou fornecedor
+  formalizacao: FormaDeFormalizacao;
+  instrumentoId: string; // termo aditivo ou apostilamento
+  instrumento: string; // ex.: "2º Termo Aditivo"
+  origem?: { reajusteId: string; reajuste: string; modelo?: ModeloDoReajuste; documento?: string };
+  descricao: string;
+  departamentos: ObligationDepartment[];
+  documentos: AttachmentFile[];
+  data: string; // data e hora do envio
+  usuario: string;
+}
+
+export interface NotificacaoDoDepartamento {
+  id: string;
+  encaminhamentoId: string;
+  departamento: ObligationDepartment;
+  data: string;
+  lidaPor: string[]; // ids dos usuários que já abriram a comunicação
+}
+
+// D-133: aviso no sino de que uma atividade foi atribuída à pessoa. Guarda só a referência; o texto vem do registro original
+export interface AvisoDeAtividade {
+  id: string;
+  atividade: string; // chave da atividade em Minhas Atividades
+  responsavel: string;
+  // D-134; os avisos anteriores são de atribuição. D-138: os três últimos são de uma solicitação
+  tipo?: 'Atribuída' | 'Assumida' | 'Transferida' | 'Informações solicitadas' | 'Mensagem do solicitante' | 'Cancelada pelo solicitante';
+  usuario: string; // quem atribuiu
+  data: string;
+  lido: boolean;
+}
+
+// D-134: histórico central de atribuições, de todos os módulos. Só recebe acréscimos: nada nele é editado nem excluído.
+export type TipoDeAtribuicao = 'Criação' | 'Atribuição' | 'Assunção' | 'Transferência';
+
+export interface RegistroDeAtribuicao {
+  id: string;
+  atividade: string; // chave da atividade: categoria e id do registro original
+  tipo: TipoDeAtribuicao;
+  departamento: ObligationDepartment;
+  departamentoAnterior?: ObligationDepartment; // transferência entre departamentos
+  de?: string; // responsável anterior; vazio, a atividade estava sem responsável
+  para?: string; // responsável definido; vazio, ficou para o departamento assumir
+  usuario: string;
+  data: string; // YYYY-MM-DD HH:mm
+  motivo?: string;
+}
 
 // Linha do reajuste: um item do contrato ou, no contrato sem itens, o valor total de uma moeda.
 export interface LinhaDoReajuste {
@@ -600,7 +720,10 @@ export interface ContractAdjustment {
   justificativa?: string;
   aprovacaoCliente?: DecisaoDoCliente;
   dataDecisaoCliente?: string;
-  aditivoId?: string; // termo aditivo gerado pela aprovação
+  // D-130: forma de formalização, a escolher depois da aprovação. Sem valor: reajuste anterior a esta regra
+  formalizacao?: 'Aguardando escolha' | FormaDeFormalizacao;
+  aditivoId?: string; // termo aditivo do reajuste (D-130: só com a escolha; antes, gerado pela aprovação)
+  apostilamentoId?: string;
   dataAssinatura?: string;
   dataAplicacao?: string; // data efetiva de aplicação dos novos valores (formalizada no aditivo)
   valoresAnteriores?: ValoresAnterioresDoReajuste;
@@ -666,7 +789,8 @@ export interface ControlledDocument {
   historico: HistoryLog[];
 }
 
-// D-107: lista única de departamentos do EstOS (obrigações, checklist de encerramento e pendências do contrato)
+// D-107: lista única de departamentos do EstOS (obrigações, checklist de encerramento e pendências do contrato).
+// D-130: incluídos os departamentos que recebem as alterações contratuais.
 export type ObligationDepartment =
   | 'Jurídico'
   | 'Engenharia'
@@ -674,7 +798,14 @@ export type ObligationDepartment =
   | 'Financeiro'
   | 'Comercial'
   | 'Suprimentos'
-  | 'Controladoria';
+  | 'Controladoria'
+  | 'Faturamento'
+  | 'PCM'
+  | 'Manutenção'
+  | 'Segurança do Trabalho'
+  | 'Qualidade'
+  | 'DHO'
+  | 'TI';
 
 export type ObligationStatus = 'Pendente' | 'Em andamento' | 'Concluída' | 'Atrasada';
 
@@ -692,6 +823,8 @@ export interface ContractObligation {
   documentoGeradoId?: string;
   dataConclusao?: string;
   observacao?: string;
+  // D-123: obrigação de validação de minuta, uma por contrato; aqui fica a demanda da rodada mais recente
+  demandaId?: string;
 }
 
 // Pedido de 18/12/2026 (reajuste): todo termo aditivo usa as etapas do ciclo jurídico. As três primeiras
@@ -751,6 +884,8 @@ export interface ContractAddendum {
   justificativas?: JustificativaDoAditivo[]; // avanço com pendências abertas e devoluções para Em elaboração
   confirmadoPor?: string; // quem confirmou a assinatura
   dataConfirmacao?: string; // D-115: data e hora da confirmação (dataAssinatura é a data informada no documento)
+  // D-130: comunicação aos departamentos, depois de Assinado. Sem valor: assinado antes desta regra
+  informacoesAosDepartamentos?: 'Pendente' | 'Enviadas';
 }
 
 // D-112: período em que o termo aditivo ficou congelado
@@ -826,6 +961,47 @@ export interface ContractClosureProcess {
   concluidoEm?: string;
   concluidoPor?: string;
   decisaoRegistrada?: string;
+}
+
+// ---------- D-132: Planejamento de Encerramento ----------
+// Etapa obrigatória entre a Análise de Continuidade e o checklist. Cada obrigação é um registro próprio, executado pelo
+// departamento; não se mistura com as obrigações do contrato nem com os itens parametrizados do checklist.
+export type StatusDaObrigacaoDeEncerramento = 'Pendente' | 'Em andamento' | 'Concluída' | 'Não aplicável';
+
+export interface DadosDaObrigacaoDeEncerramento {
+  titulo: string;
+  descricao: string;
+  departamento: ObligationDepartment | '';
+  responsavel: string;
+  prazo: string; // YYYY-MM-DD
+  obrigatoria: boolean;
+  orientacoes: string;
+}
+
+export interface ObrigacaoDeEncerramento extends DadosDaObrigacaoDeEncerramento {
+  id: string;
+  departamento: ObligationDepartment;
+  status: StatusDaObrigacaoDeEncerramento;
+  cadastradaEm: string;
+  cadastradaPor: string;
+  encaminhadaEm?: string; // sem valor: só o gestor vê
+  encaminhadaPor?: string;
+  dataConclusao?: string; // data e hora da conclusão ou da autorização de "Não aplicável"
+  referencias: AttachmentFile[]; // documentos anexados pelo gestor
+  comprovantes: AttachmentFile[]; // documentos anexados pelo departamento
+  pedidoDeNaoAplicavel?: { justificativa: string; usuario: string; data: string }; // aguarda o gestor
+  naoAplicavel?: { justificativa: string; solicitadoPor: string; autorizadoPor: string; data: string };
+  historico: EventoDaDemanda[]; // mais recente primeiro; só cresce
+}
+
+export interface PlanejamentoDeEncerramento {
+  iniciadoEm: string;
+  iniciadoPor: string;
+  motivo: string;
+  obrigacoes: ObrigacaoDeEncerramento[];
+  checklistIniciadoEm?: string;
+  checklistIniciadoPor?: string;
+  justificativaSemObrigacoes?: string; // checklist iniciado sem nenhuma obrigação cadastrada
 }
 
 export interface LegalRepresentative {
@@ -948,6 +1124,8 @@ export interface Contract {
   // Cadastro do contrato salvo na janela pelo Jurídico. Enquanto não houver, o registro fica em
   // "cadastro pendente": em Pendentes só abre a janela, nunca a página do contrato.
   cadastroConcluido?: boolean;
+  // D-123: contrato de fornecedor cadastrado e gerido por Suprimentos. Sem valor: gerido pelo Jurídico, como antes.
+  gestao?: 'Suprimentos';
   tipoParte: ContractPartyType;
   tipoContrato: string;
   // Origem & Partes
@@ -996,7 +1174,8 @@ export interface Contract {
   // D-119: pré-cadastro do contrato de cliente
   localExecucao?: string;
   prazoEstimadoExecucao?: string; // estimativa comercial; o prazo definitivo vem do cadastro complementar
-  // D-119: dados definitivos do contrato de cliente, preenchidos no cadastro complementar
+  // D-119: dados definitivos do contrato de cliente, preenchidos no cadastro complementar. D-128: no contrato de
+  // Suprimentos, a vigência, a renovação e o reajuste
   cadastroComplementar?: CadastroComplementar;
   dataAssinatura?: string;
   documentoAssinadoId?: string; // arquivo da aba Arquivos do contrato (sem cópia)
@@ -1048,6 +1227,8 @@ export interface Contract {
   // Arquivos, Aditivos, Encerramento & Histórico
   arquivos: AttachmentFile[];
   aditivos: ContractAddendum[];
+  apostilamentos?: Apostilamento[]; // D-130: mais recente primeiro
+  planejamentoEncerramento?: PlanejamentoDeEncerramento; // D-132
   processoEncerramento?: ContractClosureProcess;
   historico: HistoryLog[];
 }
@@ -1062,6 +1243,7 @@ export type TipoDeDemanda =
   | 'Análise documental'
   | 'Parecer'
   | 'Defesa'
+  | 'Análise e validação de contrato' // D-123: só nas demandas geradas por Suprimentos
   | 'Outros';
 
 export type CanalDaDemanda = 'E-mail' | 'Telefone' | 'WhatsApp' | 'Presencial' | 'Outros';
@@ -1069,9 +1251,14 @@ export type CanalDaDemanda = 'E-mail' | 'Telefone' | 'WhatsApp' | 'Presencial' |
 export type PrioridadeDaDemanda = 'Baixa' | 'Média' | 'Alta' | 'Urgente';
 
 // D-121: fluxo sequencial Pendente → Em análise → Em tratativa → Concluída. Cancelada encerra à parte, com motivo.
-export type SituacaoDaDemanda = 'Pendente' | 'Em análise' | 'Em tratativa' | 'Concluída' | 'Cancelada';
+// D-124: Congelada encerra só a validação de minuta reprovada; não é Concluída e não é retomada.
+// D-125: a validação pedida por Suprimentos não passa por Em tratativa: Pendente → Em análise → Concluída.
+export type SituacaoDaDemanda = 'Pendente' | 'Em análise' | 'Em tratativa' | 'Concluída' | 'Congelada' | 'Cancelada';
 
-// Registros incluídos pelo Jurídico durante a tratativa, sem mudar a situação
+// Movimentações da demanda, registradas pelas próprias ações
+export type TipoDeMovimentacao = 'Cadastro' | 'Dados' | 'Situação' | 'Responsável' | 'Documento' | 'Validação';
+
+// Registros do Jurídico anteriores à D-127, com tipo. Continuam no histórico, junto das tratativas; não são mais criados
 export type TipoDeAcompanhamento =
   | 'Solicitação de informações'
   | 'Aguardando retorno'
@@ -1084,24 +1271,24 @@ export interface EventoDaDemanda {
   id: string;
   data: string; // YYYY-MM-DD HH:mm
   usuario: string;
-  tipo: 'Cadastro' | 'Dados' | 'Situação' | 'Responsável' | 'Documento' | TipoDeAcompanhamento;
-  acao: string;
-  detalhe?: string;
+  tipo: TipoDeMovimentacao | 'Tratativa' | TipoDeAcompanhamento;
+  acao: string; // na tratativa, o título
+  detalhe?: string; // na tratativa, a descrição
   situacao?: SituacaoDaDemanda; // situação a que a demanda chegou neste evento
 }
 
 // Campos do cadastro. O solicitante é só referência: não precisa ter usuário no EstOS.
 export interface DadosDaDemanda {
   assunto: string;
-  tipo: TipoDeDemanda | '';
+  tipo: string; // no cadastro do Jurídico, um TipoDeDemanda; na que vem de Solicitações, o tipo do formulário (D-138)
   descricao: string;
   recebidaEm: string; // YYYY-MM-DD HH:mm
   canal: CanalDaDemanda | '';
   prioridade: PrioridadeDaDemanda | '';
-  prazo: string; // YYYY-MM-DD
+  prazo: string; // YYYY-MM-DD; vazio só na demanda que Suprimentos encaminhou sem prazo (D-124)
   empresa: GroupCompany | '';
-  unidade: string; // vazio quando não se aplica
-  departamento: ObligationDepartment | '';
+  unidade: string; // vazio quando não se aplica; obrigatória no encaminhamento de Suprimentos (D-128)
+  departamento: UserProfile['area'] | '';
   solicitanteNome: string;
   solicitanteCargo: string;
   solicitanteContato: string; // e-mail ou telefone
@@ -1117,6 +1304,25 @@ export interface ConclusaoDaDemanda {
   usuario: string;
 }
 
+// D-123 e D-124: validação de minuta de fornecedor pedida por Suprimentos. Cada encaminhamento é uma rodada e gera a própria
+// demanda; o contrato é sempre o mesmo. A minuta e os complementares são os arquivos do contrato (só a referência); os
+// documentos do Jurídico ficam na demanda. Quem encaminhou e quando são o cadastro da demanda.
+export type ResultadoDaValidacao = 'Aprovada' | 'Reprovada';
+
+export interface ValidacaoDeMinuta {
+  rodada: number; // sequência no contrato, a partir de 1
+  obrigacaoId: string;
+  minutaId: string; // arquivo do contrato: a versão encaminhada
+  complementaresIds: string[]; // arquivos do contrato
+  observacoes?: string; // orientações de Suprimentos
+  observacoesComplementares?: string; // D-128
+  resultado?: ResultadoDaValidacao; // sem valor: aguardando a decisão do Jurídico
+  decididaEm?: string; // YYYY-MM-DD HH:mm
+  decididaPor?: string;
+  justificativa?: string; // observação da aprovação ou motivo da reprovação com os ajustes necessários
+  documentosIds?: string[]; // arquivos da demanda, produzidos pelo Jurídico
+}
+
 export interface DemandaJuridica extends DadosDaDemanda {
   id: string;
   codigo: string; // DJ-AAAA-0000
@@ -1126,12 +1332,102 @@ export interface DemandaJuridica extends DadosDaDemanda {
   atribuidaEm: string;
   arquivos: AttachmentFile[];
   conclusao?: ConclusaoDaDemanda;
+  validacao?: ValidacaoDeMinuta; // D-123: demanda gerada pelo encaminhamento de Suprimentos
+  solicitacaoId?: string; // D-138: solicitação que originou a demanda; o vínculo não muda
   historico: EventoDaDemanda[]; // mais recente primeiro; só cresce
+}
+
+// ---------- D-138: Solicitações ----------
+// Porta de entrada comum dos pedidos entre departamentos. A solicitação guarda o pedido original e a conversa com o
+// departamento; a situação, o responsável e o prazo são lidos do registro que ela gerou na tela de controle do destinatário.
+
+export type TipoDeCampo =
+  | 'Texto curto'
+  | 'Texto longo'
+  | 'Número'
+  | 'Data'
+  | 'Seleção única'
+  | 'Seleção múltipla'
+  | 'Lista suspensa'
+  | 'Anexos'
+  | 'Informação complementar';
+
+export interface CampoDoTemplate {
+  id: string;
+  pergunta: string;
+  orientacao: string;
+  tipo: TipoDeCampo;
+  obrigatorio: boolean;
+  opcoes: string[]; // só nas seleções e na lista suspensa
+}
+
+export type ExigenciaDoCampo = 'Não pedir' | 'Opcional' | 'Obrigatório';
+
+/** Campos comuns a qualquer formulário, que cada template pede ou não. */
+export type CampoPadrao = 'prioridade' | 'prazo' | 'empresa' | 'unidade';
+
+/** O que o solicitante preenche. A solicitação guarda uma cópia: mudar o template não muda o que já foi enviado. */
+export interface FormularioDeSolicitacao {
+  nome: string;
+  descricao: string;
+  departamento: ObligationDepartment; // destinatário
+  tipo: string; // tipo de solicitação
+  campos: CampoDoTemplate[]; // na ordem de apresentação
+  padrao: Record<CampoPadrao, ExigenciaDoCampo>;
+}
+
+export interface TemplateDeSolicitacao extends FormularioDeSolicitacao {
+  id: string;
+  ativo: boolean;
+  versao: number; // sobe a cada mudança no formulário
+  atualizadoEm: string; // YYYY-MM-DD HH:mm
+  atualizadoPor: string;
+}
+
+export interface EventoDaSolicitacao {
+  id: string;
+  data: string; // YYYY-MM-DD HH:mm
+  usuario: string;
+  tipo:
+    | 'Cadastro'
+    | 'Pedido de informações'
+    | 'Resposta do departamento'
+    | 'Resposta do solicitante'
+    | 'Comentário do solicitante'
+    | 'Cancelamento'; // D-139: só sem tela de controle; com ela, o cancelamento está no registro do departamento
+  acao: string;
+  detalhe?: string;
+  anexoIds?: string[]; // arquivos da solicitação
+}
+
+export interface Solicitacao {
+  id: string;
+  codigo: string; // SOL-AAAA-0000
+  solicitanteId: string; // só esta pessoa consulta a solicitação
+  solicitanteNome: string;
+  solicitanteCargo: string;
+  solicitanteArea: UserProfile['area'];
+  templateId: string;
+  templateVersao: number;
+  formulario: FormularioDeSolicitacao; // como estava no envio
+  assunto: string;
+  respostas: Record<string, string | string[]>; // por id do campo; nos anexos, os ids dos arquivos
+  informacoes: string;
+  prioridade: PrioridadeDaDemanda | '';
+  prazo: string; // desejado; YYYY-MM-DD ou vazio
+  empresa: GroupCompany | '';
+  unidade: string;
+  criadaEm: string;
+  registroId?: string; // registro na tela de controle do departamento; vazio quando ele ainda não tem uma
+  arquivos: AttachmentFile[]; // enviados com o pedido e na conversa
+  historico: EventoDaSolicitacao[]; // mais recente primeiro; só cresce
 }
 
 export interface UserProfile {
   id: string;
   nome: string;
   cargo: string;
-  area: 'Jurídico' | 'Comercial' | 'Gestão';
+  area: ObligationDepartment | 'Gestão'; // D-132: um usuário fictício, ao menos, em cada departamento
+  gestor?: boolean; // D-134: define e altera os responsáveis no próprio departamento. D-127: no Jurídico, o menu soma todos
+  administrador?: boolean; // D-134: gerencia as atribuições de todos os departamentos
 }

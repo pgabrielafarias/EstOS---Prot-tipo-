@@ -3,7 +3,8 @@ import { ExternalLink } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 
 // Link para o registro do contrato a partir do CRM e de outras telas. Respeita a permissão:
-// para o perfil Comercial o código vira texto (sem cara de link) e os botões de ação somem.
+// para o perfil Comercial, e para o contrato gerido por outra área (D-123), o código vira texto (sem cara de link) e os
+// botões de ação somem.
 // A regra de fato fica em openContract; aqui só não se oferece o que seria recusado.
 const semCaraDeLink = (classes: string) =>
   classes
@@ -24,9 +25,9 @@ export const LinkDoContrato: React.FC<{
   antesDeAbrir?: () => void;
   children: React.ReactNode;
 }> = ({ contratoId, className = '', title, comIcone, ocultarSemAcesso, antesDeAbrir, children }) => {
-  const { podeOperarContratos, openContract } = useEstOS();
+  const { podeOperarContrato, openContract } = useEstOS();
 
-  if (!podeOperarContratos) {
+  if (!podeOperarContrato(contratoId)) {
     if (ocultarSemAcesso) return null;
     return (
       <span className={semCaraDeLink(className)} title={title}>

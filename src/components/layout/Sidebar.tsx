@@ -3,12 +3,15 @@ import { ChevronRight, Menu, RotateCcw, X } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { NavSection } from '../../types/estos';
 import { daysUntil, hasValidDate } from '../../utils/formatters';
-import { antesDaFormalizacao } from '../../utils/situacoesDoContrato';
-import { GRUPOS_DO_MENU, GrupoDoMenu, ItemDoMenu, SubgrupoDoMenu, TODOS_OS_ITENS, itensDoGrupo } from './navegacao';
+import { antesDaFormalizacao, emEncerramento } from '../../utils/situacoesDoContrato';
+import { GRUPOS_DO_MENU, GrupoDoMenu, ItemDoMenu, ITENS_DA_PESSOA, SubgrupoDoMenu, TODOS_OS_ITENS, itensDoGrupo } from './navegacao';
 import { BrasaoEstos, LogoEstos } from './LogoEstos';
 import { useIndicadorQueDesliza } from './useIndicadorQueDesliza';
-import { documentoExigeAtencao } from '../../utils/prazosDeControle';
+import { demandaExigeAtencao } from '../../utils/demandasJuridicas';
+import { atividadeEmAberto } from '../../utils/minhasAtividades';
+import { contaParaUsuario, documentoExigeAtencao } from '../../utils/prazosDeControle';
 import { situacaoDoReajuste } from '../../utils/reajustes';
+import { contratoDeSuprimentos } from '../../utils/validacaoDeMinuta';
 
 // O MENU DO estOS-base (menu-lateral.tsx, navegacao.tsx e barra-do-celular.tsx de lá).
 //
@@ -23,6 +26,9 @@ import { situacaoDoReajuste } from '../../utils/reajustes';
 //
 // Três níveis: departamento (Jurídico) › subgrupo (Contratos, Processos) › item. Na coluna e
 // na folha, departamento e subgrupo abrem e fecham; o painel ao lado do trilho mostra tudo.
+//
+// D-133 e D-138: Minhas Atividades e Solicitações ficam fora dos departamentos, no topo. Quem é de um departamento sem módulo
+// vê só esses itens.
 
 const departamentoDe = (secao: NavSection) =>
   GRUPOS_DO_MENU.find((g) => itensDoGrupo(g).some((i) => i.id === secao))?.id;
@@ -83,6 +89,7 @@ const LinkDoMenu: React.FC<LinkDoMenuProps> = ({ item, atual, espera, aoNavegar,
 };
 
 interface ListaDoMenuProps {
+  grupos: GrupoDoMenu[];
   atual: NavSection;
   contagens: Partial<Record<NavSection, number>>;
   abertos: Set<string>;
@@ -94,7 +101,7 @@ const somaDaEspera = (itens: ItemDoMenu[], contagens: Partial<Record<NavSection,
   itens.reduce((soma, i) => soma + (contagens[i.id] ?? 0), 0);
 
 // A lista aberta: departamento em maiúsculas com a seta, e os itens recuados com a linha guia.
-const ListaDoMenu: React.FC<ListaDoMenuProps> = ({ atual, contagens, abertos, alternar, aoNavegar }) => {
+const ListaDoMenu: React.FC<ListaDoMenuProps> = ({ grupos, atual, contagens, abertos, alternar, aoNavegar }) => {
   const lista = useRef<HTMLElement>(null);
   const pilula = useIndicadorQueDesliza(lista, [atual, abertos]);
   return (
@@ -104,7 +111,12 @@ const ListaDoMenu: React.FC<ListaDoMenuProps> = ({ atual, contagens, abertos, al
         style={pilula}
         className="pointer-events-none absolute rounded-xl bg-(--pilula) shadow-[0_8px_24px_-10px_rgb(0_0_0/0.5)] transition-[top,left,width,height,opacity] duration-300 ease-[cubic-bezier(0.3,1.25,0.5,1)]"
       />
-      {GRUPOS_DO_MENU.map((d) => {
+      <div className="flex shrink-0 flex-col gap-0.5 px-[3px]">
+        {ITENS_DA_PESSOA.map((item) => (
+          <LinkDoMenu key={item.id} item={item} atual={item.id === atual} espera={contagens[item.id] ?? 0} aoNavegar={aoNavegar} />
+        ))}
+      </div>
+      {grupos.map((d) => {
         const aberto = abertos.has(d.id);
         const IconeDoDept = d.icone;
         const deptAceso = itensDoGrupo(d).some((i) => i.id === atual);
@@ -185,6 +197,26 @@ const SubgrupoNaLista: React.FC<{
         ))}
       </ul>
     </>
+  );
+};
+
+// No trilho: o item fora dos departamentos. O clique já abre a tela.
+const ItemNoTrilho: React.FC<Omit<LinkDoMenuProps, 'pilulaParada'>> = ({ item, atual, espera, aoNavegar }) => {
+  const Icone = item.icone;
+  return (
+    <button
+      type="button"
+      title={item.label}
+      aria-label={item.label}
+      aria-current={atual ? 'page' : undefined}
+      onClick={() => aoNavegar(item.id)}
+      className={`relative mb-0.5 flex h-9 w-full shrink-0 items-center rounded-xl px-[15px] transition-colors ${FOCO_NO_MENU} ${
+        atual ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10 hover:text-white'
+      }`}
+    >
+      <Icone className="size-[18px] shrink-0" aria-hidden="true" />
+      {espera > 0 && <PontoDaEspera n={espera} />}
+    </button>
   );
 };
 
@@ -279,7 +311,9 @@ export const Sidebar: React.FC = () => {
     nav,
     navigateTo,
     currentUser,
-    users,
+    pessoas,
+    soMinhasAtividades,
+    minhasAtividades,
     setCurrentUser,
     resetDemoData,
     contracts,
@@ -287,6 +321,8 @@ export const Sidebar: React.FC = () => {
     controlledDocs,
     adjustments,
     atividades,
+    demandas,
+    solicitacoes,
   } = useEstOS();
   const [aberto, setAberto] = useState(false);
   const [folhaAberta, setFolhaAberta] = useState(false);
@@ -330,21 +366,32 @@ export const Sidebar: React.FC = () => {
   }, [folhaAberta]);
 
   // Contador real de pendências de controle do Jurídico
+  // D-127: os números são da pessoa (os registros dela e, no Jurídico, os sem responsável); o gestor vê o total
+  const daPessoa = (responsavel: string) => contaParaUsuario(currentUser, responsavel);
+  // D-123: sem os contratos geridos por Suprimentos, que o perfil de Suprimentos também recebe
+  const deSuprimentos = new Set(contracts.filter(contratoDeSuprimentos).map((c) => c.id));
+  const doJuridico = (x: { contratoId: string }) => !deSuprimentos.has(x.contratoId);
   const juridicoPendingCount =
-    obligations.filter((o) => o.departamento === 'Jurídico' && o.situacao !== 'Concluída').length +
+    obligations.filter((o) => doJuridico(o) && daPessoa(o.responsavel) && o.departamento === 'Jurídico' && o.situacao !== 'Concluída').length +
     // D-102: reajustes a iniciar (próximos do vencimento e vencidos)
-    adjustments.filter((a) => ['Próximo do vencimento', 'Vencido'].includes(situacaoDoReajuste(a))).length +
-    controlledDocs.filter(documentoExigeAtencao).length +
+    adjustments.filter((a) => doJuridico(a) && daPessoa(a.responsavel) && ['Próximo do vencimento', 'Vencido'].includes(situacaoDoReajuste(a))).length +
+    controlledDocs.filter((d) => doJuridico(d) && daPessoa(d.responsavel) && documentoExigeAtencao(d)).length +
     contracts.filter(
       (c) =>
+        !contratoDeSuprimentos(c) &&
+        daPessoa(c.responsavelJuridico) &&
         c.situacao !== 'Encerrado' &&
         !antesDaFormalizacao(c) &&
-        (c.situacao === 'Em encerramento' ||
+        (emEncerramento(c) ||
           (hasValidDate(c.dataTermino) && daysUntil(c.dataTermino) <= 90))
     ).length;
 
+  const grupos = soMinhasAtividades ? [] : GRUPOS_DO_MENU;
   const contagens: Partial<Record<NavSection, number>> = {
-    'crm-atividades': atividades.filter((a) => a.situacao === 'Aberta').length,
+    'minhas-atividades': minhasAtividades.filter(atividadeEmAberto).length,
+    solicitacoes: solicitacoes.filter((s) => s.pedido).length, // D-138: as que dependem da pessoa
+    'crm-atividades': atividades.filter((a) => a.situacao === 'Pendente').length,
+    'juridico-demandas': demandas.filter((d) => demandaExigeAtencao(d) && daPessoa(d.responsavel)).length,
     'juridico-controle': juridicoPendingCount,
   };
 
@@ -380,9 +427,9 @@ export const Sidebar: React.FC = () => {
           className="h-9 w-full rounded-lg border border-white/20 bg-white/10 px-2.5 text-sm text-sidebar-foreground shadow-none outline-none hover:border-white/40 focus-visible:border-white/60 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           style={{ backgroundColor: 'rgb(255 255 255 / 0.1)', color: 'var(--sidebar-foreground)' }}
         >
-          {users.map((u) => (
+          {pessoas.map((u) => (
             <option key={u.id} value={u.id} className="bg-card text-foreground">
-              {u.nome} ({u.area})
+              {u.nome} ({u.administrador ? 'Administrador' : u.gestor ? `${u.area} · gestor` : u.area})
             </option>
           ))}
         </select>
@@ -402,10 +449,10 @@ export const Sidebar: React.FC = () => {
     </div>
   );
 
-  const naBarra = TODOS_OS_ITENS.filter((i) => i.naBarra);
-  const esperaNoMenu = TODOS_OS_ITENS
-    .filter((i) => !i.naBarra)
-    .reduce((soma, i) => soma + (contagens[i.id] ?? 0), 0);
+  const naBarra = soMinhasAtividades ? ITENS_DA_PESSOA : TODOS_OS_ITENS.filter((i) => i.naBarra);
+  const esperaNoMenu = soMinhasAtividades
+    ? 0
+    : TODOS_OS_ITENS.filter((i) => !i.naBarra).reduce((soma, i) => soma + (contagens[i.id] ?? 0), 0);
   const menuAceso = folhaAberta || !naBarra.some((i) => i.id === nav.section);
   const pilulaDaBarra = useIndicadorQueDesliza(barra, [nav.section, folhaAberta], '[data-pilula="sim"]');
 
@@ -439,11 +486,22 @@ export const Sidebar: React.FC = () => {
 
         {aberto ? (
           <div className="flex min-h-0 w-[276px] flex-1 flex-col">
-            <ListaDoMenu atual={nav.section} contagens={contagens} abertos={abertos} alternar={alternar} aoNavegar={(s) => navigateTo(s)} />
+            <ListaDoMenu grupos={grupos} atual={nav.section} contagens={contagens} abertos={abertos} alternar={alternar} aoNavegar={(s) => navigateTo(s)} />
           </div>
         ) : (
           <nav aria-label="Departamentos" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-            {GRUPOS_DO_MENU.map((d) => (
+            <div className="shrink-0">
+              {ITENS_DA_PESSOA.map((item) => (
+                <ItemNoTrilho
+                  key={item.id}
+                  item={item}
+                  atual={nav.section === item.id}
+                  espera={contagens[item.id] ?? 0}
+                  aoNavegar={(s) => navigateTo(s)}
+                />
+              ))}
+            </div>
+            {grupos.map((d) => (
               <DepartamentoNoTrilho
                 key={d.id}
                 departamento={d}
@@ -533,6 +591,7 @@ export const Sidebar: React.FC = () => {
               </button>
             </div>
             <ListaDoMenu
+              grupos={grupos}
               atual={nav.section}
               contagens={contagens}
               abertos={abertos}

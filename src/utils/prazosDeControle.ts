@@ -5,9 +5,20 @@ import type {
   ControlledDocStatus,
   ControlledDocument,
   ObligationStatus,
+  UserProfile,
 } from '../types/estos';
 import type { TomDoSelo } from '../components/ui/Selo';
 import { daysUntil, hasValidDate } from './formatters';
+import { responsavelIndividual } from './responsavelIndividual';
+
+/**
+ * D-127: de quem é o registro nos números do menu (Controle e Demandas Jurídicas). Sem responsável, conta para todo o
+ * Jurídico. D-134: o gestor do Jurídico e o Administrador veem o total; os gestores de outros departamentos, não.
+ */
+export const contaParaUsuario = (u: UserProfile, responsavel: string): boolean =>
+  Boolean(u.administrador) ||
+  responsavel === u.nome ||
+  (u.area === 'Jurídico' && (Boolean(u.gestor) || !responsavelIndividual(responsavel)));
 
 // Indicadores de controle contratual: a situação dos prazos de Reajuste, Renovação/continuidade
 // e Encerramento. São independentes da situação do contrato (Vigente, Em encerramento...) e

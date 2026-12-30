@@ -1,29 +1,41 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardList, MessageSquareReply, Search } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { CommercialActivity } from '../../types/estos';
+import { AnexoSelecionado, CommercialActivity } from '../../types/estos';
 import { formatDateTimeBR, getContractDisplayCode } from '../../utils/formatters';
 import { situacoesOperacionais, textoDasSituacoes } from '../../utils/situacaoOperacional';
+import { chave } from '../../utils/minhasAtividades';
+import { rotuloDoResponsavel } from '../../utils/responsavelIndividual';
+import { ExecucaoDaAtividade, ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
 import { Aba, Cabecalho } from '../layout/Cabecalho';
 import { EstadoVazio } from '../ui/EstadoVazio';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
+import { AnexosDaResposta } from '../legal/AnexosDoRegistro';
+import { Dados } from '../legal/BlocosDaDemanda';
+import { LinksDosDocumentos } from '../legal/DocumentoSimulado';
 import { LinkDoContrato } from '../legal/LinkDoContrato';
 
 // CRM › Atividades: o que o Jurídico pediu ao Comercial (informações complementares).
 // Cada atividade nasce de uma pendência registrada no contrato; ao ser respondida, a
 // pendência fica verde e, sem outras abertas, o contrato retoma a etapa em que estava.
-type FiltroDeSituacao = 'Aberta' | 'Concluída' | 'Todas';
+// D-128: também as pendências de Suprimentos nos contratos de fornecedor, que o Comercial não abre e que não mudam de situação.
+// D-135: a não respondida é "Pendente" e fica na aba Abertas; a resposta aceita documentos, sempre opcionais.
+type FiltroDeSituacao = CommercialActivity['situacao'] | 'Todas';
+
+const solicitante = (a: CommercialActivity) => (a.contratoDeSuprimentos ? 'Suprimentos' : 'Jurídico');
 
 export const AtividadesView: React.FC = () => {
-  const { atividades, contracts, adjustments, proposals, openProposal, concludeCommercialActivity } = useEstOS();
-  const [filtro, setFiltro] = useState<FiltroDeSituacao>('Aberta');
+  const { atividades, contracts, adjustments, proposals, openProposal, concludeCommercialActivity, nav } = useEstOS();
+  const [filtro, setFiltro] = useState<FiltroDeSituacao>('Pendente');
   const [busca, setBusca] = useState('');
   const [respondendo, setRespondendo] = useState<CommercialActivity | null>(null);
   const [resposta, setResposta] = useState('');
+  const [anexos, setAnexos] = useState<AnexoSelecionado[]>([]);
+  const [erro, setErro] = useState('');
 
   const contagem = {
-    Aberta: atividades.filter((a) => a.situacao === 'Aberta').length,
+    Pendente: atividades.filter((a) => a.situacao === 'Pendente').length,
     Concluída: atividades.filter((a) => a.situacao === 'Concluída').length,
     Todas: atividades.length,
   };
@@ -37,8 +49,8 @@ export const AtividadesView: React.FC = () => {
       const proposta = a.propostaId ? proposals.find((p) => p.id === a.propostaId) : undefined;
       return (
         a.descricao.toLowerCase().includes(q) ||
-        a.responsavel.toLowerCase().includes(q) ||
-        (contrato ? getContractDisplayCode(contrato).toLowerCase().includes(q) : false) ||
+        rotuloDoResponsavel(a.responsavel).toLowerCase().includes(q) ||
+        (contrato ? getContractDisplayCode(contrato) : a.contratoDeSuprimentos || '').toLowerCase().includes(q) ||
         (proposta?.numero || '').toLowerCase().includes(q)
       );
     });
@@ -46,23 +58,36 @@ export const AtividadesView: React.FC = () => {
 
   const abrirResposta = (a: CommercialActivity) => {
     setResposta('');
+    setAnexos([]);
+    setErro('');
     setRespondendo(a);
   };
 
+  // D-133: aberta por Minhas Atividades ou pelo sino, já na resposta; a concluída fica sozinha na lista
+  useEffect(() => {
+    const a = atividades.find((x) => x.id === nav.selectedAtividadeId);
+    if (!a) return;
+    setFiltro(a.situacao);
+    setBusca(a.situacao === 'Pendente' ? '' : a.descricao);
+    if (a.situacao === 'Pendente') abrirResposta(a);
+  }, [nav]);
+
   const concluir = () => {
-    if (!respondendo || !resposta.trim()) return;
-    concludeCommercialActivity(respondendo.id, resposta);
-    setRespondendo(null);
+    if (!respondendo) return;
+    const falha = concludeCommercialActivity(respondendo.id, resposta, anexos);
+    if (falha) setErro(falha);
+    else setRespondendo(null);
   };
+  const contratoDaResposta = respondendo && contracts.find((c) => c.id === respondendo.contratoId);
 
   return (
     <div className="entrada-em-cascata space-y-6">
       <Cabecalho
         titulo="Atividades"
-        descricao="Informações complementares solicitadas pelo Jurídico"
+        descricao="Informações complementares solicitadas pelo Jurídico e por Suprimentos"
         abas={
           <>
-            <Aba ativa={filtro === 'Aberta'} onClick={() => setFiltro('Aberta')} contador={contagem.Aberta}>
+            <Aba ativa={filtro === 'Pendente'} onClick={() => setFiltro('Pendente')} contador={contagem.Pendente}>
               Abertas
             </Aba>
             <Aba ativa={filtro === 'Concluída'} onClick={() => setFiltro('Concluída')} contador={contagem.Concluída}>
@@ -94,13 +119,13 @@ export const AtividadesView: React.FC = () => {
             semMoldura
             icone={ClipboardList}
             titulo={
-              filtro === 'Aberta'
+              filtro === 'Pendente'
                 ? 'Nenhuma atividade aberta'
                 : filtro === 'Concluída'
                 ? 'Nenhuma atividade concluída'
                 : 'Nenhuma atividade registrada'
             }
-            descricao="As atividades são criadas quando o Jurídico pede informações complementares em um contrato."
+            descricao="As atividades são criadas quando o Jurídico ou Suprimentos pede informações complementares em um contrato."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -125,7 +150,7 @@ export const AtividadesView: React.FC = () => {
                       <td className="py-3 px-4 max-w-[320px]">
                         <div className="font-medium text-foreground">{a.descricao}</div>
                         <div className="text-xs text-muted-foreground">
-                          Jurídico · {a.criadaPor} · {formatDateTimeBR(a.criadaEm)}
+                          {solicitante(a)} · {a.criadaPor} · {formatDateTimeBR(a.criadaEm)}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
@@ -136,6 +161,8 @@ export const AtividadesView: React.FC = () => {
                           >
                             {getContractDisplayCode(contrato)}
                           </LinkDoContrato>
+                        ) : a.contratoDeSuprimentos ? (
+                          <span className="font-mono font-semibold text-foreground">{a.contratoDeSuprimentos}</span>
                         ) : (
                           '—'
                         )}
@@ -154,7 +181,9 @@ export const AtividadesView: React.FC = () => {
                           <span className="text-muted-foreground/70">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-foreground whitespace-nowrap">{a.responsavel}</td>
+                      <td className="py-3 px-4 text-xs text-foreground whitespace-nowrap">
+                        <ResponsavelDaAtividade chave={chave('comerciais', a.id)} nome={a.responsavel} />
+                      </td>
                       <td className="py-3 px-4">
                         <StatusBadge status={a.situacao} />
                       </td>
@@ -167,21 +196,27 @@ export const AtividadesView: React.FC = () => {
                             </div>
                           </>
                         ) : a.situacao === 'Concluída' ? (
-                          <span>Marcada como atendida pelo Jurídico{a.concluidaPor ? ` (${a.concluidaPor})` : ''}</span>
+                          <span>Marcada como atendida {a.contratoDeSuprimentos ? 'por Suprimentos' : 'pelo Jurídico'}{a.concluidaPor ? ` (${a.concluidaPor})` : ''}</span>
                         ) : (
                           <span className="text-muted-foreground/70 italic">Aguardando resposta</span>
                         )}
+                        <LinksDosDocumentos arquivos={a.anexos} subtitulo={a.descricao} />
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {a.situacao === 'Aberta' ? (
-                          <button
-                            type="button"
-                            onClick={() => abrirResposta(a)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
+                        {a.situacao === 'Pendente' ? (
+                          <ExecucaoDaAtividade
+                            chave={chave('comerciais', a.id)}
+                            senao={<span className="text-xs text-muted-foreground/70">—</span>}
                           >
-                            <MessageSquareReply className="w-3.5 h-3.5" />
-                            <span>Responder</span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => abrirResposta(a)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90"
+                            >
+                              <MessageSquareReply className="w-3.5 h-3.5" />
+                              <span>Responder</span>
+                            </button>
+                          </ExecucaoDaAtividade>
                         ) : (
                           <CheckCircle2 className="w-4 h-4 text-bom inline-block" aria-label="Concluída" />
                         )}
@@ -199,7 +234,6 @@ export const AtividadesView: React.FC = () => {
         open={Boolean(respondendo)}
         onClose={() => setRespondendo(null)}
         title="Responder atividade"
-        subtitle={respondendo?.descricao}
         footer={
           <>
             <button
@@ -211,29 +245,54 @@ export const AtividadesView: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={!resposta.trim()}
               onClick={concluir}
-              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90 disabled:opacity-50"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90"
             >
               Registrar resposta e concluir
             </button>
           </>
         }
       >
-        <div className="space-y-3 text-sm">
+        <div className="space-y-4 text-sm">
+          {respondendo && (
+            <Dados
+              itens={[
+                ['Informação solicitada', respondendo.descricao],
+                [
+                  'Contrato vinculado',
+                  contratoDaResposta
+                    ? `${getContractDisplayCode(contratoDaResposta)} · ${contratoDaResposta.titulo}`
+                    : respondendo.contratoDeSuprimentos,
+                ],
+                ['Departamento solicitante', solicitante(respondendo)],
+                ['Responsável pela solicitação', `${respondendo.criadaPor} · ${formatDateTimeBR(respondendo.criadaEm)}`],
+              ]}
+            />
+          )}
           <p className="text-muted-foreground">
-            A resposta é registrada no histórico do contrato. Se não houver outras pendências abertas, o contrato
-            retoma automaticamente a etapa em que estava.
+            A resposta é registrada no histórico do contrato.
+            {!respondendo?.contratoDeSuprimentos &&
+              ' Se não houver outras pendências abertas, o contrato retoma automaticamente a etapa em que estava.'}
           </p>
           <label className="block">
             <span className="text-xs font-medium text-foreground">Resposta *</span>
             <textarea
               rows={4}
               value={resposta}
-              onChange={(e) => setResposta(e.target.value)}
-              className="mt-1 w-full px-3 py-1.5 text-sm bg-card border border-input rounded-lg"
+              onChange={(e) => {
+                setResposta(e.target.value);
+                setErro('');
+              }}
+              aria-invalid={Boolean(erro)}
+              className={`mt-1 w-full px-3 py-1.5 text-sm bg-card border rounded-lg ${erro ? 'border-urgente' : 'border-input'}`}
             />
+            {erro && (
+              <span className="mt-1 block text-xs text-urgente-forte" role="alert">
+                {erro}
+              </span>
+            )}
           </label>
+          <AnexosDaResposta anexos={anexos} onChange={setAnexos} subtitulo={respondendo?.descricao ?? ''} />
         </div>
       </Modal>
     </div>

@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, ChevronDown, FileText, Play, Plus, Send, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, FileCheck2, FileText, Play, Plus, Send, X } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { Contract, ContractAdjustment } from '../../types/estos';
 import { formatDateBR, formatDateTimeBR, getContractDisplayCode } from '../../utils/formatters';
 import { empresasVinculadasDoContrato } from '../../utils/propostasVinculadas';
 import { descreverPrazo, situacaoDaData, TOM_DA_SITUACAO_DO_PRAZO } from '../../utils/prazosDeControle';
 import {
+  aguardaFormalizacao,
+  apostilamentoDoReajuste,
   dataPrevistaDoReajuste,
   ETAPAS_DO_REAJUSTE,
+  formalizacaoPendente,
   formatarTotais,
   identificacaoPrevistaDoManual,
   motivoParaNaoCadastrar,
@@ -37,7 +40,10 @@ import { Botao } from '../ui/Botao';
 import { Selo } from '../ui/Selo';
 import { StatusBadge } from '../ui/StatusBadge';
 import { CaminhoDeEtapas } from '../ui/CaminhoDeEtapas';
+import { AcoesDeAssinaturaDoAditivo } from './AcoesDeAssinaturaDoAditivo';
+import { ApostilamentoDoReajuste } from './ApostilamentoDoReajuste';
 import { DocumentoDoReajuste } from './DocumentoDoReajuste';
+import { FormalizacaoDoReajusteModal } from './FormalizacaoDoReajusteModal';
 import { SituacaoDoAditivo, textoDoResponsavel } from './SituacaoDoAditivo';
 import { ReajusteModal } from './ReajusteModal';
 
@@ -51,6 +57,7 @@ import { ReajusteModal } from './ReajusteModal';
 // encerra só a versão; "Gerar nova versão da proposta" cria a seguinte no mesmo reajuste, sem novo registro.
 // D-105: o termo aditivo do reajuste fica aqui só para consulta (dados, etapa, linha do tempo e documentos); as
 // etapas e a assinatura avançam na aba Continuidade e aditivos. O encaminhamento para Pendentes continua aqui.
+// D-130: aprovado o reajuste, a forma de formalização é escolhida aqui (ou no Controle). O apostilamento é conduzido aqui.
 
 const INDICES_DO_REAJUSTE = ['IPCA', 'IGP-M', 'INPC'];
 const PERIODICIDADES_DO_REAJUSTE = ['Anual', 'Semestral'];
@@ -94,6 +101,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
     });
   const comAcaoPendente = (a: ContractAdjustment) =>
     a.situacao === 'Reajuste em negociação' ||
+    formalizacaoPendente(a, contract) ||
     Boolean(a.aditivoId && contract.aditivos.some((ad) => ad.id === a.aditivoId && !aditivoFinalizado(ad)));
   const blocoAberto = (a: ContractAdjustment) => comAcaoPendente(a) !== blocosAlternados.has(a.id);
   const versaoAberta = (chave: string, atual: boolean) => atual !== versoesAlternadas.has(chave);
@@ -110,6 +118,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
     tipo: 'Encaminhado' | 'Não encaminhado';
   } | null>(null);
   const [nota, setNota] = useState('');
+  const [formalizando, setFormalizando] = useState<ContractAdjustment | null>(null); // D-130
 
   // D-102: todos os reajustes do contrato, cada um com a sua situação, na ordem da data prevista
   const doContrato = adjustments
@@ -195,6 +204,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
     const etapas = aditivo ? etapasDoAditivo(aditivo) : [];
     const idxAditivo = aditivo ? etapas.indexOf(etapaNoFluxoDoAditivo(aditivo)) : -1;
     const semResponsavel = aditivo ? aditivoSemResponsavel(aditivo) : false;
+    const apostilamento = atual ? apostilamentoDoReajuste(p, contract) : undefined;
     // D-105: aqui o termo aditivo é só consulta; as etapas e a assinatura avançam na aba Continuidade e aditivos.
     // O encaminhamento para Contratos Pendentes (D-101) continua sendo decidido aqui.
     const encaminhamento = aditivo ? encaminhamentoDoAditivo(aditivo) : undefined;
@@ -257,6 +267,12 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
                 </Botao>
               </>
             )}
+            {atual && aguardaFormalizacao(p) && (
+              <Botao variante="principal" tamanho="pequeno" onClick={() => setFormalizando(p)}>
+                <FileCheck2 />
+                Escolher formalização
+              </Botao>
+            )}
             {aditivo && encaminhamento === 'Aguardando decisão' && (
               <>
                 <Botao
@@ -301,12 +317,19 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
           <Dado rotulo={`Aceite formal do ${parte}`}>
             {p.aprovacaoCliente ? `${p.aprovacaoCliente}${p.dataDecisaoCliente ? ` em ${formatDateBR(p.dataDecisaoCliente)}` : ''}` : '—'}
           </Dado>
-          <Dado rotulo="Termo aditivo vinculado">
+          <Dado rotulo={apostilamento ? 'Apostilamento vinculado' : p.formalizacao === 'Aguardando escolha' ? 'Forma de formalização' : 'Termo aditivo vinculado'}>
             {aditivo ? (
               <span className="inline-flex flex-wrap items-center gap-1.5">
                 {aditivo.identificacao}
                 <SituacaoDoAditivo aditivo={aditivo} />
               </span>
+            ) : apostilamento ? (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {apostilamento.identificacao}
+                <StatusBadge status={apostilamento.situacao} />
+              </span>
+            ) : atual && aguardaFormalizacao(p) ? (
+              <StatusBadge status="Aguardando formalização" />
             ) : p.situacao === 'Recusado' ? (
               'Não gerado (recusa)'
             ) : (
@@ -326,12 +349,17 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
               <Dado rotulo="Responsável pelo aditivo">{textoDoResponsavel(aditivo)}</Dado>
             </>
           )}
-          <Dado rotulo="Encaminhamento para Pendentes">
-            {encaminhamento
-              ? `${encaminhamento}${aditivo?.dataEncaminhamento ? ` em ${formatDateBR(aditivo.dataEncaminhamento)}` : ''}`
-              : '—'}
-          </Dado>
-          <Dado rotulo="Data de assinatura">{formatDateBR(atual ? p.dataAssinatura : undefined)}</Dado>
+          {/* D-130: o apostilamento não passa por Contratos Pendentes nem tem assinatura; os dados dele ficam no próprio bloco */}
+          {!apostilamento && (
+            <>
+              <Dado rotulo="Encaminhamento para Pendentes">
+                {encaminhamento
+                  ? `${encaminhamento}${aditivo?.dataEncaminhamento ? ` em ${formatDateBR(aditivo.dataEncaminhamento)}` : ''}`
+                  : '—'}
+              </Dado>
+              <Dado rotulo="Data de assinatura">{formatDateBR(atual ? p.dataAssinatura : undefined)}</Dado>
+            </>
+          )}
           <Dado rotulo="Data de aplicação">{formatDateBR(atual ? p.dataAplicacao : undefined)}</Dado>
           <Dado rotulo="Documentos relacionados">
             <div className="space-y-0.5 font-mono text-[11px]">
@@ -374,6 +402,15 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
           />
         )}
 
+        {atual && aguardaFormalizacao(p) && (
+          <p className="rounded-xl border border-atencao/30 bg-atencao-suave p-3 text-xs text-atencao-forte">
+            Reajuste aprovado. Nenhum instrumento foi gerado: escolha se ele será formalizado por termo aditivo ou por
+            apostilamento.
+          </p>
+        )}
+
+        {apostilamento && <ApostilamentoDoReajuste contract={contract} processo={p} apostilamento={apostilamento} />}
+
         {aditivo && idxAditivo >= 0 && (
           <div className="space-y-1.5">
             <CaminhoDeEtapas
@@ -406,6 +443,8 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
                       emPendentes ? '. Ele também aparece em Contratos Pendentes' : ''
                     }.`}
               </p>
+              {/* D-130: concluído o termo, encaminhar as informações aos departamentos ou consultar o que foi enviado */}
+              {aditivo.situacaoFormalizacao === 'Assinado' && <AcoesDeAssinaturaDoAditivo contract={contract} aditivo={aditivo} />}
               {onAbrirContinuidade && encaminhamento !== 'Aguardando decisão' && !aditivoFinalizado(aditivo) && (
                 <Botao variante="contorno" tamanho="pequeno" onClick={onAbrirContinuidade}>
                   Acompanhar em Continuidade e aditivos
@@ -528,7 +567,8 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
                   const data = a.proximoReajuste;
                   const naoIniciado = reajusteNaoIniciado(a);
                   return (
-                    <tr key={a.id} className="hover:bg-muted/40">
+                    // O iniciado é destacado no bloco do processo, onde ele é conduzido
+                    <tr key={a.id} data-registro={naoIniciado ? a.id : undefined} className="hover:bg-muted/40">
                       <td className="py-2.5 px-4 font-medium text-foreground whitespace-nowrap">
                         {a.identificacao || 'Reajuste'}
                         {a.origem === 'Manual' && <div className="text-[11px] font-normal text-muted-foreground">Cadastro manual</div>}
@@ -604,7 +644,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
               const emNegociacao = p.situacao === 'Reajuste em negociação';
               const quantidade = quantidadeDeVersoes(p);
               return (
-                <div key={p.id} id={`processo-${p.id}`} className="scroll-mt-40">
+                <div key={p.id} id={`processo-${p.id}`} data-registro={p.id} className="scroll-mt-40">
                   <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -613,11 +653,13 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
                         </span>
                         <StatusBadge status={p.situacao} />
                         {emNegociacao && p.etapa && <Selo tom="marca">Etapa: {p.etapa}</Selo>}
-                        {/* D-106: reajuste formalizado = termo aditivo assinado (a situação continua Aprovado) */}
-                        {p.aditivoId &&
-                          contract.aditivos.find((ad) => ad.id === p.aditivoId)?.situacaoFormalizacao === 'Assinado' && (
-                            <Selo tom="bom">Formalizado</Selo>
-                          )}
+                        {aguardaFormalizacao(p) && <StatusBadge status="Aguardando formalização" />}
+                        {/* D-106: reajuste formalizado = termo aditivo assinado (a situação continua Aprovado). D-130: ou
+                            apostilamento concluído */}
+                        {(contract.aditivos.find((ad) => ad.id === p.aditivoId)?.situacaoFormalizacao === 'Assinado' ||
+                          apostilamentoDoReajuste(p, contract)?.situacao === 'Concluído') && (
+                          <Selo tom="bom">Formalizado</Selo>
+                        )}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         Data prevista {formatDateBR(p.proximoReajuste)} · {quantidade}{' '}
@@ -717,6 +759,10 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
         reajuste={iniciando?.reajuste}
         modo={iniciando?.modo}
       />
+
+      {formalizando && (
+        <FormalizacaoDoReajusteModal contract={contract} processo={formalizando} onClose={() => setFormalizando(null)} />
+      )}
 
       {documentoAberto && documentoAberto.modelo && (
         <Modal
@@ -873,7 +919,7 @@ export const ReajustesDoContrato: React.FC<{ contract: Contract; onAbrirContinui
         <div className="space-y-3 text-xs">
           <p className="text-muted-foreground">
             {decisao?.tipo === 'Aprovado'
-              ? 'Aceite formal: o reajuste passa a Aprovado (fim do ciclo) e gera o termo aditivo vinculado a este contrato, que passa a "Reajuste em negociação" e "Aditivo em negociação" até a assinatura do termo. Em seguida, a Gestão de Contratos decide se o encaminha para Contratos Pendentes. Os valores mudam na assinatura do termo.'
+              ? 'Aceite formal: o reajuste passa a Aprovado. Nenhum instrumento é gerado agora: em seguida, você escolhe se a formalização será por termo aditivo ou por apostilamento. O contrato continua em "Reajuste em negociação" e os valores só mudam com a formalização.'
               : 'A versão atual da proposta passa a Recusado e a recusa fica no histórico. O documento e os valores propostos são preservados; o contrato não é alterado e não há termo aditivo. A recusa encerra só esta versão: em seguida é possível gerar uma nova versão da proposta no mesmo reajuste.'}
           </p>
           <label className="block">

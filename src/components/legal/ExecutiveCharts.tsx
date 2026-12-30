@@ -14,6 +14,8 @@ interface DonutChartProps {
   centerLabel?: string;
   centerValue?: number;
   emptyText?: string;
+  /** Rosca menor, para o painel lateral (Minhas Atividades, D-142). */
+  compacto?: boolean;
 }
 
 export const DonutChart: React.FC<DonutChartProps> = ({
@@ -21,6 +23,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({
   centerLabel = 'Total',
   centerValue,
   emptyText = 'Sem registros para os filtros selecionados.',
+  compacto = false,
 }) => {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const total = data.reduce((acc, d) => acc + d.value, 0);
@@ -34,8 +37,8 @@ export const DonutChart: React.FC<DonutChartProps> = ({
     );
   }
 
-  const size = 148;
-  const strokeWidth = 22;
+  const size = compacto ? 108 : 148;
+  const strokeWidth = compacto ? 16 : 22;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const center = size / 2;
@@ -59,7 +62,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({
   const hoveredItem = hoveredKey ? segments.find((s) => s.key === hoveredKey) : null;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-5">
+    <div className={`flex flex-col sm:flex-row items-center ${compacto ? 'gap-2' : 'gap-5'}`}>
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <svg
           width={size}
@@ -120,7 +123,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 w-full space-y-1.5">
+      <div className="flex-1 w-full min-w-0 space-y-1.5">
         {data.map((item) => {
           const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
           const clickable = Boolean(item.onClick) && item.value > 0;
@@ -132,7 +135,10 @@ export const DonutChart: React.FC<DonutChartProps> = ({
               onMouseEnter={() => item.value > 0 && setHoveredKey(item.key)}
               onMouseLeave={() => setHoveredKey(null)}
               onClick={clickable ? item.onClick : undefined}
+              // Sem ação, a legenda é só leitura: não fica apagada como um botão indisponível
               className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-left text-xs transition-colors ${
+                item.onClick ? '' : 'disabled:opacity-100'
+              } ${
                 clickable
                   ? 'hover:bg-muted/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
                   : 'cursor-default'
@@ -143,7 +149,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({
                   className="w-2.5 h-2.5 rounded-sm shrink-0"
                   style={{ backgroundColor: item.color }}
                 />
-                <span className="text-foreground truncate">{item.label}</span>
+                <span className="min-w-0 leading-tight text-foreground">{item.label}</span>
               </span>
               <span className="flex items-center gap-2 shrink-0 tabular-nums">
                 <span className="font-semibold text-foreground">{item.value}</span>
@@ -162,11 +168,14 @@ export const DonutChart: React.FC<DonutChartProps> = ({
 interface HorizontalBarChartProps {
   data: ChartDatum[];
   emptyText?: string;
+  /** Disposição das barras. Sem valor, uma embaixo da outra. */
+  className?: string;
 }
 
 export const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({
   data,
   emptyText = 'Sem registros para os filtros selecionados.',
+  className = 'space-y-2.5',
 }) => {
   const total = data.reduce((acc, d) => acc + d.value, 0);
   const maxValue = Math.max(...data.map((d) => d.value), 1);
@@ -180,7 +189,7 @@ export const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className={className}>
       {data.map((item) => {
         const widthPct = item.value > 0 ? Math.max((item.value / maxValue) * 100, 4) : 0;
         const sharePct = total > 0 ? Math.round((item.value / total) * 100) : 0;

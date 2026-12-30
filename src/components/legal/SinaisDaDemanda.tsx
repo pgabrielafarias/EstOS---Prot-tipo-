@@ -37,7 +37,8 @@ export const PrazoDaDemanda: React.FC<{ demanda: Pick<DemandaJuridica, 'situacao
   const prazo = prazoDaDemanda(demanda);
   return (
     <span className={`inline-flex flex-col items-start gap-1 ${className}`}>
-      <span className="tabular-nums">{formatDateBR(demanda.prazo)}</span>
+      {/* D-124: só a demanda encaminhada por Suprimentos pode não ter prazo */}
+      <span className="tabular-nums">{demanda.prazo ? formatDateBR(demanda.prazo) : 'Sem prazo'}</span>
       {(prazo === 'Vencida' || prazo === 'Próxima do vencimento') && (
         <Selo tom={prazo === 'Vencida' ? 'urgente' : 'atencao'}>{prazo}</Selo>
       )}

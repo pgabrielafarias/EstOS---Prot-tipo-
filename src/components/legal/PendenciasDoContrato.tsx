@@ -2,35 +2,35 @@ import React, { useState } from 'react';
 import { Check, Eye, MessageSquarePlus, Pencil, RotateCcw } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { Contract, ContractComplementaryPending, DadosDaPendenciaDoContrato, ObligationDepartment } from '../../types/estos';
-import { formatDateBR, formatDateTimeBR, getContractDisplayCode } from '../../utils/formatters';
+import { formatDateBR, getContractDisplayCode } from '../../utils/formatters';
 import {
-  DEPARTAMENTOS_DO_ESTOS,
   departamentoDaPendencia,
+  departamentosDaPendencia,
   situacaoDaPendencia,
   TOM_DA_PENDENCIA,
 } from '../../utils/pendenciasDoContrato';
+import { contratoDeSuprimentos } from '../../utils/validacaoDeMinuta';
 import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
 import { Selo } from '../ui/Selo';
+import { LinksDosDocumentos } from './DocumentoSimulado';
+import { CAMPO, ConcluirPendenciaModal, DetalhesDaPendenciaModal, Erro } from './JanelasDaPendencia';
+import { ExecucaoDaAtividade, OpcoesDeResponsavel, ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
+import { elegiveis } from '../../utils/atribuicaoDeAtividades';
+import { chaveDaPendencia } from '../../utils/minhasAtividades';
 
 // D-107: pendências do contrato (clientes e fornecedores) direcionadas ao departamento que deve atendê-las, cada uma
 // com responsável, prazo de resposta e histórico próprios. A titularidade e os responsáveis do contrato não mudam.
+// D-134: o responsável é opcional e, depois do registro, muda só pela gestão central de responsáveis.
+// D-128: as mesmas pendências no contrato de Suprimentos, sem o Jurídico entre os destinos e sem mudar a situação.
 
-const CAMPO = 'mt-1 w-full px-2.5 py-1.5 text-xs border border-input rounded-xl bg-card';
 const VAZIA: DadosDaPendenciaDoContrato = { descricao: '', departamento: '', responsavel: '', prazoResposta: '' };
-
-const Erro: React.FC<{ texto: string }> = ({ texto }) =>
-  texto ? (
-    <div className="p-3 bg-urgente-suave border border-urgente/30 rounded-xl text-urgente-forte" role="alert">
-      {texto}
-    </div>
-  ) : null;
 
 const CLASSE_DO_CARTAO = {
   Concluída: 'bg-bom-suave/50 border-bom/25',
   Vencida: 'bg-urgente-suave border-urgente/30',
   'Próxima do vencimento': 'bg-atencao-suave border-atencao/30',
-  'Em andamento': 'bg-muted/50 border-border',
+  Pendente: 'bg-muted/50 border-border',
 } as const;
 
 export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar: boolean }> = ({
@@ -38,27 +38,25 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
   podeRegistrar,
 }) => {
   const {
-    users,
+    pessoas,
+    proposals,
     addContractComplementaryPending,
     atualizarPendenciaDoContrato,
-    concluirPendenciaDoContrato,
     toggleContractComplementaryPending,
   } = useEstOS();
   const pendencias = contract.pendenciasComercial || [];
+  const deSuprimentos = contratoDeSuprimentos(contract);
   const subtitulo = `${getContractDisplayCode(contract)} · ${contract.titulo}`;
 
   const [nova, setNova] = useState<DadosDaPendenciaDoContrato | null>(null);
-  const [editando, setEditando] = useState<{ p: ContractComplementaryPending; responsavel: string; prazo: string } | null>(
-    null
-  );
-  const [concluindo, setConcluindo] = useState<{ p: ContractComplementaryPending; resposta: string } | null>(null);
+  const [editando, setEditando] = useState<{ p: ContractComplementaryPending; prazo: string } | null>(null);
+  const [concluindo, setConcluindo] = useState<ContractComplementaryPending | null>(null);
   const [detalhando, setDetalhando] = useState<ContractComplementaryPending | null>(null);
   const [erro, setErro] = useState('');
 
   const fechar = () => {
     setNova(null);
     setEditando(null);
-    setConcluindo(null);
     setErro('');
   };
 
@@ -70,29 +68,18 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
   };
   const salvarEdicao = () => {
     if (!editando) return;
-    const falha = atualizarPendenciaDoContrato(contract.id, editando.p.id, {
-      responsavel: editando.responsavel,
-      prazoResposta: editando.prazo,
-    });
-    if (falha) setErro(falha);
-    else fechar();
-  };
-  const salvarConclusao = () => {
-    if (!concluindo) return;
-    const falha = concluirPendenciaDoContrato(contract.id, concluindo.p.id, concluindo.resposta);
+    const falha = atualizarPendenciaDoContrato(contract.id, editando.p.id, { prazoResposta: editando.prazo });
     if (falha) setErro(falha);
     else fechar();
   };
 
-  // Responsável pela tratativa: texto livre (pode ser alguém de fora dos usuários do EstOS), com sugestões
-  const listaDeResponsaveis = 'responsaveis-da-pendencia';
-  const sugestoes = (
-    <datalist id={listaDeResponsaveis}>
-      {users.map((u) => (
-        <option key={u.id} value={u.nome} />
-      ))}
-    </datalist>
-  );
+  // Trocado o departamento, o responsável recomeça. No Comercial, já vem o responsável comercial da proposta, como antes
+  const escolherDepartamento = (departamento: ObligationDepartment | '') => {
+    const daProposta =
+      proposals.find((p) => p.id === contract.propostaOrigemId)?.responsavelComercial || contract.responsavelComercialOrigem;
+    const doComercial = departamento === 'Comercial' && elegiveis(pessoas, departamento).some((p) => p.nome === daProposta);
+    setNova((n) => n && { ...n, departamento, responsavel: doComercial ? daProposta : '' });
+  };
 
   // O registro em aberto mais recente aparece primeiro; as concluídas vão para o fim
   const ordenadas = [...pendencias].sort((a, b) => Number(Boolean(a.resolvida)) - Number(Boolean(b.resolvida)));
@@ -121,7 +108,7 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
           {ordenadas.map((p) => {
             const situacao = situacaoDaPendencia(p);
             return (
-              <div key={p.id} className={`p-2.5 border rounded-md space-y-1.5 ${CLASSE_DO_CARTAO[situacao]}`}>
+              <div key={p.id} data-registro={p.id} className={`p-2.5 border rounded-md space-y-1.5 ${CLASSE_DO_CARTAO[situacao]}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className={`font-medium text-foreground min-w-0 ${p.resolvida ? 'line-through opacity-80' : ''}`}>
                     {p.descricao}
@@ -130,15 +117,16 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground">
                   <span className="font-semibold text-foreground">[{departamentoDaPendencia(p)}]</span>
-                  {p.responsavel && <span>· {p.responsavel}</span>}
                   <span>· Prazo {p.prazoResposta ? formatDateBR(p.prazoResposta) : 'não definido'}</span>
                 </div>
+                <ResponsavelDaAtividade chave={chaveDaPendencia(p)} nome={p.responsavel} />
                 {p.resposta && (
                   <div className="text-muted-foreground">
                     Resposta: <span className="text-foreground">{p.resposta}</span>
                   </div>
                 )}
-                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                <LinksDosDocumentos arquivos={p.anexos} subtitulo={p.descricao} />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <button type="button" onClick={() => setDetalhando(p)} className="font-medium text-primary hover:underline inline-flex items-center gap-1">
                     <Eye className="w-3.5 h-3.5" />
                     Detalhes
@@ -149,24 +137,23 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
                         type="button"
                         onClick={() => {
                           setErro('');
-                          setEditando({ p, responsavel: p.responsavel || '', prazo: p.prazoResposta || '' });
+                          setEditando({ p, prazo: p.prazoResposta || '' });
                         }}
                         className="font-medium text-primary hover:underline inline-flex items-center gap-1"
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                        Editar
+                        Editar prazo
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setErro('');
-                          setConcluindo({ p, resposta: '' });
-                        }}
-                        className="font-medium text-primary hover:underline inline-flex items-center gap-1"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Concluir
-                      </button>
+                      <ExecucaoDaAtividade chave={chaveDaPendencia(p)}>
+                        <button
+                          type="button"
+                          onClick={() => setConcluindo(p)}
+                          className="font-medium text-primary hover:underline inline-flex items-center gap-1"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Concluir
+                        </button>
+                      </ExecucaoDaAtividade>
                     </>
                   ) : (
                     <button
@@ -184,8 +171,6 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
           })}
         </div>
       )}
-
-      {sugestoes}
 
       <Modal
         open={Boolean(nova)}
@@ -210,6 +195,7 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
             <p className="text-muted-foreground">
               A pendência vai para o departamento que deve atendê-la. A gestão do contrato continua com os responsáveis
               atuais.
+              {deSuprimentos && ' A situação do contrato não muda, e a minuta pode ser encaminhada com a pendência aberta.'}
             </p>
             <label className="block">
               <span className="font-medium text-foreground">Descrição da pendência (obrigatória)</span>
@@ -226,11 +212,11 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
                 <span className="font-medium text-foreground">Departamento responsável (obrigatório)</span>
                 <select
                   value={nova.departamento}
-                  onChange={(e) => setNova({ ...nova, departamento: e.target.value as ObligationDepartment })}
+                  onChange={(e) => escolherDepartamento(e.target.value as ObligationDepartment | '')}
                   className={CAMPO}
                 >
                   <option value="">Selecione</option>
-                  {DEPARTAMENTOS_DO_ESTOS.map((d) => (
+                  {departamentosDaPendencia(contract).map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
@@ -248,20 +234,19 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
               </label>
             </div>
             <label className="block">
-              <span className="font-medium text-foreground">Responsável pela tratativa (quando aplicável)</span>
-              <input
-                type="text"
-                list={listaDeResponsaveis}
+              <span className="font-medium text-foreground">Responsável pela tratativa (opcional)</span>
+              <select
                 value={nova.responsavel || ''}
                 onChange={(e) => setNova({ ...nova, responsavel: e.target.value })}
-                placeholder="Colaborador que vai atender a pendência"
+                disabled={!nova.departamento}
                 className={CAMPO}
-              />
+              >
+                <OpcoesDeResponsavel departamento={nova.departamento} />
+              </select>
             </label>
             {nova.departamento === 'Comercial' && (
               <p className="text-muted-foreground">
-                Pendência do Comercial: também cria uma atividade no CRM, como antes. Sem responsável informado, a
-                atividade vai para o responsável comercial da proposta.
+                Pendência do Comercial: também cria uma atividade no CRM, com o mesmo responsável.
               </p>
             )}
             <Erro texto={erro} />
@@ -272,7 +257,7 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
       <Modal
         open={Boolean(editando)}
         onClose={fechar}
-        title="Editar pendência"
+        title="Editar prazo da pendência"
         subtitle={editando ? `${departamentoDaPendencia(editando.p)} · ${editando.p.descricao}` : ''}
         size="md"
         footer={
@@ -290,126 +275,27 @@ export const PendenciasDoContrato: React.FC<{ contract: Contract; podeRegistrar:
         {editando && (
           <div className="space-y-3 text-xs">
             <p className="text-muted-foreground">
-              As alterações de prazo e de responsável ficam no histórico da pendência
+              A alteração fica no histórico da pendência
               {editando.p.prazoOriginal ? `; o prazo original (${formatDateBR(editando.p.prazoOriginal)}) é preservado` : ''}.
             </p>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="font-medium text-foreground">Prazo de resposta (obrigatório)</span>
-                <input
-                  type="date"
-                  value={editando.prazo}
-                  onChange={(e) => setEditando({ ...editando, prazo: e.target.value })}
-                  className={CAMPO}
-                />
-              </label>
-              <label className="block">
-                <span className="font-medium text-foreground">Responsável pela tratativa</span>
-                <input
-                  type="text"
-                  list={listaDeResponsaveis}
-                  value={editando.responsavel}
-                  onChange={(e) => setEditando({ ...editando, responsavel: e.target.value })}
-                  className={CAMPO}
-                />
-              </label>
-            </div>
-            <Erro texto={erro} />
-          </div>
-        )}
-      </Modal>
-
-      <Modal
-        open={Boolean(concluindo)}
-        onClose={fechar}
-        title="Concluir pendência"
-        subtitle={concluindo ? `${departamentoDaPendencia(concluindo.p)} · ${concluindo.p.descricao}` : ''}
-        size="md"
-        footer={
-          <>
-            <Botao variante="contorno" onClick={fechar}>
-              Cancelar
-            </Botao>
-            <Botao variante="principal" onClick={salvarConclusao}>
-              <Check />
-              Concluir pendência
-            </Botao>
-          </>
-        }
-      >
-        {concluindo && (
-          <div className="space-y-3 text-xs">
             <label className="block">
-              <span className="font-medium text-foreground">Resposta ou tratativa realizada (obrigatória)</span>
-              <textarea
-                value={concluindo.resposta}
-                onChange={(e) => setConcluindo({ ...concluindo, resposta: e.target.value })}
-                rows={3}
+              <span className="font-medium text-foreground">Prazo de resposta (obrigatório)</span>
+              <input
+                type="date"
+                value={editando.prazo}
+                onChange={(e) => setEditando({ ...editando, prazo: e.target.value })}
                 className={CAMPO}
               />
             </label>
-            {concluindo.p.atividadeId && (
-              <p className="text-muted-foreground">A atividade do Comercial no CRM também será concluída com esta resposta.</p>
-            )}
             <Erro texto={erro} />
           </div>
         )}
       </Modal>
 
-      <Modal
-        open={Boolean(detalhe)}
-        onClose={() => setDetalhando(null)}
-        title="Detalhes da pendência"
-        subtitle={detalhe?.descricao}
-        size="md"
-        footer={
-          <Botao variante="contorno" onClick={() => setDetalhando(null)}>
-            Fechar
-          </Botao>
-        }
-      >
-        {detalhe && (
-          <div className="space-y-4 text-xs">
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-              {[
-                ['Departamento destinatário', departamentoDaPendencia(detalhe)],
-                ['Responsável pela tratativa', detalhe.responsavel || 'Não informado'],
-                ['Abertura', `${formatDateTimeBR(detalhe.data)} · ${detalhe.usuario}`],
-                ['Status', situacaoDaPendencia(detalhe)],
-                ['Prazo original', detalhe.prazoOriginal ? formatDateBR(detalhe.prazoOriginal) : 'Não definido'],
-                ['Prazo atual', detalhe.prazoResposta ? formatDateBR(detalhe.prazoResposta) : 'Não definido'],
-                ['Conclusão', detalhe.resolvida && detalhe.respondidaEm ? `${formatDateTimeBR(detalhe.respondidaEm)}${detalhe.respondidaPor ? ` · ${detalhe.respondidaPor}` : ''}` : '—'],
-                ['Resposta ou solução', detalhe.resposta || '—'],
-              ].map(([rotulo, valor]) => (
-                <div key={rotulo}>
-                  <dt className="text-muted-foreground">{rotulo}</dt>
-                  <dd className="font-medium text-foreground mt-0.5">{valor}</dd>
-                </div>
-              ))}
-            </dl>
-            <div>
-              <div className="font-medium text-foreground mb-1">Histórico da pendência</div>
-              {(detalhe.historico || []).length === 0 ? (
-                <p className="text-muted-foreground">Registro anterior ao histórico por pendência; as movimentações estão no histórico do contrato.</p>
-              ) : (
-                <div className="divide-y divide-border/60">
-                  {(detalhe.historico || []).map((e) => (
-                    <div key={e.id} className="py-1.5">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="font-medium text-foreground">{e.acao}</span>
-                        <span className="text-muted-foreground/70 tabular-nums">
-                          {e.usuario} · {formatDateTimeBR(e.data)}
-                        </span>
-                      </div>
-                      {e.detalhe && <div className="text-muted-foreground">{e.detalhe}</div>}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </Modal>
+      {concluindo && (
+        <ConcluirPendenciaModal contratoId={contract.id} pendencia={concluindo} onClose={() => setConcluindo(null)} />
+      )}
+      {detalhe && <DetalhesDaPendenciaModal pendencia={detalhe} onClose={() => setDetalhando(null)} />}
     </>
   );
 };

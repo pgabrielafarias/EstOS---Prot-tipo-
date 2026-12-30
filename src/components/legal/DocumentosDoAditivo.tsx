@@ -1,45 +1,20 @@
 import React, { useState } from 'react';
-import { Eye, File, FileImage, FileSpreadsheet, FileText, Info } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { AttachmentFile, Contract, ContractAddendum } from '../../types/estos';
-import { formatDateBR, formatDateTimeBR, getContractDisplayCode } from '../../utils/formatters';
+import { getContractDisplayCode } from '../../utils/formatters';
 import { documentosDoAditivo, TIPOS_DE_DOCUMENTO_DO_ADITIVO } from '../../utils/situacoesDoContrato';
 import { Botao } from '../ui/Botao';
-import { Modal } from '../ui/Modal';
+import { dataDoAnexo, formatoDoArquivo, IconeDoFormato, JanelaDoDocumento } from './DocumentoSimulado';
 
 // D-113: consulta dos documentos do termo aditivo. São os mesmos registros da aba Arquivos do contrato, filtrados pelo
 // vínculo com o termo (aditivoId), sem cópia. Os anexos do protótipo são simulados: só os dados ficam guardados, então a
 // janela mostra os dados do documento e avisa que não há conteúdo. Consultar não grava nada.
 
-const formatoDoArquivo = (nome: string) => nome.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || 'Sem extensão';
-
-const IconeDoFormato: React.FC<{ nome: string }> = ({ nome }) => {
-  const formato = formatoDoArquivo(nome);
-  const Icone = ['XLS', 'XLSX', 'CSV'].includes(formato)
-    ? FileSpreadsheet
-    : ['PNG', 'JPG', 'JPEG', 'WEBP'].includes(formato)
-    ? FileImage
-    : ['PDF', 'DOC', 'DOCX', 'ODT', 'TXT'].includes(formato)
-    ? FileText
-    : File;
-  return <Icone className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
-};
-
 // O primeiro anexo de cada tipo pode estar gravado sem número (ex.: "Assinado")
 const versaoDoDocumento = (f: AttachmentFile) => `Versão ${f.versao.match(/versão (\d+)/i)?.[1] ?? 1}`;
 
-// D-115: com o horário, quando gravado
-const dataDoAnexo = (f: AttachmentFile) =>
-  f.horaUpload ? formatDateTimeBR(`${f.dataUpload} ${f.horaUpload}`) : formatDateBR(f.dataUpload);
-
 const tipoDoDocumento = (f: AttachmentFile) =>
   f.tipoDocumentoDoAditivo ? TIPOS_DE_DOCUMENTO_DO_ADITIVO[f.tipoDocumentoDoAditivo] : undefined;
-
-const Dado: React.FC<{ rotulo: string; children: React.ReactNode }> = ({ rotulo, children }) => (
-  <div className="min-w-0">
-    <dt className="text-muted-foreground">{rotulo}</dt>
-    <dd className="font-medium text-foreground break-words">{children}</dd>
-  </div>
-);
 
 export const DocumentosDoAditivo: React.FC<{ contract: Contract; aditivo: ContractAddendum }> = ({ contract, aditivo }) => {
   const [aberto, setAberto] = useState<AttachmentFile | null>(null);
@@ -88,43 +63,22 @@ export const DocumentosDoAditivo: React.FC<{ contract: Contract; aditivo: Contra
         </ul>
       )}
 
-      <Modal
-        open={Boolean(aberto)}
-        onClose={() => setAberto(null)}
-        title={aberto?.nome || ''}
-        subtitle={`${getContractDisplayCode(contract)} · ${aditivo.identificacao}`}
-        size="lg"
-        footer={
-          <Botao variante="contorno" onClick={() => setAberto(null)}>
-            Fechar
-          </Botao>
-        }
-      >
-        {aberto && (
-          <div className="space-y-4 text-xs">
-            <div className="flex items-start gap-2 p-3 bg-muted/40 border border-border rounded-xl text-muted-foreground">
-              <Info className="size-4 shrink-0" aria-hidden="true" />
-              <p>
-                Anexo simulado: o EstOS guarda os dados do documento, não o arquivo. Por isso não há conteúdo para exibir,
-                abrir em outra aba ou baixar.
-              </p>
-            </div>
-            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Dado rotulo="Documento">{tipoDoDocumento(aberto)?.nome || aberto.categoria}</Dado>
-              <Dado rotulo="Formato">{formatoDoArquivo(aberto.nome)}</Dado>
-              <Dado rotulo="Versão">{versaoDoDocumento(aberto)}</Dado>
-              <Dado rotulo="Etapa em que foi anexado">{tipoDoDocumento(aberto)?.etapa || '—'}</Dado>
-              <Dado rotulo="Data do anexo">{dataDoAnexo(aberto)}</Dado>
-              <Dado rotulo="Responsável pelo anexo">{aberto.usuario}</Dado>
-              {aberto.observacao && (
-                <div className="sm:col-span-2">
-                  <Dado rotulo="Observação">{aberto.observacao}</Dado>
-                </div>
-              )}
-            </dl>
-          </div>
-        )}
-      </Modal>
+      {aberto && (
+        <JanelaDoDocumento
+          arquivo={aberto}
+          subtitulo={`${getContractDisplayCode(contract)} · ${aditivo.identificacao}`}
+          onClose={() => setAberto(null)}
+          dados={[
+            ['Documento', tipoDoDocumento(aberto)?.nome || aberto.categoria],
+            ['Formato', formatoDoArquivo(aberto.nome)],
+            ['Tamanho', aberto.tamanho],
+            ['Versão', versaoDoDocumento(aberto)],
+            ['Etapa em que foi anexado', tipoDoDocumento(aberto)?.etapa || '—'],
+            ['Data do anexo', dataDoAnexo(aberto)],
+            ['Responsável pelo anexo', aberto.usuario],
+          ]}
+        />
+      )}
     </div>
   );
 };

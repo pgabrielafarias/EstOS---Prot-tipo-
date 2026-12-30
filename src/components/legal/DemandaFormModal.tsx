@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Info } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import {
   AttachmentFile,
@@ -19,20 +19,20 @@ import {
   CATEGORIAS_DA_DEMANDA,
   dadosDaDemanda,
   errosDaDemanda,
+  errosDaEdicao,
   ErrosDaDemanda,
   PRIORIDADES_DA_DEMANDA,
-  TIPOS_DE_DEMANDA,
+  TIPOS_DO_CADASTRO,
   UNIDADES_OPERACIONAIS,
   versaoDoArquivo,
 } from '../../utils/demandasJuridicas';
 import { Modal } from '../ui/Modal';
 import { Botao } from '../ui/Botao';
+import { AvisoDeErros, Campo, classeDaArea, classeDoCampo as campo, Opcoes, TITULO_DA_SECAO as TITULO } from '../ui/Campo';
+import { OpcoesDeResponsavel } from '../atividades/AtribuicaoDaAtividade';
 import { SeletorDeContrato } from './ContratoDaDemanda';
 import { DocumentosDoPreCadastro } from './DocumentosDoPreCadastro';
 
-const TITULO = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border pb-1.5';
-const campo = (erro?: string) =>
-  `mt-1 w-full px-3 h-10 py-2 text-sm border rounded-xl bg-card ${erro ? 'border-urgente' : 'border-input'}`;
 
 const EM_BRANCO = (): DadosDaDemanda => ({
   assunto: '',
@@ -52,34 +52,6 @@ const EM_BRANCO = (): DadosDaDemanda => ({
   contratoId: '',
 });
 
-const Campo: React.FC<{ rotulo: string; obrigatorio?: boolean; erro?: string; className?: string; children: React.ReactNode }> = ({
-  rotulo,
-  obrigatorio,
-  erro,
-  className = '',
-  children,
-}) => (
-  <label className={`block ${className}`}>
-    <span className="text-xs font-medium text-foreground">
-      {rotulo}
-      {obrigatorio && <span className="text-urgente"> *</span>}
-    </span>
-    {children}
-    {erro && <span className="mt-1 block text-xs text-urgente-forte">{erro}</span>}
-  </label>
-);
-
-const Opcoes: React.FC<{ vazio: string; itens: string[]; rotulo?: (item: string) => string }> = ({ vazio, itens, rotulo }) => (
-  <>
-    <option value="">{vazio}</option>
-    {itens.map((i) => (
-      <option key={i} value={i}>
-        {rotulo ? rotulo(i) : i}
-      </option>
-    ))}
-  </>
-);
-
 interface DemandaFormModalProps {
   demanda?: DemandaJuridica; // edição dos dados; sem ela, cadastro de uma nova demanda
   onClose: () => void;
@@ -89,7 +61,7 @@ interface DemandaFormModalProps {
 // D-120: cadastro da demanda jurídica. O solicitante é informação de referência, sem usuário no EstOS. Na edição, o
 // responsável e a situação ficam de fora (têm ações próprias) e cada valor trocado vai para o histórico.
 export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onClose, onCadastrada }) => {
-  const { users, currentUser, cadastrarDemanda, editarDemanda } = useEstOS();
+  const { currentUser, cadastrarDemanda, editarDemanda } = useEstOS();
   const [dados, setDados] = useState<DadosDaDemanda>(() => (demanda ? dadosDaDemanda(demanda) : EM_BRANCO()));
   const [novos, setNovos] = useState<AttachmentFile[]>([]);
   const [erros, setErros] = useState<ErrosDaDemanda>({});
@@ -104,9 +76,13 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
     });
   };
 
+  // D-123: os dados da demanda gerada vêm do contrato de Suprimentos; aqui mudam só a prioridade e a unidade
+  const deSuprimentos = Boolean(demanda?.validacao);
+  const deSolicitacao = Boolean(demanda?.solicitacaoId); // D-138: o pedido não muda; aqui, só o controle do Jurídico
+
   const salvar = (e: React.FormEvent) => {
     e.preventDefault();
-    const faltas = errosDaDemanda(dados, agoraLocal());
+    const faltas = demanda ? errosDaEdicao(demanda, dados, agoraLocal()) : errosDaDemanda(dados, agoraLocal());
     setErros(faltas);
     if (Object.keys(faltas).length > 0) return;
     if (demanda) {
@@ -120,7 +96,35 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
     onCadastrada?.(id);
   };
 
-  const totalDeErros = Object.keys(erros).length;
+  const campoPrioridade = (
+    <Campo rotulo="Prioridade" obrigatorio={!deSolicitacao} erro={erros.prioridade} className="md:col-span-4">
+      <select
+        value={dados.prioridade}
+        onChange={(e) => mudar({ prioridade: e.target.value as PrioridadeDaDemanda })}
+        className={campo(erros.prioridade)}
+      >
+        <Opcoes vazio="Selecione" itens={PRIORIDADES_DA_DEMANDA} />
+      </select>
+    </Campo>
+  );
+  const campoPrazo = (
+    <Campo rotulo="Prazo para atendimento" obrigatorio={!deSolicitacao} erro={erros.prazo} className="md:col-span-4">
+      <input type="date" value={dados.prazo} onChange={(e) => mudar({ prazo: e.target.value })} className={campo(erros.prazo)} />
+    </Campo>
+  );
+  const contratoRelacionado = (
+    <section className="space-y-3">
+      <h3 className={TITULO}>Contrato relacionado (opcional)</h3>
+      <SeletorDeContrato contratoId={dados.contratoId} onChange={(contratoId) => mudar({ contratoId })} />
+    </section>
+  );
+  const campoUnidade = (
+    <Campo rotulo="Unidade operacional (quando aplicável)" className="md:col-span-1">
+      <select value={dados.unidade} onChange={(e) => mudar({ unidade: e.target.value })} className={campo()}>
+        <Opcoes vazio="Não se aplica" itens={UNIDADES_OPERACIONAIS} />
+      </select>
+    </Campo>
+  );
 
   return (
     <Modal
@@ -135,15 +139,7 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
       }
       footer={
         <>
-          <span className="mr-auto text-xs text-muted-foreground" role={totalDeErros > 0 ? 'alert' : undefined}>
-            {totalDeErros > 0 ? (
-              <span className="text-urgente-forte">
-                {totalDeErros === 1 ? 'Revise 1 campo destacado.' : `Revise ${totalDeErros} campos destacados.`}
-              </span>
-            ) : (
-              '* Obrigatório'
-            )}
-          </span>
+          <AvisoDeErros total={Object.keys(erros).length} />
           <Botao variante="contorno" onClick={onClose}>
             Cancelar
           </Botao>
@@ -155,6 +151,38 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
       }
     >
       <form id="demanda-form" onSubmit={salvar} noValidate className="space-y-6">
+        {deSuprimentos ? (
+          <section className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:[&>*]:col-span-1">
+              {campoPrioridade}
+              {campoUnidade}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Os demais dados vêm do encaminhamento de Suprimentos e não são alterados pelo Jurídico.
+            </p>
+          </section>
+        ) : deSolicitacao ? (
+          <>
+            <section className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:[&>*]:col-span-1">
+                {campoPrioridade}
+                {campoPrazo}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                O pedido enviado não é alterado. O solicitante vê em Solicitações o prazo e a prioridade definidos aqui.
+              </p>
+            </section>
+            {contratoRelacionado}
+          </>
+        ) : (
+          <>
+        {!demanda && (
+          <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
+            <Info className="size-4 shrink-0" aria-hidden="true" />
+            Pedidos internos devem vir por Solicitações: a demanda é criada sozinha, com os dados e os documentos de quem pediu. Use
+            este cadastro só para o que não chega por lá.
+          </p>
+        )}
         <section className="space-y-3">
           <h3 className={TITULO}>Identificação da demanda</h3>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
@@ -169,7 +197,7 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
             </Campo>
             <Campo rotulo="Tipo de demanda" obrigatorio erro={erros.tipo} className="md:col-span-4">
               <select value={dados.tipo} onChange={(e) => mudar({ tipo: e.target.value as TipoDeDemanda })} className={campo(erros.tipo)}>
-                <Opcoes vazio="Selecione" itens={TIPOS_DE_DEMANDA} />
+                <Opcoes vazio="Selecione" itens={TIPOS_DO_CADASTRO} />
               </select>
             </Campo>
             <Campo rotulo="Canal de recebimento" obrigatorio erro={erros.canal} className="md:col-span-4">
@@ -177,15 +205,7 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
                 <Opcoes vazio="Selecione" itens={CANAIS_DA_DEMANDA} />
               </select>
             </Campo>
-            <Campo rotulo="Prioridade" obrigatorio erro={erros.prioridade} className="md:col-span-4">
-              <select
-                value={dados.prioridade}
-                onChange={(e) => mudar({ prioridade: e.target.value as PrioridadeDaDemanda })}
-                className={campo(erros.prioridade)}
-              >
-                <Opcoes vazio="Selecione" itens={PRIORIDADES_DA_DEMANDA} />
-              </select>
-            </Campo>
+            {campoPrioridade}
             <Campo rotulo="Data de recebimento" obrigatorio erro={erros.recebidaEm} className="md:col-span-4">
               <input
                 type="date"
@@ -202,15 +222,13 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
                 className={campo(erros.recebidaEm)}
               />
             </Campo>
-            <Campo rotulo="Prazo para atendimento" obrigatorio erro={erros.prazo} className="md:col-span-4">
-              <input type="date" value={dados.prazo} onChange={(e) => mudar({ prazo: e.target.value })} className={campo(erros.prazo)} />
-            </Campo>
+            {campoPrazo}
             <Campo rotulo="Descrição detalhada da solicitação" obrigatorio erro={erros.descricao} className="md:col-span-12">
               <textarea
                 rows={4}
                 value={dados.descricao}
                 onChange={(e) => mudar({ descricao: e.target.value })}
-                className={campo(erros.descricao).replace('h-10 ', '')}
+                className={classeDaArea(erros.descricao)}
               />
             </Campo>
           </div>
@@ -224,11 +242,7 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
                 <Opcoes vazio="Selecione" itens={opcoesDeEmpresa(dados.empresa)} rotulo={(e) => rotuloDaEmpresa(e as GroupCompany)} />
               </select>
             </Campo>
-            <Campo rotulo="Unidade operacional (quando aplicável)">
-              <select value={dados.unidade} onChange={(e) => mudar({ unidade: e.target.value })} className={campo()}>
-                <Opcoes vazio="Não se aplica" itens={UNIDADES_OPERACIONAIS} />
-              </select>
-            </Campo>
+            {campoUnidade}
             <Campo rotulo="Departamento solicitante" obrigatorio erro={erros.departamento}>
               <select
                 value={dados.departamento}
@@ -255,23 +269,21 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
           <p className="text-xs text-muted-foreground">O solicitante é só uma referência: não precisa ter acesso ao EstOS.</p>
         </section>
 
-        <section className="space-y-3">
-          <h3 className={TITULO}>Contrato relacionado (opcional)</h3>
-          <SeletorDeContrato contratoId={dados.contratoId} onChange={(contratoId) => mudar({ contratoId })} />
-        </section>
+        {contratoRelacionado}
 
         {!demanda && (
           <>
             <section className="space-y-3">
               <h3 className={TITULO}>Responsabilidade</h3>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <Campo rotulo="Responsável no Jurídico" obrigatorio erro={erros.responsavel}>
-                  <select value={dados.responsavel} onChange={(e) => mudar({ responsavel: e.target.value })} className={campo(erros.responsavel)}>
-                    <Opcoes vazio="Selecione" itens={users.filter((u) => u.area === 'Jurídico').map((u) => u.nome)} />
+                <Campo rotulo="Responsável no Jurídico (opcional)">
+                  <select value={dados.responsavel} onChange={(e) => mudar({ responsavel: e.target.value })} className={campo()}>
+                    <OpcoesDeResponsavel departamento="Jurídico" />
                   </select>
                 </Campo>
                 <p className="self-end text-xs text-muted-foreground md:col-span-2 md:pb-2.5">
-                  A demanda começa em "Pendente", com a data de atribuição de hoje e cadastro em nome de {currentUser.nome}.
+                  A demanda começa em "Pendente", com cadastro em nome de {currentUser.nome}. Sem responsável, fica disponível para o
+                  Jurídico assumir.
                 </p>
               </div>
             </section>
@@ -286,6 +298,8 @@ export const DemandaFormModal: React.FC<DemandaFormModalProps> = ({ demanda, onC
               exemplo="Ex.: Notificacao_Recebida.pdf"
               versaoDe={versaoDoArquivo}
             />
+          </>
+        )}
           </>
         )}
       </form>

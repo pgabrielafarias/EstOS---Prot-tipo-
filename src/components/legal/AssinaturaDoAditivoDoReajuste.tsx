@@ -63,7 +63,8 @@ export const AssinaturaDoAditivoDoReajuste: React.FC<{
           {aditivo?.reajusteId
             ? 'Os valores do contrato passam aos valores formalizados no termo aditivo; os anteriores ficam preservados no processo e no histórico. A data de aplicação é a data de início dos novos valores e não se confunde com a data da assinatura.'
             : 'O contrato passa às condições previstas no termo aditivo (vigência e valor); o que ele não altera fica como está, e as condições anteriores ficam no histórico.'}{' '}
-          Sem outro reajuste ou termo aditivo em andamento, o contrato volta a Vigente.
+          Sem outro reajuste ou termo aditivo em andamento, o contrato volta a Vigente. Em seguida, abre o encaminhamento das
+          informações aos departamentos.
         </p>
         <div className="p-3 bg-muted/40 border border-border rounded-xl">
           <div className="font-medium text-foreground mb-1">Documento assinado anexado</div>

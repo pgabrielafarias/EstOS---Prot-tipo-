@@ -2,6 +2,7 @@ import React from 'react';
 import { useEstOS } from '../../context/EstOSContext';
 import { formatDateTimeBR } from '../../utils/formatters';
 import { demandasDoContrato } from '../../utils/demandasJuridicas';
+import { rotuloDoResponsavel } from '../../utils/responsavelIndividual';
 import { StatusBadge } from '../ui/StatusBadge';
 import { BotaoAbrirDemanda, PrazoDaDemanda, SeloDePrioridade } from './SinaisDaDemanda';
 
@@ -52,7 +53,7 @@ export const DemandasDoContrato: React.FC<{ contratoId: string }> = ({ contratoI
                   <td>{d.solicitanteNome}</td>
                   <td>{d.departamento}</td>
                   <td className="tabular-nums">{formatDateTimeBR(d.recebidaEm)}</td>
-                  <td>{d.responsavel}</td>
+                  <td>{rotuloDoResponsavel(d.responsavel)}</td>
                   <td>
                     <PrazoDaDemanda demanda={d} />
                   </td>

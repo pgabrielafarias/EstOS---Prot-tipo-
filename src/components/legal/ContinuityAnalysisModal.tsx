@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, FileDiff, PowerOff } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
-import { AddendumDocumentType, ContractAddendum } from '../../types/estos';
+import { AddendumDocumentType, AnexoSelecionado, ContractAddendum } from '../../types/estos';
 import { formatCurrency, formatDateBR, getContractDisplayCode } from '../../utils/formatters';
 import { identificacaoDoProximoAditivo } from '../../utils/reajustes';
-import { naturezaDoCliente } from '../../utils/situacoesDoContrato';
+import { naturezaDoCliente, planejamentoAtivo } from '../../utils/situacoesDoContrato';
+import { contratoDeSuprimentos } from '../../utils/validacaoDeMinuta';
 import { Modal } from '../ui/Modal';
 import { CampoNumerico } from '../ui/CampoNumerico';
+import { AnexosDoRegistro } from './AnexosDoRegistro';
 
 interface ContinuityAnalysisModalProps {
   open: boolean;
@@ -20,6 +22,7 @@ interface ContinuityAnalysisModalProps {
 }
 
 // D-111: a decisão de continuidade tem só duas opções, Termo aditivo e Encerrar contrato (Controle e registro).
+// D-132: encerrar abre o Planejamento de Encerramento; o checklist só começa depois dele.
 
 export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = ({
   open,
@@ -29,7 +32,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
   onDecisao,
   inicio,
 }) => {
-  const { contracts, clients, createAddendum, startClosureProcess } = useEstOS();
+  const { contracts, clients, createAddendum, iniciarPlanejamentoDeEncerramento, abrirPlanejamento } = useEstOS();
   const [selectedPath, setSelectedPath] = useState<'none' | 'aditivo' | 'encerramento'>('none');
   // D-112: encaminhar é uma decisão do usuário, sem opção pré-marcada
   const [encaminhamento, setEncaminhamento] = useState<'Encaminhado' | 'Não encaminhado' | null>(null);
@@ -45,12 +48,19 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
   // Fornecedor: o Jurídico escolhe o documento da negociação (aditivo ou ofício)
   const [tipoFornecedor, setTipoFornecedor] = useState<AddendumDocumentType>('Aditivo');
 
+  // D-126: documentos anexados antes de registrar; valem só para o termo desta janela
+  const [anexos, setAnexos] = useState<AnexoSelecionado[]>([]);
+  useEffect(() => {
+    if (!open) setAnexos([]);
+  }, [open]);
+
   // Closure state
   const [motivoEncerramento, setMotivoEncerramento] = useState(
     'Decisão de não renovação ao término do ciclo contratual.'
   );
 
   const contract = contractId ? contracts.find((c) => c.id === contractId) : null;
+  const deSuprimentos = contratoDeSuprimentos(contract);
   useEffect(() => {
     if (open && inicio === 'aditivo' && contract) abrirTermoAditivo();
   }, [open, inicio, contractId]);
@@ -71,7 +81,8 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
     setIdentificacao(identificacaoDoProximoAditivo(contract));
     setObjeto(`Formalização de termo aditivo vinculado ao contrato ${cod}`);
     setDocumentoVinculado(`${cod}_TA_${String(contract.aditivos.length + 1).padStart(2, '0')}.pdf`);
-    setEncaminhamento(null);
+    // D-123: o termo do contrato de Suprimentos não vai para Contratos Pendentes, que é do Jurídico
+    setEncaminhamento(deSuprimentos ? 'Não encaminhado' : null);
     setSelectedPath('aditivo');
   }
 
@@ -89,7 +100,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
         documentoVinculado.trim() || `${codigo}_${identificacao.replace(/\s+/g, '_')}.pdf`,
       tipoDocumento,
       documentoNegociacao,
-    });
+    }, anexos);
     setSelectedPath('none');
     onClose();
     onDecisao?.('aditivos');
@@ -97,11 +108,11 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
 
   const handleStartClosure = (e: React.FormEvent) => {
     e.preventDefault();
-    startClosureProcess(contract.id, motivoEncerramento.trim());
+    if (!iniciarPlanejamentoDeEncerramento(contract.id, motivoEncerramento)) return;
     setSelectedPath('none');
     onClose();
     onDecisao?.('encerramentos');
-    onChooseOpenClosure(contract.id);
+    abrirPlanejamento(contract.id);
   };
 
   const resetAndClose = () => {
@@ -149,7 +160,8 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 <span>1. Termo aditivo</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                Registra um aditivo vinculado a este contrato. Você decide se ele é encaminhado agora para análise jurídica; o contrato só é atualizado na assinatura.
+                Registra um aditivo vinculado a este contrato.{' '}
+                {!deSuprimentos && 'Você decide se ele é encaminhado agora para análise jurídica. '}O contrato só é atualizado na assinatura.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
@@ -164,6 +176,9 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               if (contract.processoEncerramento) {
                 resetAndClose();
                 onChooseOpenClosure(contract.id);
+              } else if (planejamentoAtivo(contract)) {
+                resetAndClose();
+                abrirPlanejamento(contract.id);
               } else {
                 setSelectedPath('encerramento');
               }
@@ -180,11 +195,17 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 <span>2. Encerrar contrato</span>
               </div>
               <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-                Inicia o processo formal de encerramento com checklist parametrizável. O contrato não é encerrado imediatamente.
+                Inicia o Planejamento de Encerramento, com as obrigações de cada departamento. O checklist vem depois. O contrato não é encerrado imediatamente.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-atencao-forte">
-              <span>{contract.processoEncerramento ? 'Abrir checklist ativo' : 'Iniciar encerramento'}</span>
+              <span>
+                {contract.processoEncerramento
+                  ? 'Abrir checklist ativo'
+                  : planejamentoAtivo(contract)
+                  ? 'Abrir planejamento de encerramento'
+                  : 'Iniciar encerramento'}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </button>
@@ -300,7 +321,8 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
                 />
               </label>
             </div>
-            <fieldset>
+            <AnexosDoRegistro anexos={anexos} onChange={setAnexos} subtitulo={`${codigo} · ${identificacao}`} />
+            <fieldset hidden={deSuprimentos}>
               <legend className="text-xs font-medium text-foreground">Encaminhar para análise jurídica? *</legend>
               <div className="mt-1 grid grid-cols-1 md:grid-cols-2 gap-3">
                 {(
@@ -361,7 +383,7 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
               Iniciar Processo Formal de Encerramento
             </h3>
             <p className="text-xs text-atencao-forte">
-              O contrato passará para a situação <strong>Em encerramento</strong> e o checklist parametrizável será aberto. O contrato só será encerrado após a conclusão de todos os itens obrigatórios.
+              O contrato passará para a situação <strong>Planejamento de encerramento</strong>, em que você distribui as obrigações aos departamentos. O checklist é liberado quando as obrigatórias estiverem resolvidas, e o contrato só será encerrado depois dele.
             </p>
             <label className="block">
               <span className="text-xs font-medium text-atencao-forte">Motivo / justificativa do encerramento</span>
@@ -376,9 +398,10 @@ export const ContinuityAnalysisModal: React.FC<ContinuityAnalysisModalProps> = (
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-primary-foreground bg-atencao-forte rounded-xl hover:bg-atencao-forte"
+                disabled={!motivoEncerramento.trim()}
+                className="px-4 py-2 text-xs font-medium text-primary-foreground bg-atencao-forte rounded-xl hover:bg-atencao-forte disabled:opacity-50"
               >
-                Confirmar início e abrir checklist
+                Confirmar e iniciar planejamento
               </button>
             </div>
           </form>

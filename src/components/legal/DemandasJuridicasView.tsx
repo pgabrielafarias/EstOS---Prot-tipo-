@@ -7,7 +7,6 @@ import {
   FileSearch,
   FolderOpen,
   Inbox,
-  Lock,
   Play,
   Plus,
   Search,
@@ -21,16 +20,24 @@ import {
   IndicadorDeDemandas,
   noIndicador,
   PRIORIDADES_DA_DEMANDA,
+  rotuloDeInicio,
   SITUACOES_DA_DEMANDA,
-  TIPOS_DE_DEMANDA,
+  tiposParaFiltro,
   UNIDADES_OPERACIONAIS,
 } from '../../utils/demandasJuridicas';
+import { elegiveis } from '../../utils/atribuicaoDeAtividades';
+import { chave } from '../../utils/minhasAtividades';
+import { rotuloDoResponsavel, SEM_RESPONSAVEL } from '../../utils/responsavelIndividual';
+import { ExecucaoDaAtividade, ResponsavelDaAtividade } from '../atividades/AtribuicaoDaAtividade';
 import { Cabecalho } from '../layout/Cabecalho';
 import { Botao } from '../ui/Botao';
 import { CartaoDeNumero } from '../ui/CartaoDeNumero';
 import { EstadoVazio } from '../ui/EstadoVazio';
-import { TomDoSelo } from '../ui/Selo';
+import { AcessoRestrito } from '../ui/AcessoRestrito';
+import { Selo, TomDoSelo } from '../ui/Selo';
 import { StatusBadge } from '../ui/StatusBadge';
+import { nomeDaMinuta, ORIGEM_DA_VALIDACAO } from '../../utils/validacaoDeMinuta';
+import { ContractDetailView } from './ContractDetailView';
 import { DemandaDetailView } from './DemandaDetailView';
 import { DemandaFormModal } from './DemandaFormModal';
 import { LinkDoContrato } from './LinkDoContrato';
@@ -61,7 +68,8 @@ type Filtros = typeof SEM_FILTROS;
 type FiltroDeLista = Exclude<keyof Filtros, 'de' | 'ate'>;
 
 const passaNosFiltros = (d: DemandaJuridica, f: Filtros): boolean =>
-  (['empresa', 'unidade', 'departamento', 'tipo', 'responsavel', 'prioridade', 'situacao'] as const).every((k) => !f[k] || d[k] === f[k]) &&
+  (['empresa', 'unidade', 'departamento', 'tipo', 'prioridade', 'situacao'] as const).every((k) => !f[k] || d[k] === f[k]) &&
+  (!f.responsavel || rotuloDoResponsavel(d.responsavel) === f.responsavel) &&
   (!f.de || d.recebidaEm.slice(0, 10) >= f.de) &&
   (!f.ate || d.recebidaEm.slice(0, 10) <= f.ate);
 
@@ -70,26 +78,32 @@ const CAMPO = 'h-10 w-full rounded-xl border border-input bg-card px-3 py-2 text
 // D-121: a ação da linha. Só a demanda pendente muda de situação ao ser aberta por aqui; as outras apenas abrem.
 const AcaoDaLinha: React.FC<{ demanda: DemandaJuridica }> = ({ demanda }) => {
   const { iniciarTratativaDaDemanda, openDemanda } = useEstOS();
-  return demanda.situacao === 'Pendente' ? (
-    <Botao
-      tamanho="pequeno"
-      className="w-full px-2.5"
-      aria-label={`Iniciar tratativa de ${demanda.codigo}`}
-      onClick={() => {
-        iniciarTratativaDaDemanda(demanda.id);
-        openDemanda(demanda.id);
-      }}
-    >
-      <Play />
-      Iniciar tratativa
-    </Botao>
-  ) : (
-    <BotaoAbrirDemanda demanda={demanda} />
+  const abrir = <BotaoAbrirDemanda demanda={demanda} />;
+  return (
+    // D-134: sem responsável, a ação da linha é assumir; assumir não inicia a tratativa
+    <ExecucaoDaAtividade chave={chave('demandas', demanda.id)} senao={abrir}>
+      {demanda.situacao === 'Pendente' ? (
+        <Botao
+          tamanho="pequeno"
+          className="w-full px-2.5"
+          aria-label={`${rotuloDeInicio(demanda)} de ${demanda.codigo}`}
+          onClick={() => {
+            iniciarTratativaDaDemanda(demanda.id);
+            openDemanda(demanda.id);
+          }}
+        >
+          <Play />
+          {rotuloDeInicio(demanda)}
+        </Botao>
+      ) : (
+        abrir
+      )}
+    </ExecucaoDaAtividade>
   );
 };
 
 const ListaDeDemandas: React.FC = () => {
-  const { demandas, contracts, users, openDemanda } = useEstOS();
+  const { demandas, pessoas, openDemanda, contratoDaDemanda, consultarContratoDaDemanda, solicitacaoDaDemanda } = useEstOS();
   const [busca, setBusca] = useState('');
   const [indicador, setIndicador] = useState<IndicadorDeDemandas>('total');
   const [filtros, setFiltros] = useState<Filtros>(SEM_FILTROS);
@@ -124,8 +138,8 @@ const ListaDeDemandas: React.FC = () => {
     },
     { campo: 'unidade', rotulo: 'Unidade', todos: 'Todas as unidades', itens: UNIDADES_OPERACIONAIS },
     { campo: 'departamento', rotulo: 'Departamento', todos: 'Todos os departamentos', itens: DEPARTAMENTOS_DO_ESTOS },
-    { campo: 'tipo', rotulo: 'Tipo', todos: 'Todos os tipos', itens: TIPOS_DE_DEMANDA },
-    { campo: 'responsavel', rotulo: 'Responsável', todos: 'Todos os responsáveis', itens: users.filter((u) => u.area === 'Jurídico').map((u) => u.nome) },
+    { campo: 'tipo', rotulo: 'Tipo', todos: 'Todos os tipos', itens: tiposParaFiltro(demandas) },
+    { campo: 'responsavel', rotulo: 'Responsável', todos: 'Todos os responsáveis', itens: [SEM_RESPONSAVEL, ...elegiveis(pessoas, 'Jurídico').map((u) => u.nome)] },
     { campo: 'prioridade', rotulo: 'Prioridade', todos: 'Todas as prioridades', itens: PRIORIDADES_DA_DEMANDA },
     { campo: 'situacao', rotulo: 'Situação', todos: 'Todas as situações', itens: SITUACOES_DA_DEMANDA },
   ];
@@ -245,7 +259,8 @@ const ListaDeDemandas: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-border text-xs">
                 {listadas.map((d) => {
-                  const contrato = d.contratoId ? contracts.find((c) => c.id === d.contratoId) : undefined;
+                  const contrato = contratoDaDemanda(d);
+                  const solicitacao = solicitacaoDaDemanda(d);
                   return (
                     <tr key={d.id} className="transition-colors hover:bg-muted/40 [&>td]:py-3">
                       <td className="font-mono whitespace-nowrap">
@@ -257,16 +272,43 @@ const ListaDeDemandas: React.FC = () => {
                         <button type="button" onClick={() => openDemanda(d.id)} className="text-left hover:text-primary">
                           {d.assunto}
                         </button>
+                        {/* D-124: demanda gerada pelo encaminhamento de Suprimentos, uma por versão da minuta */}
+                        {d.validacao && (
+                          <span className="mt-1 block space-y-1 text-xs font-normal text-muted-foreground">
+                            <Selo tom="marca">{`${nomeDaMinuta(d.validacao, contrato)} · ${d.validacao.rodada}ª análise`}</Selo>
+                            <span className="block">Origem: {ORIGEM_DA_VALIDACAO}</span>
+                          </span>
+                        )}
+                        {/* D-138 */}
+                        {solicitacao && (
+                          <span className="mt-1 block space-y-1 text-xs font-normal text-muted-foreground">
+                            {solicitacao.pedido && <Selo tom="atencao">Aguardando o solicitante</Selo>}
+                            <span className="block">
+                              Origem: Solicitação <span className="font-mono">{solicitacao.codigo}</span>
+                            </span>
+                          </span>
+                        )}
                       </td>
                       <td>{d.tipo}</td>
-                      <td>{d.empresa && rotuloDaEmpresa(d.empresa)}</td>
+                      <td>{d.empresa ? rotuloDaEmpresa(d.empresa) : '—'}</td>
                       <td>{d.unidade || '—'}</td>
                       <td>
                         <span className="block font-medium text-foreground">{d.solicitanteNome}</span>
                         <span className="text-muted-foreground">{d.departamento}</span>
                       </td>
                       <td className="font-mono whitespace-nowrap">
-                        {contrato ? (
+                        {contrato && d.validacao ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => consultarContratoDaDemanda(d.id)}
+                              className="font-medium text-primary hover:underline"
+                            >
+                              {getContractDisplayCode(contrato)}
+                            </button>
+                            <span className="mt-0.5 block max-w-44 font-sans whitespace-normal text-muted-foreground">{contrato.contratadaNome}</span>
+                          </>
+                        ) : contrato ? (
                           <LinkDoContrato contratoId={contrato.id} className="font-medium text-primary hover:underline">
                             {getContractDisplayCode(contrato)}
                           </LinkDoContrato>
@@ -274,13 +316,15 @@ const ListaDeDemandas: React.FC = () => {
                           '—'
                         )}
                       </td>
-                      <td>{d.responsavel}</td>
+                      <td>
+                        <ResponsavelDaAtividade chave={chave('demandas', d.id)} nome={d.responsavel} />
+                      </td>
                       <td className="tabular-nums">{formatDateTimeBR(d.recebidaEm)}</td>
                       <td>
                         <PrazoDaDemanda demanda={d} />
                       </td>
                       <td>
-                        <SeloDePrioridade prioridade={d.prioridade} />
+                        {d.prioridade ? <SeloDePrioridade prioridade={d.prioridade} /> : '—'}
                       </td>
                       <td>
                         <StatusBadge status={d.situacao} />
@@ -304,19 +348,19 @@ const ListaDeDemandas: React.FC = () => {
 
 // D-120: Jurídico › Demandas Jurídicas. Área restrita ao departamento Jurídico (RN01), na lista e no registro.
 export const DemandasJuridicasView: React.FC = () => {
-  const { nav, podeOperarDemandas } = useEstOS();
+  const { nav, demandas, podeOperarDemandas } = useEstOS();
   if (!podeOperarDemandas) {
     return (
-      <div className="entrada-em-cascata space-y-6">
-        <Cabecalho titulo="Demandas Jurídicas" descricao="Área do departamento Jurídico" />
-        <EstadoVazio
-          icone={Lock}
-          titulo="Acesso restrito ao Jurídico"
-          descricao="As demandas jurídicas são cadastradas e acompanhadas só pelo departamento Jurídico."
-        />
-      </div>
+      <AcessoRestrito
+        tela="Demandas Jurídicas"
+        area="Jurídico"
+        descricao="As demandas jurídicas são cadastradas e acompanhadas só pelo departamento Jurídico."
+      />
     );
   }
+  // D-123: o contrato encaminhado por Suprimentos é consultado aqui, a partir da demanda
+  const demandaDeOrigem = nav.selectedContractId ? demandas.find((d) => d.id === nav.selectedDemandaId) : undefined;
+  if (demandaDeOrigem) return <ContractDetailView contractId={nav.selectedContractId!} demandaDeOrigem={demandaDeOrigem} />;
   return nav.selectedDemandaId ? (
     <DemandaDetailView key={nav.selectedDemandaId} demandaId={nav.selectedDemandaId} />
   ) : (

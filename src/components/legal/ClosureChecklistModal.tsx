@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import { useEstOS } from '../../context/EstOSContext';
 import { ContractClosureChecklistItem } from '../../types/estos';
-import { formatDateBR } from '../../utils/formatters';
+import { formatDateBR, formatDateTimeBR } from '../../utils/formatters';
+import { obrigacaoResolvida } from '../../utils/planejamentoDeEncerramento';
 import { Modal } from '../ui/Modal';
 import { StatusBadge } from '../ui/StatusBadge';
 import { SituacaoDoDocumento } from './SituacaoDoDocumento';
@@ -31,6 +32,7 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
     updateClosureItem,
     toggleClosureDocBaixa,
     finalizeClosureProcess,
+    abrirPlanejamento,
   } = useEstOS();
 
   const contract = contractId ? contracts.find((c) => c.id === contractId) : null;
@@ -42,6 +44,9 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
   if (!contract || !contract.processoEncerramento) return null;
 
   const proc = contract.processoEncerramento;
+  // D-132: etapa anterior ao checklist. O encerramento antigo, sem planejamento, segue como antes
+  const planejamento = contract.planejamentoEncerramento;
+  const obrigacoesEmAberto = planejamento?.obrigacoes.filter((o) => !obrigacaoResolvida(o)).length ?? 0;
   const isClosed = contract.situacao === 'Encerrado';
   const contractObligations = obligations.filter((o) => o.contratoId === contract.id);
   const pendingObligations = contractObligations.filter((o) => o.situacao !== 'Concluída');
@@ -65,7 +70,9 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
       open={open}
       onClose={onClose}
       title={`Checklist de Encerramento — ${contract.numero}`}
-      subtitle={`${contract.titulo} · Iniciado em ${formatDateBR(proc.iniciadoEm)} por ${proc.iniciadoPor}`}
+      subtitle={`${contract.titulo} · Iniciado em ${
+        planejamento?.checklistIniciadoEm ? formatDateTimeBR(planejamento.checklistIniciadoEm) : formatDateBR(proc.iniciadoEm)
+      } por ${proc.iniciadoPor}`}
       size="2xl"
       footer={
         <>
@@ -121,6 +128,29 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
               <div className="font-semibold">Encerramento bloqueado</div>
               <div className="text-xs mt-0.5">{blockMessage}</div>
             </div>
+          </div>
+        )}
+
+        {planejamento && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 p-3.5 text-xs">
+            <span className="text-foreground">
+              <strong className="font-semibold">Planejamento de encerramento:</strong>{' '}
+              {planejamento.obrigacoes.length === 0
+                ? 'sem obrigações, com justificativa registrada.'
+                : obrigacoesEmAberto === 0
+                ? `${planejamento.obrigacoes.length} ${planejamento.obrigacoes.length === 1 ? 'obrigação, já resolvida' : 'obrigações, todas resolvidas'}.`
+                : `${obrigacoesEmAberto} de ${planejamento.obrigacoes.length} obrigações em aberto, não obrigatórias.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                abrirPlanejamento(contract.id);
+              }}
+              className="font-medium text-primary hover:underline"
+            >
+              Ver planejamento
+            </button>
           </div>
         )}
 
@@ -199,7 +229,7 @@ export const ClosureChecklistModal: React.FC<ClosureChecklistModalProps> = ({
           </h3>
           <div className="divide-y divide-border border border-border rounded-lg">
             {proc.itens.map((item) => (
-              <div key={item.id} className="p-3.5 space-y-2.5 bg-card">
+              <div key={item.id} data-registro={item.id} className="p-3.5 space-y-2.5 bg-card">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">

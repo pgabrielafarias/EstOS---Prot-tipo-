@@ -540,6 +540,21 @@
   }
 }
 
+/* D-137: registro aberto a partir de uma atividade, o mesmo destaque do termo aditivo aberto pelo Controle */
+[data-em-foco] {
+  background-color: color-mix(in oklab, var(--primary) 5%, transparent);
+  outline: 2px solid color-mix(in oklab, var(--primary) 30%, transparent);
+  outline-offset: -2px;
+}
+/* Na linha de tabela, só o fundo: a última célula é fixa e cobriria o contorno */
+tr[data-em-foco] {
+  outline: none;
+  background-color: color-mix(in oklab, var(--primary) 10%, var(--card));
+  & > td {
+    background-color: inherit;
+  }
+}
+
 /* Tabela: 12px entre colunas e 16px nas pontas */
 @utility tabela {
   & th,
@@ -555,11 +570,12 @@
   & td:last-child {
     padding-right: 16px;
   }
-  /* Tabela com muitas colunas (Gestão de Contratos, D-97): 6px de cada lado da coluna e 12px nas pontas */
+  /* Tabela com muitas colunas (Gestão de Contratos, D-97): 6px de cada lado da coluna e 12px nas pontas. A listagem de
+     contratos usa 5px (D-131), pela variável */
   &.tabela-compacta th,
   &.tabela-compacta td {
-    padding-left: 6px;
-    padding-right: 6px;
+    padding-left: var(--respiro-da-coluna, 6px);
+    padding-right: var(--respiro-da-coluna, 6px);
   }
   &.tabela-compacta th:first-child,
   &.tabela-compacta td:first-child {

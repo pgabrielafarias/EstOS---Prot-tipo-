@@ -11,7 +11,10 @@ import {
   Handshake,
   Inbox,
   LayoutDashboard,
+  ListChecks,
+  PackageSearch,
   Scale,
+  Send,
   Truck,
   Users,
   type LucideIcon,
@@ -45,6 +48,15 @@ export interface GrupoDoMenu {
   itens: ItemDoMenu[];
   subgrupos?: SubgrupoDoMenu[];
 }
+
+/**
+ * Itens de qualquer pessoa, fora dos departamentos, no topo do menu. D-133: as atividades dela em todos os módulos. D-138: os
+ * pedidos dela aos outros departamentos. Quem é de um departamento sem módulo vê só estes.
+ */
+export const ITENS_DA_PESSOA: ItemDoMenu[] = [
+  { id: 'minhas-atividades', label: 'Minhas Atividades', icone: ListChecks },
+  { id: 'solicitacoes', label: 'Solicitações', icone: Send },
+];
 
 export const GRUPOS_DO_MENU: GrupoDoMenu[] = [
   {
@@ -88,6 +100,13 @@ export const GRUPOS_DO_MENU: GrupoDoMenu[] = [
       },
     ],
   },
+  // D-123: contratos de fornecedores cadastrados e geridos por Suprimentos
+  {
+    id: 'suprimentos',
+    label: 'Suprimentos',
+    icone: PackageSearch,
+    itens: [{ id: 'suprimentos-contratos', label: 'Contratos de Fornecedores', icone: FileSignature }],
+  },
 ];
 
 /** Todos os itens do departamento, os diretos e os dos subgrupos. */
@@ -96,7 +115,7 @@ export const itensDoGrupo = (g: GrupoDoMenu): ItemDoMenu[] => [
   ...(g.subgrupos ?? []).flatMap((s) => s.itens),
 ];
 
-export const TODOS_OS_ITENS: ItemDoMenu[] = GRUPOS_DO_MENU.flatMap(itensDoGrupo);
+export const TODOS_OS_ITENS: ItemDoMenu[] = [...ITENS_DA_PESSOA, ...GRUPOS_DO_MENU.flatMap(itensDoGrupo)];
 
 export const iconeDaSecao = (secao: NavSection): LucideIcon =>
   TODOS_OS_ITENS.find((i) => i.id === secao)?.icone ?? LayoutDashboard;
